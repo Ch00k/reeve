@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -410,7 +411,7 @@ func TestClaudeConfigDirs(t *testing.T) {
 	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", filepath.Join(home, "extra")+":"+filepath.Join(home, ".claude"))
 
 	var names []string
-	dirs, err := claudeConfigDirs(home)
+	dirs, _, err := claudeConfigDirs(home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +419,7 @@ func TestClaudeConfigDirs(t *testing.T) {
 		names = append(names, filepath.Base(dir))
 	}
 
-	if got := strings.Join(names, ","); got != ".claude,active,extra,.claude-other,.claude-work" {
+	if got := strings.Join(names, ","); got != "active,.claude,extra,.claude-other,.claude-work" {
 		t.Errorf("config directories %q", got)
 	}
 }
@@ -451,8 +452,8 @@ func TestClaudeProfiles(t *testing.T) {
 	if err != nil || len(sessions) != 2 {
 		t.Fatalf("got %+v, %v", sessions, err)
 	}
-	if sessions[0].sameSession(sessions[1]) || sessions[0].source() != "claude" ||
-		sessions[1].source() != "claude-work" {
+	if sessions[0].sameSession(sessions[1]) || sessions[0].source() != "claude-work" ||
+		sessions[1].source() != "claude" {
 		t.Errorf("profiles %+v", sessions)
 	}
 
@@ -470,14 +471,14 @@ func TestDefaultProfileEnv(t *testing.T) {
 	dir := filepath.Join(home, ".claude")
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-work"))
 
-	for _, v := range claudeCommand(dir, "agents").Environ() {
+	for _, v := range claudeCommand(t.Context(), dir, "agents").Environ() {
 		if strings.HasPrefix(v, "CLAUDE_CONFIG_DIR=") {
 			t.Fatalf("default profile inherited %q", v)
 		}
 	}
 
 	t.Setenv("CLAUDE_CONFIG_DIR", dir)
-	if !slices.Contains(claudeCommand(dir, "agents").Environ(), "CLAUDE_CONFIG_DIR="+dir) {
+	if !slices.Contains(claudeCommand(t.Context(), dir, "agents").Environ(), "CLAUDE_CONFIG_DIR="+dir) {
 		t.Error("lost explicitly selected config")
 	}
 }
@@ -493,11 +494,53 @@ func TestLinkedProfile(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", work+"/")
 	missing := filepath.Join(home, "missing")
 	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", missing)
-	dirs, err := claudeConfigDirs(home)
+	dirs, _, err := claudeConfigDirs(home)
 	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), missing) {
 		t.Errorf("missing profile: %v", err)
 	}
 	if len(dirs) != 1 || dirs[0] != work {
 		t.Errorf("profiles %v", dirs)
+	}
+}
+
+// TestActiveProfileAlias keeps the explicit environment when the default is an alias.
+func TestActiveProfileAlias(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	current := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", current)
+	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", "")
+	if err := os.Symlink(current, filepath.Join(home, ".claude")); err != nil {
+		t.Fatal(err)
+	}
+
+	dirs, _, err := claudeConfigDirs(home)
+	if err != nil || len(dirs) != 1 || dirs[0] != current {
+		t.Errorf("profiles %v, %v", dirs, err)
+	}
+}
+
+// TestUnavailableDirectory tracks a missing explicit profile for a partial refresh.
+func TestUnavailableDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", "")
+	missing := filepath.Join(home, "missing")
+	t.Setenv("CLAUDE_CONFIG_DIR", missing)
+	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", "")
+	result := loadSessions(1)
+	if !errors.Is(result.err, os.ErrNotExist) || !slices.Equal(result.failedProfiles, []string{missing}) {
+		t.Errorf("profiles %v, error %v", result.failedProfiles, result.err)
+	}
+}
+
+// TestClaudeCommandCancellation prevents a timed out profile from running a command.
+func TestClaudeCommandCancellation(t *testing.T) {
+	requireClaude(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := claudeCommand(ctx, t.TempDir(), "agents", "--json").Run()
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled profile: %v", err)
 	}
 }

@@ -90,8 +90,10 @@ func TestCodexSessions(t *testing.T) {
 		t.Errorf("messages %+v", s.Messages)
 	}
 
+	t.Setenv("HOME", "")
 	t.Setenv("CODEX_HOME", dir)
-	sessions, err = codexSessions(t.TempDir(), 2)
+	result = loadSessions(2)
+	sessions, err = result.sessions, result.err
 	if err != nil || len(sessions) != 1 {
 		t.Fatalf("using CODEX_HOME: got %+v, %v", sessions, err)
 	}
@@ -175,5 +177,37 @@ func TestCodexResume(t *testing.T) {
 	s, err = codexSession(path, 1, time.Time{})
 	if err != nil || s.SessionID != "" {
 		t.Errorf("subagent %+v, %v", s, err)
+	}
+}
+
+// TestCodexTitles reads titles after a long index record and a final line without a newline.
+func TestCodexTitles(t *testing.T) {
+	dir := t.TempDir()
+	writeSessionFile(t, filepath.Join(dir, "session_index.jsonl"), strings.Repeat("x", 70000)+"\n"+
+		`{"id":"thread","thread_name":"title"}`)
+	titles, err := codexTitles(dir)
+	if got := titles["thread"]; err != nil || got != "title" {
+		t.Errorf("title %q, err %v", got, err)
+	}
+}
+
+// TestCodexSessionsDirectoryError reports failures to list active transcripts.
+func TestCodexSessionsDirectoryError(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CODEX_HOME", dir)
+	lock := filepath.Join(dir, "thread-writer-locks", "active.lock")
+	writeSessionFile(t, lock, "")
+	f, err := os.OpenFile(lock, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+
+	writeSessionFile(t, filepath.Join(dir, "sessions"), "")
+	if _, err := codexSessions(dir, 1); !errors.Is(err, syscall.ENOTDIR) {
+		t.Errorf("expected directory error, got %v", err)
 	}
 }

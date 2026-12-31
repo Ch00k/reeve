@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,8 +14,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 // Codex holds an exclusive writer lock for each loaded thread. A lock file
@@ -36,7 +35,7 @@ func codexSessions(home string, count int) ([]Session, error) {
 
 	var writers map[string]bool
 	if runtime.GOOS == "linux" {
-		writers, err = linuxWriters()
+		writers, err = linuxWriters(locks)
 		if err != nil {
 			return nil, err
 		}
@@ -72,12 +71,10 @@ func codexSessions(home string, count int) ([]Session, error) {
 		return []Session{}, errs
 	}
 
-	paths, err := fs.Glob(os.DirFS(dir), "sessions/*/*/*/rollout-*.jsonl")
-	if err != nil {
-		return nil, err
-	}
-
-	titles := codexTitles(dir)
+	paths, err := codexRollouts(filepath.Join(dir, "sessions"))
+	errs = errors.Join(errs, err)
+	titles, err := codexTitles(dir)
+	errs = errors.Join(errs, err)
 	sessions := make([]Session, 0, len(active))
 	for _, path := range paths {
 		// Rollouts are named rollout-YYYY-MM-DDTHH-MM-SS-<thread id>.jsonl.
@@ -93,7 +90,7 @@ func codexSessions(home string, count int) ([]Session, error) {
 			continue
 		}
 
-		s, err := codexSession(filepath.Join(dir, path), count, since)
+		s, err := codexSession(path, count, since)
 		if err != nil {
 			errs = errors.Join(errs, err)
 			continue
@@ -109,9 +106,42 @@ func codexSessions(home string, count int) ([]Session, error) {
 	return sessions, errs
 }
 
+// codexRollouts collects readable dated transcripts and reports directory errors.
+func codexRollouts(root string) ([]string, error) {
+	var paths []string
+	var errs error
+	err := fs.WalkDir(os.DirFS(root), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			if path != "." || !errors.Is(err, os.ErrNotExist) {
+				errs = errors.Join(errs, fmt.Errorf("%s: %w", root, err))
+			}
+			return nil
+		}
+
+		if path == "." && !entry.IsDir() {
+			return &os.PathError{Op: "readdir", Path: root, Err: syscall.ENOTDIR}
+		}
+
+		if entry.IsDir() && strings.Count(path, "/") >= 3 {
+			return fs.SkipDir
+		}
+		if match, _ := filepath.Match("*/*/*/rollout-*.jsonl", path); match {
+			paths = append(paths, filepath.Join(root, path))
+		}
+		return nil
+	})
+
+	return paths, errors.Join(errs, err)
+}
+
 // A shared lock can prevent a concurrent Codex resume. Linux reports flock
 // locks separately from POSIX record locks, keyed by device and inode.
-func linuxWriters() (map[string]bool, error) {
+func linuxWriters(dir string) (map[string]bool, error) {
+	device, err := lockDevice(dir)
+	if err != nil {
+		return nil, err
+	}
+
 	data, err := os.ReadFile("/proc/locks")
 	if err != nil {
 		return nil, err
@@ -121,19 +151,57 @@ func linuxWriters() (map[string]bool, error) {
 	for line := range strings.Lines(string(data)) {
 		fields := strings.Fields(line)
 		if len(fields) >= 6 && fields[1] == "FLOCK" && fields[3] == "WRITE" {
-			writers[fields[5]] = true
+			if inode, ok := strings.CutPrefix(fields[5], device+":"); ok {
+				writers[inode] = true
+			}
 		}
 	}
 
 	return writers, nil
 }
 
+// /proc/locks and mountinfo use the superblock device. On Btrfs, stat
+// reports a separate device number for each subvolume.
+func lockDevice(dir string) (string, error) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+
+	info, err := os.ReadFile(fmt.Sprintf("/proc/self/fdinfo/%d", f.Fd()))
+	if err != nil {
+		return "", err
+	}
+	mounts, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return "", err
+	}
+
+	var id string
+	for line := range strings.Lines(string(info)) {
+		if _, err := fmt.Sscanf(line, "mnt_id: %s", &id); err == nil {
+			break
+		}
+	}
+
+	for line := range strings.Lines(string(mounts)) {
+		if !strings.HasPrefix(line, id+" ") {
+			continue
+		}
+		var mount, parent, major, minor uint32
+		if _, err := fmt.Sscanf(line, "%d %d %d:%d", &mount, &parent, &major, &minor); err == nil {
+			return fmt.Sprintf("%02x:%02x", major, minor), nil
+		}
+	}
+
+	return "", fmt.Errorf("cannot find mount for %s", dir)
+}
+
 func writerLocked(path string, info fs.FileInfo, writers map[string]bool) (bool, error) {
 	if runtime.GOOS == "linux" {
 		stat := info.Sys().(*syscall.Stat_t)
-		dev := uint64(stat.Dev)
-		key := fmt.Sprintf("%02x:%02x:%d", unix.Major(dev), unix.Minor(dev), stat.Ino)
-		return writers[key], nil
+		return writers[fmt.Sprint(stat.Ino)], nil
 	}
 
 	// On macOS F_GETLK also sees flock locks.
@@ -155,25 +223,35 @@ func writerLocked(path string, info fs.FileInfo, writers map[string]bool) (bool,
 }
 
 // The last entry for a thread in the session index is its current title.
-func codexTitles(dir string) map[string]string {
+func codexTitles(dir string) (map[string]string, error) {
 	f, err := os.Open(filepath.Join(dir, "session_index.jsonl"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 
 	titles := make(map[string]string)
-	lines := bufio.NewScanner(f)
-	for lines.Scan() {
+	lines := bufio.NewReader(f)
+	for {
+		line, err := lines.ReadBytes('\n')
 		var entry struct {
 			ID    string `json:"id"`
 			Title string `json:"thread_name"`
 		}
-		if json.Unmarshal(lines.Bytes(), &entry) == nil {
+		if json.Unmarshal(line, &entry) == nil {
 			titles[entry.ID] = entry.Title
 		}
+
+		if errors.Is(err, io.EOF) {
+			return titles, nil
+		}
+		if err != nil {
+			return titles, err
+		}
 	}
-	return titles
 }
 
 // Codex records conversational messages as completed items. Response items

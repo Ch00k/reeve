@@ -494,8 +494,8 @@ func TestTmuxKeyOutsideTmux(t *testing.T) {
 func TestTmuxKeyWithoutTmuxPane(t *testing.T) {
 	t.Setenv("TMUX", "/tmp/tmux-1000/default,1,0")
 	cases := map[string]Session{
-		"Clarify item runs in the background; open it with claude attach a372fa6d": background,
-		"tmp-4f is not running in a tmux pane":                                     interactive,
+		"claude attach a372fa6d":               background,
+		"tmp-4f is not running in a tmux pane": interactive,
 	}
 
 	for want, s := range cases {
@@ -504,7 +504,7 @@ func TestTmuxKeyWithoutTmuxPane(t *testing.T) {
 		next, cmd := m.Update(key("t"))
 		m = next.(model)
 
-		if cmd != nil || !m.statusIsErr || m.status != want {
+		if cmd != nil || m.statusIsErr != (s.Kind == "interactive") || m.status != want {
 			t.Errorf("command %v, status %q (error %v); want %q", cmd != nil, m.status, m.statusIsErr, want)
 		}
 	}
@@ -557,7 +557,7 @@ func TestLongStatusWraps(t *testing.T) {
 	if len(lines) != 30 {
 		t.Fatalf("rendered %d lines, want 30", len(lines))
 	}
-	status := lines[len(lines)-footerHeight : len(lines)-1]
+	status := lines[len(lines)-statusLines-1 : len(lines)-1]
 	joined := strings.Join(strings.Fields(strings.Join(status, " ")), " ")
 	if joined != errText {
 		t.Errorf("status lines %q, want the whole error", status)
@@ -692,5 +692,71 @@ func TestUnavailableProfileActions(t *testing.T) {
 	if m.confirming != noAction || strings.Contains(m.renderHelp(), "stop") ||
 		strings.Contains(m.renderHelp(), "tmux") {
 		t.Errorf("stale session actions %q", m.renderHelp())
+	}
+}
+
+// TestRefreshInFlight coalesces requests while loading and reloads after an action.
+func TestRefreshInFlight(t *testing.T) {
+	m := sizedModel(t, interactive)
+	next, cmd := m.Update(key("r"))
+	if cmd == nil {
+		t.Fatal("manual refresh did not start")
+	}
+
+	m = next.(model)
+	if _, cmd := m.Update(key("r")); cmd != nil {
+		t.Error("overlapping refresh")
+	}
+
+	next, cmd = m.Update(actionDoneMsg{session: interactive, action: stopAction})
+	if cmd != nil {
+		t.Error("action started an overlapping load")
+	}
+	next, cmd = next.Update(sessionsMsg{sessions: []Session{interactive}})
+	if cmd == nil {
+		t.Error("missing reload after action")
+	}
+	if _, cmd = next.Update(sessionsMsg{}); cmd != nil {
+		t.Error("redundant reload")
+	}
+}
+
+// TestNarrowConfirmation identifies the full profile while the table label is shortened.
+func TestNarrowConfirmation(t *testing.T) {
+	work := interactive
+	work.ConfigDir = "/team/.claude-work-production"
+	m := resized(t, sizedModel(t, work), 40)
+	m = update(t, m, key("s"))
+	if !strings.Contains(ansi.Strip(m.render()), work.ConfigDir) {
+		t.Error("profile missing from confirmation")
+	}
+
+	m = update(t, m, sessionsMsg{failedProfiles: []string{work.ConfigDir}, err: errors.New("profile unavailable")})
+	if strings.Contains(m.renderHelp(), "yes") || !strings.Contains(m.renderHelp(), "paused") {
+		t.Errorf("paused prompt %q", m.renderHelp())
+	}
+}
+
+// TestStatusHeight shows every failing profile without moving the help line off screen.
+func TestStatusHeight(t *testing.T) {
+	m := resized(t, sizedModel(t, interactive), 80)
+	m = update(t, m, sessionsMsg{sessions: []Session{interactive}, err: errors.New("one\ntwo\nthree\nfour")})
+
+	lines := renderedLines(m)
+	if len(lines) != 30 || !strings.Contains(lines[0], "sessions: 1") || !strings.Contains(lines[28], "four") {
+		t.Errorf("screen height %d, header %q, status %q", len(lines), lines[0], lines[28])
+	}
+}
+
+// TestCurrentProfileAttach keeps the command usable outside Reeve's environment.
+func TestCurrentProfileAttach(t *testing.T) {
+	t.Setenv("TMUX", "test")
+	work := background
+	work.ConfigDir = "/home/team/long/configuration/path/.claude-work"
+	t.Setenv("CLAUDE_CONFIG_DIR", work.ConfigDir)
+	m := update(t, resized(t, sizedModel(t, work), 40), key("t"))
+	footer := strings.Join(renderedLines(m)[20:], "")
+	if !strings.Contains(footer, work.ID) || !strings.Contains(m.status, "CLAUDE_CONFIG_DIR='"+work.ConfigDir+"'") {
+		t.Errorf("incomplete command %q", m.status)
 	}
 }

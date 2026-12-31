@@ -270,3 +270,22 @@ func TestProfileLabels(t *testing.T) {
 		}
 	}
 }
+
+// TestDistinctProfilePaths shows the parent directories of duplicate profile labels.
+func TestDistinctProfilePaths(t *testing.T) {
+	work, personal := interactive, interactive
+	work.ConfigDir = "/work/.claude-team"
+	personal.ConfigDir = "/personal/.claude-team"
+	m := sizedModel(t, work, personal)
+	if m.cells(work)[sourceColumn] == m.cells(personal)[sourceColumn] {
+		t.Errorf("profiles share label %q", m.cells(work)[sourceColumn])
+	}
+}
+
+// TestWideProfile keeps the end of a profile label within the display cells.
+func TestWideProfile(t *testing.T) {
+	label := truncateLeft("claude/東京設計", 8)
+	if ansi.StringWidth(label) > 8 || !strings.HasSuffix(label, "設計") {
+		t.Errorf("profile label %q", label)
+	}
+}

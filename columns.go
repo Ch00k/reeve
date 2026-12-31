@@ -42,10 +42,15 @@ const (
 // cells are a session's values in column order, before fitting them to
 // their columns.
 func (m model) cells(s Session) [columnCount]string {
+	source := s.source()
+	if dir, ok := m.profileDirs[source]; ok && dir == "" {
+		source = m.shortenHome(s.ConfigDir)
+	}
+
 	return [columnCount]string{
 		kindColumn:   s.Kind,
 		stateColumn:  s.Activity(),
-		sourceColumn: s.source(),
+		sourceColumn: source,
 		nameColumn:   s.Name,
 		dirColumn:    m.shortenHome(s.Cwd),
 		titleColumn:  s.Title,
@@ -114,7 +119,7 @@ func (m *model) layoutTable() {
 
 	m.table.SetColumns(columns)
 	m.table.SetWidth(m.tableWidth())
-	m.table.SetHeight(max(3, m.height-frameHeight-footerHeight))
+	m.fitTable()
 	m.table.SetRows(m.rows(widths))
 }
 
@@ -143,11 +148,17 @@ func (m model) shortenHome(path string) string {
 
 // truncateLeft keeps the end of s, which is the informative part of a path.
 func truncateLeft(s string, width int) string {
-	runes := []rune(s)
-	if len(runes) <= width {
+	excess := ansi.StringWidth(s) - width
+	if excess <= 0 {
 		return s
 	}
-	return "..." + string(runes[max(0, len(runes)-width+3):])
+
+	for excess += 3; excess > 0 && s != ""; {
+		cluster, cells := ansi.FirstGraphemeCluster(s, ansi.GraphemeWidth)
+		s = s[len(cluster):]
+		excess -= cells
+	}
+	return "..." + s
 }
 
 // sortSessions orders the sessions by the sort column, the youngest first

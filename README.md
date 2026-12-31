@@ -68,8 +68,10 @@ REEVE_CLAUDE_CONFIG_DIRS="$HOME/config/team:$HOME/config/personal" reeve
 ```
 
 Reeve reads transcripts and tmux pane IDs and runs commands in the selected session's config.
-If a profile fails to refresh, Reeve keeps its sessions visible with state `unknown`. You can still read their last
-messages. Session controls return when the profile refreshes successfully.
+Before stopping or removing a session, check the profile path above the confirmation.
+Reeve queries profiles in parallel. If a query fails or takes over 3 seconds, its sessions stay visible with
+state `unknown`. You can still read their last messages. Session controls return when the profile refreshes
+successfully.
 
 - The title and last messages are read from the end of the session's transcript,
   `projects/*/<session id>.jsonl`. The title is the latest one Claude Code generated for the conversation
@@ -80,7 +82,8 @@ messages. Session controls return when the profile refreshes successfully.
 - The age is the time since the session started, as `claude agents` reports it.
 - An interactive session's tmux pane is the one Claude Code recorded in `sessions/<pid>.json` when it started,
   shown with its current location when the tmux server still has that pane. When the app itself runs in tmux, going to
-  it runs `tmux switch-client -t <pane>`. Background sessions have no pane; `claude attach <id>` opens one.
+  it runs `tmux switch-client -t <pane>`. Background sessions have no pane. Inside tmux, press `t` for the
+  `claude attach` command for the session's profile.
 - Stopping a background session runs `claude stop <id>`; its conversation stays resumable.
 - `claude stop` and `claude rm` confirm through Claude Code's background service but do not start it, and the service
   runs only while something needs it. So when a background session's process has died while its record still lists it as

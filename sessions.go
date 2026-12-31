@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -111,12 +113,8 @@ func claudeConfigDir() (string, error) {
 
 // claudeConfigDirs includes named profiles with interactive or background
 // session data. A symlink to another profile counts only once.
-func claudeConfigDirs(home string) ([]string, error) {
-	defaultDir := filepath.Join(home, ".claude")
-	explicit := append(
-		[]string{os.Getenv("CLAUDE_CONFIG_DIR")},
-		filepath.SplitList(os.Getenv("REEVE_CLAUDE_CONFIG_DIRS"))...)
-	var dirs []string
+func claudeConfigDirs(home string) ([]string, []string, error) {
+	var dirs, failed []string
 	var errs error
 	seen := make(map[string]bool)
 	add := func(dir string, required bool) {
@@ -133,6 +131,7 @@ func claudeConfigDirs(home string) ([]string, error) {
 		resolved, err := filepath.EvalSymlinks(absolute)
 		if err != nil {
 			if required || !errors.Is(err, os.ErrNotExist) {
+				failed = append(failed, absolute)
 				errs = errors.Join(errs, fmt.Errorf("%s: %w", dir, err))
 			}
 			return
@@ -144,21 +143,33 @@ func claudeConfigDirs(home string) ([]string, error) {
 		}
 	}
 
-	add(defaultDir, false)
-	for _, dir := range explicit {
+	add(os.Getenv("CLAUDE_CONFIG_DIR"), true)
+	if home != "" {
+		add(filepath.Join(home, ".claude"), false)
+	}
+	for _, dir := range filepath.SplitList(os.Getenv("REEVE_CLAUDE_CONFIG_DIRS")) {
 		add(dir, true)
+	}
+	if home == "" {
+		return dirs, failed, errs
 	}
 
 	entries, err := os.ReadDir(home)
 	var aliases []string
 	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), ".claude-") {
+		if !strings.HasPrefix(entry.Name(), ".claude-") || (!entry.IsDir() && entry.Type()&os.ModeSymlink == 0) {
 			continue
 		}
 
 		dir := filepath.Join(home, entry.Name())
 		for _, subdir := range []string{"sessions", "jobs"} {
-			if info, err := os.Stat(filepath.Join(dir, subdir)); err == nil && info.IsDir() {
+			info, err := os.Stat(filepath.Join(dir, subdir))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				failed = append(failed, dir)
+				errs = errors.Join(errs, err)
+				break
+			}
+			if err == nil && info.IsDir() {
 				if entry.Type()&os.ModeSymlink != 0 {
 					aliases = append(aliases, dir)
 				} else {
@@ -172,7 +183,7 @@ func claudeConfigDirs(home string) ([]string, error) {
 		add(dir, false)
 	}
 
-	return dirs, errors.Join(errs, err)
+	return dirs, failed, errors.Join(errs, err)
 }
 
 // The default profile uses ~/.claude.json only with CLAUDE_CONFIG_DIR unset.
@@ -182,8 +193,8 @@ func defaultClaudeProfile(dir string) bool {
 }
 
 // claudeCommand scopes both session and daemon commands to the same config.
-func claudeCommand(configDir string, args ...string) *exec.Cmd {
-	cmd := exec.Command("claude", args...)
+func claudeCommand(ctx context.Context, configDir string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "claude", args...)
 	if current, _ := claudeConfigDir(); configDir == "" || configDir == current {
 		return cmd
 	}
@@ -199,7 +210,15 @@ func claudeCommand(configDir string, args ...string) *exec.Cmd {
 
 // fetchSessions lists the running sessions, without their titles and messages.
 func fetchSessions(configDir string) ([]Session, error) {
-	out, err := claudeCommand(configDir, "agents", "--json").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
+	defer cancel()
+
+	cmd := claudeCommand(ctx, configDir, "agents", "--json")
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("claude agents --json: %w", ctx.Err())
+	}
 	if err != nil {
 		return nil, fmt.Errorf("claude agents --json: %w", err)
 	}
@@ -222,22 +241,32 @@ func parseSessions(data []byte) ([]Session, error) {
 // messageCount last messages of each and, for interactive sessions, the tmux
 // pane they run in.
 func loadSessions(messageCount int) sessionsMsg {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return sessionsMsg{err: err}
+	home, homeErr := os.UserHomeDir()
+	dirs, failed, dirErr := claudeConfigDirs(home)
+	result := sessionsMsg{failedProfiles: failed}
+	if home != "" || os.Getenv("CODEX_HOME") != "" {
+		result.sessions, result.err = codexSessions(home, messageCount)
+	} else if len(dirs) == 0 && dirErr == nil {
+		result.err = homeErr
 	}
-
-	var result sessionsMsg
-	result.sessions, result.err = codexSessions(home, messageCount)
-	dirs, dirErr := claudeConfigDirs(home)
 	result.err = errors.Join(result.err, dirErr)
 	if len(dirs) == 0 {
 		return result
 	}
 
 	panes := tmuxPanes()
-	for _, dir := range dirs {
-		list, err := loadClaudeSessions(dir, messageCount, panes)
+	lists := make([][]Session, len(dirs))
+	errs := make([]error, len(dirs))
+	var group sync.WaitGroup
+	for i, dir := range dirs {
+		group.Go(func() {
+			lists[i], errs[i] = loadClaudeSessions(dir, messageCount, panes)
+		})
+	}
+	group.Wait()
+
+	for i, dir := range dirs {
+		list, err := lists[i], errs[i]
 		if err != nil {
 			result.err = errors.Join(result.err, fmt.Errorf("%s: %w", dir, err))
 			result.failedProfiles = append(result.failedProfiles, dir)
@@ -479,7 +508,7 @@ func withBackgroundService(configDir string, action func() error) error {
 		return action()
 	}
 
-	service := claudeCommand(configDir, "daemon", "run")
+	service := claudeCommand(context.Background(), configDir, "daemon", "run")
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("start the background service: %w", err)
 	}
@@ -534,7 +563,7 @@ func awaitBackgroundService(configDir string, exited <-chan error) (int, error) 
 // backgroundServicePID returns the pid of Claude Code's background service,
 // or 0 when it is not running.
 func backgroundServicePID(configDir string) int {
-	out, err := claudeCommand(configDir, "daemon", "status").Output()
+	out, err := claudeCommand(context.Background(), configDir, "daemon", "status").Output()
 	if err != nil {
 		return 0
 	}
@@ -550,7 +579,7 @@ func backgroundServicePID(configDir string) int {
 
 // runClaude runs a claude subcommand, putting its output in the error when it fails.
 func runClaude(configDir string, args ...string) error {
-	out, err := claudeCommand(configDir, args...).CombinedOutput()
+	out, err := claudeCommand(context.Background(), configDir, args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("claude %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}
