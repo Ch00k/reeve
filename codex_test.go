@@ -254,3 +254,22 @@ func TestWriterFileIdentity(t *testing.T) {
 		}
 	}
 }
+
+// TestRolloutDateTree skips missing years and backups containing the same thread.
+func TestRolloutDateTree(t *testing.T) {
+	root, year := t.TempDir(), t.TempDir()
+	if err := os.Symlink(year, filepath.Join(root, ".backup")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing", filepath.Join(root, "2024")); err != nil {
+		t.Fatal(err)
+	}
+
+	writeSessionFile(t, filepath.Join(year, "01", "05", "rollout-active.jsonl"), "")
+	live := filepath.Join(root, "2026", "01", "05", "rollout-active.jsonl")
+	writeSessionFile(t, live, "")
+	paths, err := codexRollouts(root)
+	if err != nil || len(paths) != 1 || paths[0] != live {
+		t.Errorf("rollouts %v, error %v", paths, err)
+	}
+}

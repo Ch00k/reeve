@@ -790,11 +790,12 @@ func TestStatusKeepsCursor(t *testing.T) {
 // TestShortConfirmation keeps the end of the profile in a short pane.
 func TestShortConfirmation(t *testing.T) {
 	work := interactive
-	work.ConfigDir = "/" + strings.Repeat("long/", 25) + "work-profile"
+	work.ConfigDir = "/personal/" + strings.Repeat("long/", 25) + "work-profile"
 	m := update(t, sizedModel(t, work), tea.WindowSizeMsg{Width: 40, Height: 9})
 	m.setStatus("failed", true)
 	m = update(t, m, key("s"))
-	if !strings.Contains(ansi.Strip(m.render()), "work-profile") {
-		t.Error("missing profile name")
+	screen := ansi.Strip(m.render())
+	if !strings.Contains(screen, "personal") || !strings.Contains(screen, "work-profile") {
+		t.Errorf("incomplete profile %q", m.renderStatus())
 	}
 }

@@ -291,3 +291,14 @@ func TestWideProfile(t *testing.T) {
 		t.Errorf("profile label %q", label)
 	}
 }
+
+// TestHiddenProfilePaths distinguishes a hidden profile from its visible sibling.
+func TestHiddenProfilePaths(t *testing.T) {
+	work, personal := interactive, interactive
+	work.ConfigDir = "/home/u/.claude-team"
+	personal.ConfigDir = "/home/u/claude-team"
+	m := sizedModel(t, work, personal)
+	if m.cells(work)[sourceColumn] == m.cells(personal)[sourceColumn] {
+		t.Errorf("profiles share label %q", m.cells(work)[sourceColumn])
+	}
+}

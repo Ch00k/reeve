@@ -11,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 const (
@@ -528,19 +529,20 @@ func (m *model) fitTable() {
 	}
 }
 
-// renderStatus shows the profile before a destructive action, keeping the end of long paths.
+// renderStatus shows the profile before a destructive action, keeping both ends of long paths.
 func (m model) renderStatus() []string {
 	style := lipgloss.NewStyle().Width(max(1, m.width))
 	limit := max(statusLines, m.height-frameHeight-4)
 	var lines []string
 	if m.confirming != noAction && m.target.ConfigDir != "" {
-		lines = strings.Split(style.Render(m.shortenHome(m.target.ConfigDir)), "\n")
+		path := m.shortenHome(m.target.ConfigDir)
+		lines = strings.Split(style.Render(path), "\n")
 		available := limit
 		if m.status != "" {
 			available--
 		}
 		if len(lines) > available {
-			lines = append([]string{"..."}, lines[len(lines)-available+1:]...)
+			lines = []string{ansi.Truncate(path, m.width, "..."), truncateLeft(path, m.width)}
 		}
 	}
 	if m.status != "" {

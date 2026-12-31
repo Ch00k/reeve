@@ -112,11 +112,12 @@ func codexRollouts(root string) ([]string, error) {
 	var errs error
 	// Date directories can be links to another volume. The fixed depth
 	// also bounds traversal when a link points back to an ancestor.
+	digits := [...]int{4, 2, 2}
 	var visit func(string, int)
 	visit = func(dir string, depth int) {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
-			if dir == root && errors.Is(err, os.ErrNotExist) {
+			if errors.Is(err, os.ErrNotExist) {
 				return
 			}
 			if dir != root && errors.Is(err, syscall.ENOTDIR) {
@@ -126,7 +127,10 @@ func codexRollouts(root string) ([]string, error) {
 		}
 
 		for _, entry := range entries {
-			if depth < 3 {
+			if depth < len(digits) {
+				if len(entry.Name()) != digits[depth] || strings.Trim(entry.Name(), "0123456789") != "" {
+					continue
+				}
 				if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
 					visit(filepath.Join(dir, entry.Name()), depth+1)
 				}
@@ -225,6 +229,9 @@ func holdsWriterLock(pid string, info fs.FileInfo) (bool, error) {
 
 	for _, fd := range fds {
 		held, err := os.Stat(filepath.Join(dir, "fd", fd.Name()))
+		if errors.Is(err, os.ErrPermission) {
+			return false, err
+		}
 		if err != nil || !os.SameFile(held, info) {
 			continue
 		}
@@ -259,6 +266,12 @@ func writerLocked(path string, info fs.FileInfo, writers map[string][]string) (b
 			held, err := holdsWriterLock(pid, info)
 			if held {
 				return true, nil
+			}
+			if errors.Is(err, os.ErrPermission) {
+				owner, statErr := os.Stat(filepath.Join("/proc", pid))
+				if statErr == nil && int(owner.Sys().(*syscall.Stat_t).Uid) != os.Geteuid() {
+					continue
+				}
 			}
 			errs = errors.Join(errs, err)
 		}

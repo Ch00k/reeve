@@ -532,6 +532,13 @@ func TestUnavailableDirectory(t *testing.T) {
 	if !errors.Is(result.err, os.ErrNotExist) || !slices.Equal(result.failedProfiles, []string{missing}) {
 		t.Errorf("profiles %v, error %v", result.failedProfiles, result.err)
 	}
+
+	work := interactive
+	work.ConfigDir = missing
+	m := update(t, sizedModel(t, work), result)
+	if len(m.sessions) != 1 || m.sessions[0].Activity() != "unknown" || m.canControl(work) {
+		t.Errorf("missing profile: %+v", m.sessions)
+	}
 }
 
 // TestClaudeCommandCancellation prevents a timed out profile from running a command.

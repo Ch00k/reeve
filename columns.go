@@ -45,7 +45,7 @@ const (
 func (m model) cells(s Session) [columnCount]string {
 	source := s.source()
 	if dir, ok := m.profileDirs[source]; ok && dir == "" {
-		source += " " + m.shortenHome(filepath.Dir(s.ConfigDir))
+		source = filepath.Base(s.ConfigDir) + " " + m.shortenHome(filepath.Dir(s.ConfigDir))
 	}
 
 	return [columnCount]string{
