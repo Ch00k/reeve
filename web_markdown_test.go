@@ -38,6 +38,7 @@ func TestMarkdownHTML(t *testing.T) {
 		"![a](data:image/png;base64,AAAA)":       "<p>a</p>",
 		"![a](javascript&colon;alert(1))":        "<p>a</p>",
 		"[![a](https://b.test)](https://c.test)": `<p><a href="https://c.test` + linked + "a</a></p>",
+		"[![a](https://b.test)](docs)":           `<p><a href="https://b.test` + linked + "a</a></p>",
 		"![[a](https://b.test)](https://c.test)": `<p><a href="https://c.test` + linked + "a</a></p>",
 
 		"[a]: https://example.com": "[a]: https://example.com",

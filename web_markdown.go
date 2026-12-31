@@ -49,15 +49,7 @@ func (webNodes) RegisterFuncs(register renderer.NodeRendererFuncRegisterer) {
 }
 
 func renderWebLink(w util.BufWriter, _ []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
-	var destination []byte
-	switch n := node.(type) {
-	case *ast.Link:
-		destination = n.Destination
-	case *ast.Image:
-		destination = n.Destination
-	}
-
-	address := util.URLEscape(destination, true)
+	address := linkAddress(node)
 	linked := isWebAddress(address) && !isInLink(node)
 	if entering && linked {
 		openWebLink(w, address)
@@ -105,11 +97,22 @@ func isWebAddress(address []byte) bool {
 		strings.HasPrefix(lower, "mailto:")
 }
 
-// isInLink reports whether a node is in the text of a link or an image, where
-// HTML allows no other link.
+// linkAddress returns where a link or an image leads, or nil for another node.
+func linkAddress(node ast.Node) []byte {
+	switch n := node.(type) {
+	case *ast.Link:
+		return util.URLEscape(n.Destination, true)
+	case *ast.Image:
+		return util.URLEscape(n.Destination, true)
+	}
+	return nil
+}
+
+// isInLink reports whether a node is in the text of a link that the page shows,
+// where HTML allows no other link.
 func isInLink(node ast.Node) bool {
 	for parent := node.Parent(); parent != nil; parent = parent.Parent() {
-		if parent.Kind() == ast.KindLink || parent.Kind() == ast.KindImage {
+		if isWebAddress(linkAddress(parent)) {
 			return true
 		}
 	}

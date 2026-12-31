@@ -71,6 +71,7 @@ type panePart struct {
 	View string
 	// OtherView is the address of the other view, if the pane has both.
 	OtherView string
+	SessionID string
 	Messages  []messageView
 	Screen    string
 	// LacksThread is set if Codex doesn't have its thread's id in its title.
@@ -155,9 +156,11 @@ func newPanePart(s snapshot, number, view string) panePart {
 		known := s.panes[pane.id].foreground.pid == current.foreground.pid
 		session, matched := s.shown[pane.id]
 		matched = matched && known
-		waits := session.Status == "waiting"
+		// While its list fails, the agent can have a question too.
+		waits := session.Status == "waiting" || session.Status == "unknown"
 		if matched && (view == conversationView || view == "" && !waits) {
 			part.View, part.OtherView = conversationView, paneViewAddress(pane.id, screenView)
+			part.SessionID = session.SessionID
 			part.Messages, part.Error = conversation(session)
 			return part
 		}

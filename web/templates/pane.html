@@ -29,7 +29,7 @@
 {{- else if .Working}}<span class="working" role="img" aria-label="Working"></span>{{end}}{{.Index}} {{.Label}}</a>{{end}}</nav>
 {{with .Error}}<p class="note error" role="alert">{{.}}</p>
 {{end}}{{if .LacksThread}}<p class="note">To read the conversation here, <a href="https://github.com/Ch00k/reeve#terminal-title" target="_blank">add its ID to Codex's terminal title</a>.</p>
-{{end}}<div class="scroll" id="{{or .View "state"}}" tabindex="0">
+{{end}}<div class="scroll" id="{{or .View "state"}}{{with .SessionID}}-{{.}}{{end}}" tabindex="0">
 {{- if eq .View "conversation"}}<div class="talk">
 {{- range .Messages}}
 <article id="{{.ID}}" class="{{if .Reply}}ai{{else}}me{{end}}" aria-label="{{.Author}}">{{or .Reply .Text}}</article>

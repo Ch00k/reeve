@@ -145,7 +145,7 @@ func TestConversationPage(t *testing.T) {
 
 	list("idle")
 	shared := &snapshots{}
-	requireInOrder(t, openPane(t, shared, pane), `id="conversation"`, "No messages found.")
+	requireInOrder(t, openPane(t, shared, pane), `id="conversation-one"`, "No messages found.")
 
 	say("dropped")
 	for i := range conversationLength - 2 {
@@ -164,7 +164,7 @@ func TestConversationPage(t *testing.T) {
 		page,
 		`hx-get="/panes/0/updates"`,
 		`href="/panes/0?view=screen">Screen</a>`,
-		`id="conversation"`,
+		`id="conversation-one"`,
 		`class="me" aria-label="you">message 0</article>`,
 		`class="me" aria-label="you">message 27</article>`,
 		`class="me" aria-label="you">Is &lt;b&gt;this&lt;/b&gt;`+"\n  *fine*?</article>",
@@ -192,6 +192,13 @@ func TestConversationPage(t *testing.T) {
 	hold(shared)
 	say("And <i>now</i>?")
 	requireInOrder(t, get(shared, "/panes/0/updates").Body.String(), talk, "And &lt;i&gt;now&lt;/i&gt;?")
+
+	// The state is unknown while the list fails.
+	if err := os.Remove(a.list); err != nil {
+		t.Fatal(err)
+	}
+	expire(shared)
+	requireView("/panes/0", "/panes/0/updates", "/panes/0?view=conversation", screen)
 
 	list("waiting")
 	expire(shared)
@@ -224,7 +231,7 @@ func TestNextAgent(t *testing.T) {
 	writeSessionFile(t, a.list, fmt.Sprintf(`[{"pid":%d,"sessionId":"one","kind":"interactive"}]`, first.pid))
 
 	shared := &snapshots{}
-	requireInOrder(t, openPane(t, shared, pane), `id="conversation"`)
+	requireInOrder(t, openPane(t, shared, pane), `id="conversation-one"`)
 	hold(shared)
 	runTmux(t, "send-keys", "-t", pane, "C-c")
 	waitFor(t, "the prompt", func() bool { return foregroundOf(t, findPane(t, pane)).name == "bash" })

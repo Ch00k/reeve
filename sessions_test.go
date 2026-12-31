@@ -619,3 +619,18 @@ func TestProfileDiscoveryEntries(t *testing.T) {
 		t.Errorf("profiles %v, failed %v, error %v", dirs, failed, err)
 	}
 }
+
+// TestTaggedMessages keeps a reply that starts with a tag. A user's text that
+// does comes from Claude Code itself.
+func TestTaggedMessages(t *testing.T) {
+	path := writeTranscript(
+		t,
+		record(t, userText("<task-notification>done</task-notification>", "2026-11-04T05:01:00Z")),
+		record(t, assistantBlocks("2026-11-04T05:02:00Z", map[string]any{"type": "text", "text": "<b> is bold"})),
+	)
+
+	messages, err := Session{Transcript: path}.lastMessages(5)
+	if err != nil || len(messages) != 1 || messages[0].Text != "<b> is bold" {
+		t.Errorf("got %+v, %v", messages, err)
+	}
+}

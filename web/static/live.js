@@ -18,15 +18,17 @@ const scrollBox = () => document.querySelector('.scroll');
 const scrollToEnd = () => scrollBox()?.scrollTo(0, scrollBox().scrollHeight);
 
 // The page stays scrolled where it is, or at the end once the reader is there.
-// In a conversation, the first message in sight stays in place while others come
-// and go above it. Another view starts at its end.
+// In a conversation, the first message in sight that is still there stays in
+// place while others come and go above it. Another view starts at its end.
 let atEnd = true;
 let place = {};
 const markPlace = () => {
   const box = scrollBox();
   const edge = box?.getBoundingClientRect().top;
-  const message = [...document.querySelectorAll('.talk > *')].find((m) => m.getBoundingClientRect().bottom > edge);
-  place = { box, message, top: message?.getBoundingClientRect().top };
+  const inSight = [...document.querySelectorAll('.talk > *')]
+    .map((message) => ({ message, rect: message.getBoundingClientRect() }))
+    .filter(({ rect }) => rect.bottom > edge);
+  place = { box, inSight };
 };
 document.addEventListener('scroll', ({ target }) => {
   if (target !== scrollBox()) return;
@@ -37,7 +39,10 @@ const keepPlace = () => {
   const box = scrollBox();
   if (box && (box !== place.box || box.scrollHeight <= box.clientHeight)) atEnd = true;
   if (atEnd) scrollToEnd();
-  else if (place.message?.isConnected) box.scrollBy(0, place.message.getBoundingClientRect().top - place.top);
+  else {
+    const kept = place.inSight.find(({ message }) => message.isConnected);
+    if (kept) box.scrollBy(0, kept.message.getBoundingClientRect().top - kept.rect.top);
+  }
   markPlace();
 };
 document.addEventListener('htmx:before:swap', markPlace);

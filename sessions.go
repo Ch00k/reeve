@@ -501,7 +501,7 @@ func (r transcriptRecord) message() (Message, bool) {
 	}
 
 	text := strings.TrimSpace(contentText(r.Message.Content))
-	if text == "" || strings.HasPrefix(text, "<") {
+	if text == "" || r.Type == "user" && strings.HasPrefix(text, "<") {
 		return Message{}, false
 	}
 
