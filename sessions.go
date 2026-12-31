@@ -17,6 +17,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 )
 
 // transcriptTailChunk is how much of a transcript's end is read first when
@@ -49,6 +50,11 @@ type Session struct {
 	// Title is the conversation title and Messages its last messages, oldest first.
 	Title    string    `json:"-"`
 	Messages []Message `json:"-"`
+	// Transcript is the file with the newest messages, or "" if there is none.
+	// Rollouts has the paths of all transcript files of Codex, by their ids, as
+	// a conversation can go on in another file.
+	Transcript string            `json:"-"`
+	Rollouts   map[string]string `json:"-"`
 	// TmuxPane is the id of the tmux pane that shows the session, and
 	// TmuxLocation that pane as session:window.pane; both are empty when no
 	// pane is known to show it.
@@ -331,6 +337,7 @@ func loadClaudeSessions(configDir string, messageCount int, panes []terminalPane
 		if err != nil || path == "" {
 			continue
 		}
+		sessions[i].Transcript = path
 		sessions[i].Title, sessions[i].Messages, err = transcriptTail(path, messageCount)
 		if err != nil {
 			return nil, err
@@ -375,6 +382,45 @@ func transcriptTail(path string, count int) (string, []Message, error) {
 
 	slices.Reverse(messages)
 	return title, messages, err
+}
+
+// lastMessages reads up to count of the session's last messages, oldest first.
+// If messages are missing because an earlier file can't be read, it returns the
+// error with those that it has.
+func (s Session) lastMessages(count int) ([]Message, error) {
+	if s.Transcript == "" {
+		return nil, nil
+	}
+	if s.Codex {
+		session, err := codexSession(s.Transcript, s.Rollouts, count, time.Time{})
+		if len(session.Messages) == count {
+			return session.Messages, nil
+		}
+		return session.Messages, err
+	}
+
+	messages, err := messagesBefore(s.Transcript, wholeFile, count, func(line []byte) (Message, bool) {
+		record, ok := parseRecord(line)
+		if !ok {
+			return Message{}, false
+		}
+		return record.message()
+	})
+	slices.Reverse(messages)
+	return messages, err
+}
+
+// messagesBefore reads up to count messages before a position in a transcript,
+// newest first. parse returns the message in a line, if it has one.
+func messagesBefore(path string, end int64, count int, parse func([]byte) (Message, bool)) ([]Message, error) {
+	var messages []Message
+	err := scanTranscriptTail(path, end, func(line []byte) bool {
+		if msg, ok := parse(line); ok {
+			messages = append(messages, msg)
+		}
+		return len(messages) == count
+	})
+	return messages, err
 }
 
 // wholeFile is the end position of a scan that covers a file up to its end.
@@ -458,8 +504,8 @@ func (r transcriptRecord) message() (Message, bool) {
 		return Message{}, false
 	}
 
-	text := strings.TrimSpace(contentText(r.Message.Content))
-	if text == "" || strings.HasPrefix(text, "<") {
+	text := trimMessage(contentText(r.Message.Content))
+	if text == "" || r.Type == "user" && strings.HasPrefix(strings.TrimSpace(text), "<") {
 		return Message{}, false
 	}
 
@@ -489,6 +535,14 @@ func contentText(content json.RawMessage) string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// trimMessage removes the blank lines around a message. The first line keeps its
+// indentation, which can make it code.
+func trimMessage(text string) string {
+	text = strings.TrimRightFunc(text, unicode.IsSpace)
+	space := len(text) - len(strings.TrimLeftFunc(text, unicode.IsSpace))
+	return text[strings.LastIndex(text[:space], "\n")+1:]
 }
 
 // stopSession ends a session gracefully. A background session is stopped

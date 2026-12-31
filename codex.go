@@ -93,6 +93,7 @@ func codexSessions(home string, count int, panes []terminalPane) ([]Session, err
 			if s.SessionID != id {
 				continue
 			}
+			s.Transcript, s.Rollouts = path, files
 		} else if shown && rolloutErr == nil {
 			s = emptyCodexSession(id, pane.directory, active[id])
 		} else {
@@ -404,7 +405,7 @@ func (e codexEvent) message() (Message, bool) {
 		return Message{}, false
 	}
 
-	text := strings.TrimSpace(contentText(e.Payload.Item.Content))
+	text := trimMessage(contentText(e.Payload.Item.Content))
 	return Message{Role: role, Text: text, Time: e.Timestamp}, text != ""
 }
 
@@ -564,16 +565,15 @@ func codexSession(path string, files map[string]string, count int, writerSince t
 		}
 
 		if len(s.Messages) < count {
-			err = scanTranscriptTail(path, base.End, func(line []byte) bool {
+			var messages []Message
+			messages, err = messagesBefore(path, base.End, count-len(s.Messages), func(line []byte) (Message, bool) {
 				var event codexEvent
 				if json.Unmarshal(line, &event) != nil || event.Type != "event_msg" {
-					return false
+					return Message{}, false
 				}
-				if msg, ok := event.message(); ok {
-					s.Messages = append(s.Messages, msg)
-				}
-				return len(s.Messages) == count
+				return event.message()
 			})
+			s.Messages = append(s.Messages, messages...)
 			if err != nil {
 				break
 			}

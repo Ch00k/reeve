@@ -118,6 +118,198 @@ func TestPanePage(t *testing.T) {
 	requireInOrder(t, openPane(t, shared, shell), "<h2>Running bash</h2>")
 }
 
+// TestConversationPage shows the last messages of a matched agent: its replies as
+// Markdown, and what the user typed as it is. The screen takes their place on
+// request, and while the agent waits. New messages don't wait for the next
+// snapshot.
+func TestConversationPage(t *testing.T) {
+	pane := startTmux(t, "env", filepath.Join(installStandIns(t), "bin", "claude"))
+	claude := waitForAgent(t, pane, "claude", 0)
+	writeScreen(t, pane, "Run make?")
+	a := installAgents(t)
+	list := func(status string) {
+		t.Helper()
+		writeSessionFile(t, a.list, fmt.Sprintf(
+			`[{"pid":%d,"sessionId":"one","kind":"interactive","status":%q}]`, claude.pid, status,
+		))
+	}
+	transcript := filepath.Join(a.claude, "projects", "widgets", "one.jsonl")
+	var lines []string
+	say := func(texts ...string) {
+		t.Helper()
+		for _, text := range texts {
+			lines = append(lines, record(t, userText(text, "2026-11-04T05:01:00Z")))
+		}
+		writeSessionFile(t, transcript, strings.Join(lines, "\n")+"\n")
+	}
+
+	list("idle")
+	shared := &snapshots{}
+	requireInOrder(t, openPane(t, shared, pane), `id="conversation-one"`, "No messages found.")
+
+	say("dropped")
+	for i := range conversationLength - 2 {
+		say(fmt.Sprintf("message %d", i))
+	}
+	say("Is <b>this</b>\n  *fine*?")
+	lines = append(lines, record(t, assistantBlocks("2026-11-04T05:02:00Z", map[string]any{
+		"type": "text", "text": "It is **fine**.",
+	})))
+	say()
+	expire(shared)
+
+	page := openPane(t, shared, pane)
+	requireInOrder(
+		t,
+		page,
+		`hx-get="/panes/0/updates"`,
+		`href="/panes/0?view=screen">Screen</a>`,
+		`id="conversation-one"`,
+		`class="me" aria-label="you">message 0</article>`,
+		`class="me" aria-label="you">message 27</article>`,
+		`class="me" aria-label="you">Is &lt;b&gt;this&lt;/b&gt;`+"\n  *fine*?</article>",
+		`class="ai" aria-label="claude"><p>It is <strong>fine</strong>.</p>`,
+	)
+	if strings.Contains(page, "dropped") || strings.Contains(page, "<pre>") {
+		t.Errorf("more than the last messages in %s", page)
+	}
+
+	requireView := func(address, updates, otherView, content string) {
+		t.Helper()
+		requireInOrder(
+			t,
+			get(shared, address).Body.String(),
+			`hx-get="`+updates+`"`,
+			`class="switch" href="`+otherView+`"`,
+			content,
+		)
+		requireInOrder(t, get(shared, updates).Body.String(), `class="switch" href="`+otherView+`"`, content)
+	}
+	const screen, talk = "<pre>\nRun make?</pre>", "It is <strong>fine</strong>"
+	requireView("/panes/0?view=screen", "/panes/0/updates?view=screen", "/panes/0", screen)
+	requireView("/panes/0?view=%22", "/panes/0/updates", "/panes/0?view=screen", talk)
+
+	hold(shared)
+	say("And <i>now</i>?")
+	requireInOrder(t, get(shared, "/panes/0/updates").Body.String(), talk, "And &lt;i&gt;now&lt;/i&gt;?")
+
+	// The state is unknown while the list fails.
+	if err := os.Remove(a.list); err != nil {
+		t.Fatal(err)
+	}
+	expire(shared)
+	requireView("/panes/0", "/panes/0/updates", "/panes/0?view=conversation", screen)
+
+	list("waiting")
+	expire(shared)
+	requireView("/panes/0", "/panes/0/updates", "/panes/0?view=conversation", screen)
+	requireView("/panes/0?view=screen", "/panes/0/updates?view=screen", "/panes/0?view=conversation", screen)
+	requireView("/panes/0?view=conversation", "/panes/0/updates?view=conversation", "/panes/0?view=screen", talk)
+
+	if err := os.Remove(transcript); err != nil {
+		t.Fatal(err)
+	}
+	hold(shared)
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	requireInOrder(t, get(shared, "/panes/0?view=conversation").Body.String(), `role="alert"`, "one.jsonl")
+	if w := get(shared, "/panes/0/updates?view=conversation"); w.Code != http.StatusInternalServerError {
+		t.Errorf("update without a transcript: status %d, %s", w.Code, w.Body)
+	}
+	requireInOrder(t, logged.String(), "one.jsonl")
+}
+
+// TestNextAgent shows no conversation of the agent that ran in the pane before,
+// while the snapshot still has it.
+func TestNextAgent(t *testing.T) {
+	requireProgram(t, "bash")
+	claude := filepath.Join(installStandIns(t), "bin", "claude")
+	pane := startTmux(t, "env", "bash", "--noprofile", "--norc")
+	first := startAgent(t, pane, claude, 0)
+	a := installAgents(t)
+	writeSessionFile(t, a.list, fmt.Sprintf(`[{"pid":%d,"sessionId":"one","kind":"interactive"}]`, first.pid))
+
+	shared := &snapshots{}
+	requireInOrder(t, openPane(t, shared, pane), `id="conversation-one"`)
+	hold(shared)
+	runTmux(t, "send-keys", "-t", pane, "C-c")
+	waitFor(t, "the prompt", func() bool { return foregroundOf(t, findPane(t, pane)).name == "bash" })
+	startAgent(t, pane, claude, first.pid)
+	page := openPane(t, shared, pane)
+	requireInOrder(t, page, `id="screen"`)
+	if strings.Contains(page, `class="switch"`) {
+		t.Errorf("a conversation in %s", page)
+	}
+}
+
+// TestCodexConversationPage finds the conversation by the id in Codex's title,
+// also once it went on in another file. Without an id, the page says how to get
+// one. With the id of something else, such as a subagent, it shows only the
+// screen.
+func TestCodexConversationPage(t *testing.T) {
+	pane := startTmux(t, "env", filepath.Join(installStandIns(t), "bin", "codex"))
+	waitForAgent(t, pane, "codex", 0)
+	a := installAgents(t)
+	said := func(kind, text string) string {
+		return fmt.Sprintf(
+			`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":%q,"content":%q}}}`, kind, text,
+		)
+	}
+	first := []string{
+		codexMetaLine(talk, `"cli"`),
+		said("UserMessage", "Sort the parts"),
+		said("AgentMessage", "By size"),
+	}
+	lockThread(t, a.codex, talk)
+	writeRollout(t, a.codex, talk, first...)
+
+	const help = "https://github.com/Ch00k/reeve#terminal-title"
+	shared := &snapshots{}
+	open := func(title string) string {
+		t.Helper()
+		runTmux(t, "select-pane", "-t", pane, "-T", title)
+		expire(shared)
+		return openPane(t, shared, pane)
+	}
+
+	requireInOrder(t, open("Parts"), help, `id="screen"`)
+	page := open("Parts | " + shortID(helper))
+	requireInOrder(t, page, `id="screen"`)
+	if strings.Contains(page, help) || strings.Contains(page, `class="switch"`) {
+		t.Errorf("a subagent: %s", page)
+	}
+
+	page = open("Parts | " + shortID(talk))
+	requireInOrder(t, page, `aria-label="you">Sort the parts<`, `aria-label="codex"><p>By size</p>`)
+	if strings.Contains(page, help) {
+		t.Errorf("help in %s", page)
+	}
+
+	writeRollout(t, a.codex, talk+"_"+finished, fmt.Sprintf(
+		`{"type":"session_meta","payload":{"id":%q,"source":"cli","history_base":{"thread_id":%q,"end_byte_offset":%d}}}`,
+		talk,
+		talk,
+		len(strings.Join(first[:2], "\n"))+1,
+	), said("AgentMessage", "By weight"))
+	expire(shared)
+	page = openPane(t, shared, pane)
+	requireInOrder(t, page, "Sort the parts", "By weight")
+	if strings.Contains(page, "By size") {
+		t.Errorf("a dropped message in %s", page)
+	}
+
+	// Without the earlier file, the rest still shows and updates.
+	earlier := filepath.Join(a.codex, "sessions", "2026", "11", "04", "rollout-2026-11-04T05-00-00-"+talk+".jsonl")
+	hold(shared)
+	if err := os.Remove(earlier); err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range []string{paneAddress(pane), paneAddress(pane) + "/updates"} {
+		requireInOrder(t, get(shared, address).Body.String(), `role="alert"`, "By weight")
+	}
+}
+
 // TestEndedAgent shows no screen once the agent has ended, also while the
 // snapshot still has it.
 func TestEndedAgent(t *testing.T) {

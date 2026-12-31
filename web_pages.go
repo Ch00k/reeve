@@ -24,11 +24,11 @@ func webPages(shared *snapshots) http.Handler {
 		renderPage(w, http.StatusOK, "sessions.html", newSessionsPage(shared.current()))
 	})
 	mux.HandleFunc("GET /panes/{id}", func(w http.ResponseWriter, r *http.Request) {
-		servePane(w, shared.current(), r.PathValue("id"))
+		servePane(w, r, shared.current())
 	})
 	mux.HandleFunc("GET /panes/{id}/updates", func(w http.ResponseWriter, r *http.Request) {
-		part := newPanePart(shared.current(), r.PathValue("id"))
-		if part.Missing == "" && part.Error != nil {
+		part := newPanePart(shared.current(), r.PathValue("id"), requestedView(r))
+		if part.Missing == "" && part.Error != nil && len(part.Messages) == 0 {
 			// The browser keeps the part that it shows.
 			renderError(w, part.Error)
 			return

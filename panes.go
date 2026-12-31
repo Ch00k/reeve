@@ -163,17 +163,22 @@ func (p terminalPane) codexThread() string {
 		return ""
 	}
 
-	var thread string
-	for _, item := range titleSeparator.Split(p.title, -1) {
-		match := titleThread.FindStringSubmatch(item)
-		if match == nil {
-			continue
-		}
-		// A thread can be named after the id of another one.
-		if thread != "" && thread != match[1] {
-			return ""
-		}
-		thread = match[1]
+	// A thread can be named after the id of another one.
+	threads := threadsInTitle(p.title)
+	if len(threads) != 1 {
+		return ""
 	}
-	return thread
+	return threads[0]
+}
+
+// threadsInTitle returns the starts of the different thread ids in a title.
+func threadsInTitle(title string) []string {
+	var threads []string
+	for _, item := range titleSeparator.Split(title, -1) {
+		match := titleThread.FindStringSubmatch(item)
+		if match != nil && !slices.Contains(threads, match[1]) {
+			threads = append(threads, match[1])
+		}
+	}
+	return threads
 }

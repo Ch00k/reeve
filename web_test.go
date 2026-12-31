@@ -135,7 +135,8 @@ func TestWebHeaders(t *testing.T) {
 			strings.Contains(policy, "unsafe") {
 			t.Errorf("status %d: policy %q", w.Code, policy)
 		}
-		if header.Get("X-Frame-Options") != "DENY" || header.Get("Cache-Control") != "no-store" {
+		if header.Get("X-Frame-Options") != "DENY" || header.Get("Cache-Control") != "no-store" ||
+			header.Get("Referrer-Policy") != "same-origin" {
 			t.Errorf("status %d: headers %v", w.Code, header)
 		}
 	}

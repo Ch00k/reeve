@@ -166,12 +166,12 @@ func TestTranscriptTailTitleAndMessages(t *testing.T) {
 }
 
 // TestTranscriptTailJoinsTextBlocks joins all text blocks of a message and
-// trims surrounding whitespace.
+// trims the blank lines around them, but not the indentation of the first line.
 func TestTranscriptTailJoinsTextBlocks(t *testing.T) {
 	path := writeTranscript(t, record(t, assistantBlocks("2026-11-04T05:01:00Z",
-		map[string]any{"type": "text", "text": "  part one"},
+		map[string]any{"type": "text", "text": "\n\u00a0\n  part one"},
 		map[string]any{"type": "tool_use", "name": "Bash"},
-		map[string]any{"type": "text", "text": "part two\n"},
+		map[string]any{"type": "text", "text": "part two \n\n"},
 	)))
 
 	_, messages, err := transcriptTail(path, 1)
@@ -179,7 +179,7 @@ func TestTranscriptTailJoinsTextBlocks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(messages) != 1 || messages[0].Text != "part one\npart two" {
+	if len(messages) != 1 || messages[0].Text != "  part one\npart two" {
 		t.Errorf("got %+v", messages)
 	}
 }
@@ -617,5 +617,20 @@ func TestProfileDiscoveryEntries(t *testing.T) {
 	dirs, failed, err := claudeConfigDirs(home)
 	if err != nil || len(failed) != 0 || !slices.Equal(dirs, []string{work}) {
 		t.Errorf("profiles %v, failed %v, error %v", dirs, failed, err)
+	}
+}
+
+// TestTaggedMessages keeps a reply that starts with a tag. A user's text that
+// does comes from Claude Code itself.
+func TestTaggedMessages(t *testing.T) {
+	path := writeTranscript(
+		t,
+		record(t, userText(" <task-notification>done</task-notification>", "2026-11-04T05:01:00Z")),
+		record(t, assistantBlocks("2026-11-04T05:02:00Z", map[string]any{"type": "text", "text": "<b> is bold"})),
+	)
+
+	messages, err := Session{Transcript: path}.lastMessages(5)
+	if err != nil || len(messages) != 1 || messages[0].Text != "<b> is bold" {
+		t.Errorf("got %+v, %v", messages, err)
 	}
 }

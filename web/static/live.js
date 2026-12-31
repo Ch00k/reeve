@@ -18,23 +18,53 @@ const scrollBox = () => document.querySelector('.scroll');
 const scrollToEnd = () => scrollBox()?.scrollTo(0, scrollBox().scrollHeight);
 
 // The page stays scrolled where it is, or at the end once the reader is there.
+// In a conversation, the paragraph at the upper edge stays in place while
+// messages come and go above it, or the page gets another width. If none is there
+// any more, the first one below does. Another view starts at its end, and takes
+// over a focus that would be lost.
+const paragraphs = '.me, .ai:not(:has(*)), .ai :is(p, li, pre, tr, h1, h2, h3, h4, h5, h6)';
 let atEnd = true;
-document.addEventListener('scroll', ({ target }) => {
-  if (target === scrollBox()) atEnd = target.scrollTop + target.clientHeight > target.scrollHeight - 2;
-}, true);
-const keepAtEnd = () => {
+let place = {};
+const markPlace = () => {
   const box = scrollBox();
-  if (box && box.scrollHeight <= box.clientHeight) atEnd = true;
-  if (atEnd) scrollToEnd();
+  const edge = box?.getBoundingClientRect().top;
+  const inSight = [...document.querySelectorAll(paragraphs)]
+    .map((paragraph) => ({ paragraph, rect: paragraph.getBoundingClientRect() }))
+    .filter(({ rect }) => rect.bottom > edge);
+  // The last one that starts above the edge is the innermost.
+  const atEdge = inSight.filter(({ rect }) => rect.top <= edge).reverse();
+  const anchors = [...atEdge, ...inSight.filter(({ rect }) => rect.top > edge)];
+  place = { box, anchors, focused: Boolean(box?.contains(document.activeElement)) };
 };
-document.addEventListener('htmx:after:swap', keepAtEnd);
-addEventListener('resize', keepAtEnd);
+document.addEventListener('scroll', ({ target }) => {
+  if (target !== scrollBox()) return;
+  atEnd = target.scrollTop + target.clientHeight > target.scrollHeight - 2;
+  markPlace();
+}, true);
+const keepPlace = () => {
+  const box = scrollBox();
+  if (box !== place.box && place.focused && document.activeElement === document.body) {
+    box?.focus({ preventScroll: true });
+  }
+  if (box && (box !== place.box || box.scrollHeight <= box.clientHeight)) atEnd = true;
+  if (atEnd) scrollToEnd();
+  else {
+    const kept = place.anchors.find(({ paragraph }) => paragraph.isConnected);
+    const moved = kept ? kept.paragraph.getBoundingClientRect().top - kept.rect.top : 0;
+    // Without a move, this would still stop a smooth scroll.
+    if (moved) box.scrollBy(0, moved);
+  }
+  markPlace();
+};
+document.addEventListener('htmx:before:swap', markPlace);
+document.addEventListener('htmx:after:swap', keepPlace);
+addEventListener('resize', keepPlace);
 
 const offline = document.querySelector('.offline');
 const showOffline = (lost) => {
   if (offline.hidden !== lost) return;
   offline.hidden = !lost;
-  keepAtEnd();
+  keepPlace();
 };
 document.addEventListener('htmx:error', () => showOffline(true));
 document.addEventListener('htmx:after:request', ({ detail }) => showOffline(detail.ctx.response.status >= 400));
@@ -43,3 +73,4 @@ const showCurrentTab = () => document.querySelector('.tabs [aria-current]')?.scr
 addEventListener('resize', showCurrentTab);
 showCurrentTab();
 scrollToEnd();
+markPlace();

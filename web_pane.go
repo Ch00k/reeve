@@ -2,7 +2,9 @@ package main
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -10,6 +12,16 @@ import (
 
 	"golang.org/x/sys/unix"
 )
+
+// The views of an agent's pane. An address without one leaves the choice to the
+// page.
+const (
+	conversationView = "conversation"
+	screenView       = "screen"
+)
+
+// conversationLength is how many of the last messages a conversation shows.
+const conversationLength = 30
 
 // paneNumber is the id of a pane without the percent sign that tmux starts it
 // with, which an address would have to escape.
@@ -22,6 +34,19 @@ func paneAddress(id string) string {
 	return "/panes/" + paneNumber(id)
 }
 
+// paneViewAddress is the path of a pane's page with one of the views.
+func paneViewAddress(id, view string) string {
+	return paneAddress(id) + "?view=" + view
+}
+
+// requestedView returns the view that an address asks for, or "".
+func requestedView(r *http.Request) string {
+	if view := r.FormValue("view"); view == conversationView || view == screenView {
+		return view
+	}
+	return ""
+}
+
 // panePage is the page of a pane. The browser replaces its Part with what it
 // gets from Updates.
 type panePage struct {
@@ -30,8 +55,9 @@ type panePage struct {
 	Part    template.HTML
 }
 
-// panePart shows the screen of an agent. Without an agent, it says in State
-// what the pane does. Missing says why there is no pane to show.
+// panePart shows the conversation or the screen of an agent, as View says.
+// Without an agent, it has no View and says in State what the pane does. Missing
+// says why there is no pane to show.
 type panePart struct {
 	Missing string
 	Error   error
@@ -41,7 +67,24 @@ type panePart struct {
 	Tabs      []paneTab
 	State     string
 	Directory string
+
+	View string
+	// OtherView is the address of the other view, if the pane has both.
+	OtherView string
+	SessionID string
+	Messages  []messageView
 	Screen    string
+	// LacksThread is set if Codex doesn't have its thread's id in its title.
+	LacksThread bool
+}
+
+// messageView is a message of a conversation: the reply of an agent as Markdown,
+// or else a text as it was typed.
+type messageView struct {
+	ID     string
+	Author string
+	Reply  template.HTML
+	Text   string
 }
 
 // paneTab leads to a pane of the same window.
@@ -56,8 +99,9 @@ type paneTab struct {
 }
 
 // servePane answers with the page of a pane, by the number in its id.
-func servePane(w http.ResponseWriter, s snapshot, number string) {
-	content := newPanePart(s, number)
+func servePane(w http.ResponseWriter, r *http.Request, s snapshot) {
+	number, view := r.PathValue("id"), requestedView(r)
+	content := newPanePart(s, number, view)
 	part, _, err := renderPart("pane", content)
 	if err != nil {
 		renderError(w, err)
@@ -65,6 +109,9 @@ func servePane(w http.ResponseWriter, s snapshot, number string) {
 	}
 
 	page := panePage{Title: content.title(), Updates: "/panes/" + url.PathEscape(number) + "/updates", Part: part}
+	if view != "" {
+		page.Updates += "?view=" + view
+	}
 	status := http.StatusOK
 	if content.Missing != "" {
 		status = http.StatusNotFound
@@ -79,7 +126,7 @@ func (p panePart) title() string {
 	return cmp.Or(p.Window, "Pane")
 }
 
-func newPanePart(s snapshot, number string) panePart {
+func newPanePart(s snapshot, number, view string) panePart {
 	session, window, pane, found := s.findPane("%" + number)
 	if !found {
 		return missingPane(s)
@@ -105,13 +152,35 @@ func newPanePart(s snapshot, number string) panePart {
 	}
 	current, err := currentPane(pane)
 	if err == nil && current.showsAgent() {
+		// The snapshot can still have another agent that ran here before.
+		known := s.panes[pane.id].foreground.pid == current.foreground.pid
+		session, matched := s.shown[pane.id]
+		matched = matched && known
+		// While its list fails, the agent can have a question too.
+		waits := session.Status == "waiting" || session.Status == "unknown"
+		if matched && (view == conversationView || view == "" && !waits) {
+			part.View, part.OtherView = conversationView, paneViewAddress(pane.id, screenView)
+			part.SessionID = session.SessionID
+			part.Messages, part.Error = conversation(session)
+			return part
+		}
+
 		screen, captureErr := capturePane(pane.id)
 		if isPaneGone(captureErr) {
 			return missingPane(s)
 		}
 		agent := current.foreground.pid
 		if current, err = currentPane(pane); err == nil && current.showsAgent() && current.foreground.pid == agent {
+			part.View = screenView
 			part.Screen, part.Error = strings.TrimRight(withoutBoxLines(screen), " \n"), captureErr
+			part.LacksThread = known && current.foreground.name == "codex" && len(threadsInTitle(pane.title)) == 0
+			switch {
+			case matched && waits:
+				part.OtherView = paneViewAddress(pane.id, conversationView)
+			case matched:
+				// Without a view, the page goes back to the screen for a question.
+				part.OtherView = paneAddress(pane.id)
+			}
 			return part
 		}
 		// The agent has ended meanwhile, so the screen can be that of its shell.
@@ -130,6 +199,26 @@ func newPanePart(s snapshot, number string) panePart {
 		part.State = "Running " + current.foreground.name
 	}
 	return part
+}
+
+// conversation returns the last messages of a session, oldest first.
+func conversation(session Session) ([]messageView, error) {
+	messages, err := session.lastMessages(conversationLength)
+	views := make([]messageView, len(messages))
+	for i, message := range messages {
+		// The id lets the browser keep the messages that it has.
+		digest := sha256.Sum256(fmt.Append(nil, message.Role, message.Time.UnixNano(), message.Text))
+		view := messageView{
+			ID:     fmt.Sprintf("message-%x", digest[:8]),
+			Author: session.roleLabel(message.Role),
+			Text:   message.Text,
+		}
+		if message.Role == "assistant" {
+			view.Reply = markdownHTML(message.Text)
+		}
+		views[i] = view
+	}
+	return views, err
 }
 
 func missingPane(s snapshot) panePart {
