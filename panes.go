@@ -16,6 +16,8 @@ type terminalPane struct {
 	location   string
 	processes  []process
 	foreground process
+	// editsInput is set by currentPane while a program handles each key itself.
+	editsInput bool
 }
 
 // terminalPanes lists the panes of the tmux sessions in which a program runs.
@@ -53,33 +55,36 @@ func terminalPanes(sessions []tmuxSession) ([]terminalPane, error) {
 }
 
 // currentPane reads the processes of a pane, which has none once its program
-// has ended.
+// has ended, and the mode of its terminal.
 func currentPane(pane tmuxPane) (terminalPane, error) {
 	all, err := terminalProcesses()
-	processes := slices.DeleteFunc(all, func(p process) bool { return p.session != pane.pid })
-	foreground, _ := foregroundProcess(processes, pane.pid)
-	return terminalPane{tmuxPane: pane, processes: processes, foreground: foreground}, err
+	current := terminalPane{
+		tmuxPane:  pane,
+		processes: slices.DeleteFunc(all, func(p process) bool { return p.session != pane.pid }),
+	}
+	var running bool
+	if current.foreground, running = foregroundProcess(current.processes, pane.pid); running {
+		var canonical bool
+		canonical, err = canonicalMode(pane.terminal)
+		current.editsInput = err == nil && !canonical
+	}
+	return current, err
 }
 
 // showsAgent reports whether an agent has the screen. Its interface turns
 // canonical mode off. One that only prints an answer, such as claude -p, doesn't,
 // and a script can run it behind output of its own.
 func (p terminalPane) showsAgent() bool {
-	return p.foreground.isAgent() && p.editsInput()
+	return p.foreground.isAgent() && p.editsInput
 }
 
 // isIdleShell reports whether the pane's own shell is at its prompt. A script
 // or a shell started inside it is another process. A shell that runs a script
-// itself shares the foreground with the programs in it.
+// itself shares the foreground with the programs in it, and so does one with a
+// program that its startup files left in the background.
 func (p terminalPane) isIdleShell() bool {
-	return p.foreground.pid == p.pid && isShell(p.foreground.name) && p.editsInput() &&
+	return p.foreground.pid == p.pid && isShell(p.foreground.name) && p.editsInput &&
 		!slices.ContainsFunc(p.processes, func(other process) bool { return other.foreground && other.pid != p.pid })
-}
-
-// editsInput reports whether a program handles each key itself.
-func (p terminalPane) editsInput() bool {
-	canonical, err := canonicalMode(p.terminal)
-	return err == nil && !canonical
 }
 
 // isShell reports whether a program is a shell of this system. bash, zsh and

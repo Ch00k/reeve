@@ -171,11 +171,12 @@ func TestScriptPane(t *testing.T) {
 	}
 }
 
-// TestIsShell knows the shells of the system, and not the other programs that
-// Debian lists with them.
+// TestIsShell knows the shells of the system, which can be without a list of
+// them, and not the other programs that Debian puts on it.
 func TestIsShell(t *testing.T) {
+	_, err := os.Stat("/etc/shells")
 	for name, want := range map[string]bool{
-		"sh": true, "bash": true, "zsh": true, "fish": true, "tmux": false, "screen": false, "cat": false, "": false,
+		"sh": err == nil, "bash": true, "zsh": true, "fish": true, "tmux": false, "screen": false, "cat": false, "": false,
 	} {
 		if got := isShell(name); got != want {
 			t.Errorf("%q: %t, want %t", name, got, want)
@@ -193,6 +194,19 @@ func TestUnreadablePane(t *testing.T) {
 	requireInOrder(
 		t, openPane(t, shared, "%0"), "<title>Pane</title>", "<h2>Unknown command</h2>", "<code>/parts</code>",
 	)
+}
+
+// TestUnreadableTerminal reports that the terminal of an agent can't be read,
+// and doesn't take the agent for a program without an interface.
+func TestUnreadableTerminal(t *testing.T) {
+	pane := startTmux(t, "env", filepath.Join(installStandIns(t), "bin", "claude"))
+	waitForAgent(t, pane, "claude", 0)
+	unreadable := findPane(t, pane)
+	unreadable.terminal = filepath.Join(t.TempDir(), "none")
+	current, err := currentPane(unreadable)
+	if err == nil || !current.foreground.isAgent() || current.showsAgent() {
+		t.Errorf("got %+v, error %v", current, err)
+	}
 }
 
 // TestFailedCapture says on the page of an agent why its screen can't be read.
