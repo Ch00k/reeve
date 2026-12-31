@@ -61,9 +61,13 @@ In the messages window, which opens scrolled to the end:
 `reeve web` serves a page with the windows of your tmux sessions and their panes. For each pane that runs Claude Code or
 Codex, it shows the state, the title and the start of the last message.
 
-Open a pane to see the screen of its agent, updated every second while the page is visible and no text on it is
-selected. Without an agent, the pane shows only its directory and whether its shell is idle or which program runs. Tabs
-lead to the other panes of the window.
+Open a pane to read the last 30 messages of its agent's conversation, or switch to the agent's screen. The screen shows
+by itself while the agent waits for your answer, and if Reeve can't find the conversation. For Codex, Reeve needs the
+conversation's ID in the [terminal title](#terminal-title).
+
+Replies are rendered as Markdown. Images in them are links, and links to anything but web and mail addresses are plain
+text. The page is updated every second while it is visible and no text on it is selected. Without an agent, a pane shows
+only its directory and whether its shell is idle or which program runs. Tabs lead to the other panes of the window.
 
 ```
 reeve web -local
@@ -142,7 +146,13 @@ a resume. The directory reflects the latest thread settings or turn. The message
 assistant items. After you go back to an earlier message, it leaves out what came after that message. Codex sessions
 can't be stopped from Reeve.
 
-To find the tmux pane of a conversation, Reeve needs its ID in the terminal title. Add `thread-id` to the title in
+The latest turn determines whether a session is `busy` or `idle`. Codex doesn't record approvals, so Reeve reads them,
+and open questions, from the screen of the session's pane: `waiting: permission prompt` or `waiting: input needed`.
+Without a known pane, a waiting session shows as `busy`.
+
+#### Terminal title
+
+To find the tmux pane of a Codex conversation, Reeve needs its ID in the terminal title. Add `thread-id` to the title in
 `~/.codex/config.toml`, for example:
 
 ```
@@ -152,10 +162,6 @@ terminal_title = ["activity", "thread-name", "project-name", "thread-id"]
 
 This also works for sessions of the Codex daemon. While you have a side chat open, the pane belongs to the side chat.
 While you look at a subagent, or if another Codex is suspended in the same pane, the pane belongs to no conversation.
-
-The latest turn determines whether a session is `busy` or `idle`. Codex doesn't record approvals, so Reeve reads them,
-and open questions, from the screen of the session's pane: `waiting: permission prompt` or `waiting: input needed`.
-Without a known pane, a waiting session shows as `busy`.
 
 ## Development
 

@@ -86,12 +86,14 @@ func localWeb(shared *snapshots) http.Handler {
 }
 
 // protected wraps all pages. It refuses changes that another site asks for,
-// keeps the pages out of caches and frames, and limits what they can load.
+// keeps the pages out of caches and frames, and limits what they can load. Other
+// sites that a page links to don't learn its address.
 func protected(next http.Handler) http.Handler {
 	next = http.NewCrossOriginProtection().Handler(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", contentPolicy)
+		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "DENY")
 		next.ServeHTTP(w, r)
 	})
