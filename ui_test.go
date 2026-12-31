@@ -525,6 +525,23 @@ func TestTmuxKeyWithoutTmuxPane(t *testing.T) {
 	}
 }
 
+// TestWaitingState shows what a waiting session needs in the state column, and
+// only the state once its profile stops answering.
+func TestWaitingState(t *testing.T) {
+	waiting := interactive
+	waiting.ConfigDir = "/home/u/.claude"
+	waiting.Status, waiting.WaitingFor = "waiting", "permission prompt"
+	m := sizedModel(t, waiting)
+	if state := m.table.Rows()[0][stateColumn]; state != "waiting: permission prompt" {
+		t.Errorf("state %q", state)
+	}
+
+	m = update(t, m, sessionsMsg{failedProfiles: []string{waiting.ConfigDir}, err: errors.New("down")})
+	if state := m.table.Rows()[0][stateColumn]; state != "unknown" {
+		t.Errorf("state of a stale session %q", state)
+	}
+}
+
 // TestSwitchResultStatus reports where the switch went, or why it failed.
 func TestSwitchResultStatus(t *testing.T) {
 	m := sizedModel(t, inTmux)

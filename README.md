@@ -81,6 +81,7 @@ the profile refreshes successfully.
   harness-injected messages (slash-command output, task notifications, reminders) are not counted as messages. A
   session whose transcript has been deleted shows no title or messages.
 - The age is the time since the session started, as `claude agents` reports it.
+- A session that waits for you shows why, for example `waiting: permission prompt`.
 - An interactive session's tmux pane is the one whose terminal its process has. If you suspend a session and start
   another agent in the same pane, the pane belongs to that agent. When the app itself runs in tmux, going to a pane runs
   `tmux switch-client -t <pane>`. Background sessions have no pane. Inside tmux, press `t` for the
@@ -121,7 +122,9 @@ terminal_title = ["activity", "thread-name", "project-name", "thread-id"]
 This also works for sessions of the Codex daemon. While you have a side chat open, the pane belongs to the side chat.
 While you look at a subagent, or if another Codex is suspended in the same pane, the pane belongs to no conversation.
 
-The latest turn determines whether a session is `busy` or `idle`.
+The latest turn determines whether a session is `busy` or `idle`. Codex doesn't record approvals, so Reeve reads them,
+and open questions, from the screen of the session's pane: `waiting: permission prompt` or `waiting: input needed`.
+Without a known pane, a waiting session shows as `busy`.
 
 ## Development
 

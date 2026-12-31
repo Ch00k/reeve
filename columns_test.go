@@ -114,7 +114,8 @@ func TestColumnWidthsShrinkWidest(t *testing.T) {
 func TestColumnWidthsStopAtMinimum(t *testing.T) {
 	profile := interactive
 	profile.ConfigDir = "/home/u/.claude-work"
-	m := resized(t, sizedModel(t, profile, background), 71)
+	profile.Status, profile.WaitingFor = "waiting", "permission prompt"
+	m := resized(t, sizedModel(t, profile, background), 72)
 
 	widths := m.columnWidths()
 
