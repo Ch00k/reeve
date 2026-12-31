@@ -30,7 +30,8 @@ const (
 	promptInUse refusal = "Nothing was sent: the agent's prompt already has a text. " +
 		"Send or clear it in the terminal, then send yours again."
 
-	notEntered refusal = "Your text is in the agent's prompt, but not sent. Press Enter in the terminal."
+	notEntered refusal = "Enter was not pressed, but your text is in the agent's prompt. " +
+		"Check the screen, then send it in the terminal."
 	notArrived refusal = "Enter was not pressed, as your text does not show in the agent's prompt. " +
 		"Check the screen before you send it again."
 	agentChanged refusal = "Enter was not pressed, as the agent or its conversation changed meanwhile. " +
@@ -138,6 +139,10 @@ func (a shownAgent) sendPrompt(text string) (arrived bool, err error) {
 	if !box.empty {
 		return false, promptInUse
 	}
+	// The prompt can have taken a while to show.
+	if _, err := a.check(); err != nil {
+		return false, err
+	}
 
 	deadline := time.Now().Add(enterLimit)
 	if err := pasteText(a.pane, text); err != nil {
@@ -165,7 +170,7 @@ func (a shownAgent) enterPasted(name, text string, deadline time.Time) (arrived 
 
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
-	_, err = a.checkClaude(ctx)
+	session, err := a.checkClaude(ctx)
 	if err == nil {
 		_, err = a.check()
 	}
@@ -175,13 +180,19 @@ func (a shownAgent) enterPasted(name, text string, deadline time.Time) (arrived 
 		}
 		return true, notEntered
 	}
+	if session.Status == "waiting" {
+		return true, notEntered
+	}
 
 	_, err = a.awaitPrompt(name, deadline, func(box agentPrompt) bool { return holds(box) && !box.completes })
+	if err != nil && !errors.As(err, new(refusal)) {
+		return false, err
+	}
 	if err != nil || time.Now().After(deadline) {
 		return true, notEntered
 	}
 	if err := pressKey(a.pane, "Enter"); err != nil {
-		return true, err
+		return false, err
 	}
 	return true, nil
 }
@@ -217,7 +228,7 @@ func cleanPrompt(text string) string {
 		return r
 	}, text)
 	text = strings.TrimRightFunc(text, unicode.IsSpace)
-	if text == "" {
+	if compactText(text) == "" {
 		return ""
 	}
 	return text + " "

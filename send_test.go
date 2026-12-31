@@ -113,8 +113,8 @@ func claudeList(process int, session, status string) string {
 }
 
 // TestSendPrompt sends a prompt as one message with its line breaks, and presses
-// Enter once it shows: to both agents, in copy mode, while output streams, to a
-// program without bracketed paste, and with the placeholder of a long paste.
+// Enter once it shows: to both agents, in copy mode, while output streams, and to
+// a program without bracketed paste.
 func TestSendPrompt(t *testing.T) {
 	waitLongForPrompt(t)
 	const text = "  Sort the parts:\n- by size\r\n- by weight\x1b[201~\n"
@@ -265,6 +265,7 @@ func TestPromptWithoutEnter(t *testing.T) {
 		"another conversation of Claude": {"claude", "", "mv other.json list.json", agentChanged, false},
 		"another conversation of Codex":  {"codex", "", "tmux select-pane -T " + shortID(fresh), agentChanged, false},
 		"a list that fails":              {"claude", "", "rm list.json", notEntered, true},
+		"a question in Claude's list":    {"claude", "", "sed -i.old s/idle/waiting/ list.json", notEntered, true},
 	} {
 		t.Run(title, func(t *testing.T) {
 			dir := t.TempDir()
@@ -433,6 +434,11 @@ func TestActionsPage(t *testing.T) {
 		}
 	}
 	require("prompt", talk, "Sort <all>", `<p class="note" data-arrived hidden></p>`)
+	waitFor(t, "an empty prompt", func() bool {
+		screen, err := readScreen(p.pane)
+		box, found := findPrompt("claude", screen)
+		return err == nil && found && box.empty
+	})
 	require("prompt", "", "Now the rest", `<p class="note" data-arrived hidden></p>`)
 	require("prompt", fresh, "Sort", `<p class="note">`+string(otherConversation)+`</p>`)
 	require("stop", fresh, "", `<p class="note">`+string(otherConversation)+`</p>`)
@@ -463,6 +469,12 @@ func TestActionsPage(t *testing.T) {
 	require("prompt", talk, "Sort", `<p class="note" data-shows-screen>`+
 		`Something went wrong. Check the screen before you try again.</p>`)
 	requireInOrder(t, logged.String(), "claude agents --json")
+
+	// The page can be older than the agent.
+	delete(shared.last.shown, p.pane)
+	require("stop", talk, "", `<p class="note">`+string(otherConversation)+`</p>`)
+	process = "1"
+	require("stop", talk, "", `<p class="note">`+string(otherAgent)+`</p>`)
 	if w := post(shared, "/panes/0/stop", nil); w.Code != http.StatusBadRequest {
 		t.Errorf("without a process: status %d", w.Code)
 	}

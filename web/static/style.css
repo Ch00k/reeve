@@ -353,7 +353,7 @@ pre {
 /* The prompt box and the buttons, for a pane with an agent */
 
 .app:not(:has(#process)) :is(.send, #answer),
-.app:has(#waits) .send :is(textarea, .main) {
+.app:has(#waits) .send :is(form, .main) {
   display: none;
 }
 
@@ -365,6 +365,11 @@ pre {
   gap: 8px;
   padding: 8px 10px 12px;
   border-top: 1px solid var(--rule);
+}
+
+.send form {
+  display: flex;
+  flex: 1;
 }
 
 .send textarea {
@@ -393,12 +398,17 @@ pre {
   touch-action: manipulation;
 }
 
+.button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
 .main {
   background: var(--ink);
   color: var(--bg);
 }
 
 .button.htmx-request,
-.htmx-request .main {
+.htmx-request ~ .main {
   opacity: 0.5;
 }

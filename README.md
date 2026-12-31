@@ -113,7 +113,8 @@ want:
 It needs tmux in `PATH`, and `claude` to list Claude Code sessions. Codex sessions are listed without `codex`. A service
 often has a shorter `PATH` than your shell, so Reeve logs at its start where it found each program. The oldest tmux version tested is 3.6.
 
-Reeve reads the sessions only when a page asks for them, at most once every 3 seconds.
+Reeve reads the sessions only when a page asks for them, at most once every 3 seconds. Send and Stop ask Claude Code for
+its sessions again.
 
 ## Session sources
 

@@ -125,33 +125,43 @@ func runPrompt(args []string) {
 			return
 		}
 		input = append(input, buffer[:n]...)
-		if start, rest, found := bytes.Cut(input, []byte(pasteStart)); found && len(start) == 0 {
-			pasted, after, ended := bytes.Cut(rest, []byte(pasteEnd))
-			if !ended {
+		for len(input) > 0 {
+			rest, isPaste := bytes.CutPrefix(input, []byte(pasteStart))
+			if isPaste {
+				pasted, after, ended := bytes.Cut(rest, []byte(pasteEnd))
+				if !ended {
+					break
+				}
+				input = after
+				paste(string(pasted))
 				continue
 			}
-			input = after
-			paste(string(pasted))
-		}
 
-		switch keys := string(input); keys {
-		case "":
-		case "\r":
-			log("enter", text)
-			change("")
-		case "\x1b":
-			log("escape", "")
-			change(text)
-		case "\x03":
-			return
-		default:
-			if *plain {
+			// Everything up to the next key that has a meaning, or to a paste.
+			end := bytes.IndexAny(input[1:], "\r\x1b\x03") + 1
+			if end == 0 {
+				end = len(input)
+			}
+			keys := string(input[:end])
+			if keys[0] == '\r' || keys[0] == '\x1b' {
+				keys = keys[:1]
+			}
+			input = input[len(keys):]
+			switch {
+			case keys == "\r":
+				log("enter", text)
+				change("")
+			case keys == "\x1b":
+				log("escape", "")
+				change(text)
+			case keys[0] == '\x03':
+				return
+			case *plain:
 				paste(keys)
-			} else {
+			default:
 				log("keys", keys)
 			}
 		}
-		input = nil
 	}
 }
 

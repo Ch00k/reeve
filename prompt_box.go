@@ -3,8 +3,10 @@ package main
 import (
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -19,6 +21,8 @@ type agentPrompt struct {
 	// cut is set if the box may be too small for the whole text and show only its
 	// end.
 	cut bool
+	// more is set if typed text follows the cursor.
+	more bool
 	// completes is set while a list of completions is open, from which Enter
 	// would take one.
 	completes bool
@@ -94,6 +98,9 @@ func findPrompt(agent string, screen paneScreen) (agentPrompt, bool) {
 	typed, hint := splitHint(strings.Join(content, "\n"))
 	box.empty = start == marker && typed == "" && screen.cursorRow == first && screen.cursorColumn == 2
 	cursor := screen.cursorRow - first
+	after := append([]string{ansi.TruncateLeft(content[cursor], screen.cursorColumn, "")}, content[cursor+1:]...)
+	typedAfter, _ := splitHint(strings.Join(after, "\n"))
+	box.more = typedAfter != ""
 	content[cursor] = ansi.Truncate(content[cursor], screen.cursorColumn, "")
 	box.text = compactText(ansi.Strip(strings.Join(content[:cursor+1], " ")))
 	if hasMarker && start == "!" {
@@ -179,15 +186,31 @@ func splitHint(styled string) (typed, hint string) {
 }
 
 // pastePlaceholder matches what the agents show for a long paste, as compactText
-// has it: Claude Code its lines, Codex its length.
-var pastePlaceholder = regexp.MustCompile(`^\[Pasted(?:text#\d+(?:\+\d+lines)?|Content\d+chars)\]$`)
+// has it: Claude Code its line breaks, if any, and Codex its length.
+var pastePlaceholder = regexp.MustCompile(`^\[Pasted(?:text#\d+(?:\+(\d+)lines)?|Content(\d+)chars)\]$`)
+
+// shortestPlaceholder is a length below which no agent shows a placeholder for a
+// text without line breaks.
+const shortestPlaceholder = 200
 
 // holds reports whether the box shows a text that was pasted into it while it was
-// empty.
+// empty, and nothing else.
 func (b agentPrompt) holds(text string) bool {
+	if b.more {
+		return false
+	}
+	if match := pastePlaceholder.FindStringSubmatch(b.text); match != nil {
+		length, breaks := utf8.RuneCountInString(text), strings.Count(text, "\n")
+		switch {
+		case match[2] != "":
+			return match[2] == strconv.Itoa(length)
+		case match[1] != "":
+			return match[1] == strconv.Itoa(breaks)
+		}
+		return breaks == 0 && length >= shortestPlaceholder
+	}
 	want := compactText(text)
-	return b.text == want || pastePlaceholder.MatchString(b.text) ||
-		b.cut && b.text != "" && strings.HasSuffix(want, b.text)
+	return b.text == want || b.cut && b.text != "" && strings.HasSuffix(want, b.text)
 }
 
 // compactText removes white space and invisible characters, which an agent can

@@ -69,7 +69,15 @@ func TestFindPrompt(t *testing.T) {
 		},
 		"a draft with the cursor before it": {
 			"claude", []string{"---", "❯ ▮Sort", "---"},
-			agentPrompt{},
+			agentPrompt{more: true},
+		},
+		"a draft with the cursor in it": {
+			"claude", []string{"---", "❯ Sort ▮\x1b[7mt" + plain + "he parts", "---"},
+			agentPrompt{text: "Sort", more: true},
+		},
+		"a draft with a paragraph after the cursor": {
+			"codex", []string{"---", "› Sort▮", "  the parts", "---"},
+			agentPrompt{text: "Sort", more: true},
 		},
 		"a line break": {
 			"codex", []string{"---", "› ", "  ▮", "---"},
@@ -197,14 +205,20 @@ func TestPromptHolds(t *testing.T) {
 		{agentPrompt{text: "bysize"}, false},
 		{agentPrompt{text: "bysize", cut: true}, true},
 		{agentPrompt{text: "byweight", cut: true}, false},
-		{agentPrompt{text: "[Pastedtext#1+3lines]"}, true},
-		{agentPrompt{text: "[Pastedtext#12]"}, true},
-		{agentPrompt{text: "[PastedContent2001chars]"}, true},
-		{agentPrompt{text: "x[PastedContent2001chars]"}, false},
+		{agentPrompt{text: whole, more: true}, false},
+		{agentPrompt{text: "[Pastedtext#1+1lines]"}, true},
+		{agentPrompt{text: "[Pastedtext#1+3lines]"}, false},
+		{agentPrompt{text: "[Pastedtext#12]"}, false},
+		{agentPrompt{text: "[PastedContent28chars]"}, true},
+		{agentPrompt{text: "[PastedContent2001chars]"}, false},
+		{agentPrompt{text: "x[PastedContent28chars]"}, false},
 	} {
 		if got := test.box.holds(pasted); got != test.want {
 			t.Errorf("%+v holds the text: %t, want %t", test.box, got, test.want)
 		}
+	}
+	if long := strings.Repeat("parts ", 200); !(agentPrompt{text: "[Pastedtext#12]"}).holds(long) {
+		t.Error("the placeholder of a long line does not hold it")
 	}
 }
 
@@ -218,6 +232,7 @@ func TestCleanPrompt(t *testing.T) {
 		"a\u009b201~b\x00\x7f\xff":   "a201~b ",
 		"é 日本 🙂 \\":                  "é 日本 🙂 \\ ",
 		" \n\x1b\t":                  "",
+		"\u200b":                     "",
 	} {
 		if got := cleanPrompt(text); got != want {
 			t.Errorf("%q: %q, want %q", text, got, want)

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"strconv"
@@ -251,8 +252,10 @@ func pasteText(pane, text string) error {
 		"paste-buffer", "-d", "-p", "-r", "-b", buffer, "-t", pane,
 	)
 	if err != nil {
-		// It fails if tmux has not made the buffer.
-		_, _ = tmuxOutput("delete-buffer", "-b", buffer)
+		_, deleteErr := tmuxOutput("delete-buffer", "-b", buffer)
+		if deleteErr != nil && !strings.Contains(deleteErr.Error(), "no buffer") {
+			log.Printf("buffer %s can still have a prompt: %v", buffer, deleteErr)
+		}
 	}
 	return err
 }

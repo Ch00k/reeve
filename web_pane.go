@@ -183,6 +183,7 @@ func newPanePart(s snapshot, number, view string) panePart {
 		if current, err = currentPane(pane); err == nil && current.showsAgent() && current.foreground.pid == agent {
 			part.View, part.Process = screenView, agent
 			part.Screen, part.Error = strings.TrimRight(withoutBoxLines(screen), " \n"), captureErr
+			part.Waits = part.Waits || current.foreground.name == "codex" && codexWaitsFor(screen) != ""
 			part.LacksThread = known && current.foreground.name == "codex" && len(threadsInTitle(pane.title)) == 0
 			switch {
 			case matched && waits:

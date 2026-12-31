@@ -31,12 +31,21 @@ func agentActions(mux *http.ServeMux, shared *snapshots) {
 			}
 			running.Lock()
 			defer running.Unlock()
+			if r.Context().Err() != nil {
+				// The browser keeps the text, so it can come again.
+				http.Error(w, "The browser no longer waits for this.", http.StatusServiceUnavailable)
+				return
+			}
 
 			agent := shownAgent{pane: "%" + r.PathValue("id"), process: process}
 			if conversation := r.FormValue("conversation"); conversation != "" {
 				agent.session = shared.current().shown[agent.pane]
 				if agent.session.SessionID != conversation {
-					renderPage(w, http.StatusOK, "answer", actionAnswer{Note: otherConversation.Error()})
+					_, err := shownAgent{pane: agent.pane, process: process}.check()
+					if err == nil {
+						err = otherConversation
+					}
+					renderPage(w, http.StatusOK, "answer", actionAnswer{Note: actionNote(err)})
 					return
 				}
 			}

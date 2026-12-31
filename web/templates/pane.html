@@ -14,11 +14,13 @@
 <div class="live" data-every="1000" hx-get="{{.Updates}}" hx-trigger="update" hx-swap="innerMorph" hx-include="#shown" hx-sync="this:queue last" hx-config="timeout:10s">{{.Part}}</div>
 <div role="status"><p class="note offline" hidden>Connection lost. Trying again.</p></div>
 <div id="answer" role="status"></div>
-<form class="send" id="send" method="post" action="{{.Address}}/prompt" hx-post="{{.Address}}/prompt" hx-target="#answer" hx-sync="this:drop">
+<div class="send">
+<form id="send" method="post" action="{{.Address}}/prompt" hx-post="{{.Address}}/prompt" hx-target="#answer" hx-sync="this:drop">
 <textarea name="text" rows="1" aria-label="Message to the agent" placeholder="Message the agent" required></textarea>
-<button class="button" type="button" hx-post="{{.Address}}/stop" hx-target="#answer" hx-sync="this:drop">Stop</button>
-<button class="button main" type="submit">Send</button>
 </form>
+<button class="button" type="button" hx-post="{{.Address}}/stop" hx-include="#process, #conversation" hx-target="#answer" hx-sync="this:drop">Stop</button>
+<button class="button main" type="submit" form="send">Send</button>
+</div>
 </main>
 </body>
 </html>

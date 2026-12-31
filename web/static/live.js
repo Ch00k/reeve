@@ -66,11 +66,11 @@ const showOffline = (lost) => {
 };
 
 // The text of the prompt box stays in the browser until the agent has it. It
-// belongs to the conversation, or to the process of an agent without one. That
-// text moves to the conversation once it is known.
+// belongs to the conversation, or to the process of an agent without one. Once the
+// conversation is known, that text moves to the end of its draft.
 const live = document.querySelector('.live');
 const answer = document.querySelector('#answer');
-const { elements } = document.querySelector('.send');
+const { elements } = document.querySelector('#send');
 const draftName = (process, conversation) => `draft-${conversation || process}`;
 let shown = {};
 const keepDraft = () => {
@@ -84,21 +84,27 @@ const showDraft = () => {
   const draft = draftName(process, conversation);
   if (draft === shown.draft) return;
 
-  if (process === shown.process && !shown.conversation && localStorage.getItem(draft) === null) {
-    shown.draft = draft;
+  const early = localStorage.getItem(draftName(process));
+  if (conversation && early) {
+    localStorage.setItem(draft, [localStorage.getItem(draft), early].filter(Boolean).join('\n'));
     localStorage.removeItem(draftName(process));
-    keepDraft();
-  } else {
-    elements.text.value = localStorage.getItem(draft) ?? '';
   }
+  const text = localStorage.getItem(draft) ?? '';
+  if (elements.text.value !== text) elements.text.value = text;
   shown = { process, conversation, draft };
 };
 const dropDraft = (request) => {
   const sent = request.get('text');
-  for (const draft of [shown.draft, draftName(request.get('process'), request.get('conversation'))]) {
+  const process = request.get('process');
+  const conversation = request.get('conversation');
+  const drafts = [draftName(process, conversation)];
+  if (shown.process === process && (!conversation || shown.conversation === conversation)) {
+    drafts.push(shown.draft);
+    if (elements.text.value === sent) elements.text.value = '';
+  }
+  for (const draft of drafts) {
     if (localStorage.getItem(draft) === sent) localStorage.removeItem(draft);
   }
-  if (elements.text.value === sent) elements.text.value = '';
 };
 
 const fitText = () => {
