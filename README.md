@@ -62,8 +62,8 @@ In the messages window, which opens scrolled to the end:
 Codex, it shows the state, the title and the start of the last message.
 
 Open a pane to read the last 30 messages of its agent's conversation, or switch to the agent's screen. The screen shows
-by itself while the agent waits for your answer, and if Reeve can't find the conversation. For Codex, Reeve needs the
-conversation's ID in the [terminal title](#terminal-title).
+by itself while the agent waits for your answer, and if Reeve doesn't know which conversation the pane shows. For Codex,
+Reeve needs the conversation's ID in the [terminal title](#terminal-title).
 
 Replies are rendered as Markdown. Images in them are links, and links to anything but web and mail addresses are plain
 text. The page is updated every second while it is visible and no text on it is selected. Without an agent, a pane shows

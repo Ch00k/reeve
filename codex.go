@@ -405,7 +405,7 @@ func (e codexEvent) message() (Message, bool) {
 		return Message{}, false
 	}
 
-	text := strings.TrimSpace(contentText(e.Payload.Item.Content))
+	text := trimMessage(contentText(e.Payload.Item.Content))
 	return Message{Role: role, Text: text, Time: e.Timestamp}, text != ""
 }
 

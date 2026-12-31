@@ -233,6 +233,7 @@ pre {
   padding: 10px 12px;
   border-radius: 12px;
   background: var(--fill);
+  outline: 1px solid transparent; /* visible with forced colours */
   white-space: pre-wrap;
 }
 

@@ -423,4 +423,13 @@ func TestCodexSideChat(t *testing.T) {
 	if !errors.Is(err, os.ErrNotExist) || len(s.Messages) != 1 || s.SessionID != fresh {
 		t.Errorf("unreadable parent: %+v, %v", s, err)
 	}
+
+	// It doesn't matter once there are enough messages without it.
+	s = Session{Codex: true, Transcript: side, Rollouts: map[string]string{talk: parent + ".gone"}}
+	if messages, err := s.lastMessages(1); err != nil || len(messages) != 1 {
+		t.Errorf("enough messages: %+v, %v", messages, err)
+	}
+	if messages, err := s.lastMessages(2); !errors.Is(err, os.ErrNotExist) || len(messages) != 1 {
+		t.Errorf("a missing message: %+v, %v", messages, err)
+	}
 }

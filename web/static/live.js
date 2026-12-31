@@ -18,17 +18,18 @@ const scrollBox = () => document.querySelector('.scroll');
 const scrollToEnd = () => scrollBox()?.scrollTo(0, scrollBox().scrollHeight);
 
 // The page stays scrolled where it is, or at the end once the reader is there.
-// In a conversation, the first message in sight that is still there stays in
-// place while others come and go above it. Another view starts at its end.
+// In a conversation, the first block of text in sight that is still there stays
+// in place while messages come and go above it, or the text gets another width.
+// Another view starts at its end, and takes over the focus.
 let atEnd = true;
 let place = {};
 const markPlace = () => {
   const box = scrollBox();
   const edge = box?.getBoundingClientRect().top;
-  const inSight = [...document.querySelectorAll('.talk > *')]
-    .map((message) => ({ message, rect: message.getBoundingClientRect() }))
+  const inSight = [...document.querySelectorAll('.me, .ai > :not(ul, ol), .ai li')]
+    .map((block) => ({ block, rect: block.getBoundingClientRect() }))
     .filter(({ rect }) => rect.bottom > edge);
-  place = { box, inSight };
+  place = { box, inSight, focused: Boolean(box?.contains(document.activeElement)) };
 };
 document.addEventListener('scroll', ({ target }) => {
   if (target !== scrollBox()) return;
@@ -37,11 +38,14 @@ document.addEventListener('scroll', ({ target }) => {
 }, true);
 const keepPlace = () => {
   const box = scrollBox();
+  if (box !== place.box && place.focused) box?.focus({ preventScroll: true });
   if (box && (box !== place.box || box.scrollHeight <= box.clientHeight)) atEnd = true;
   if (atEnd) scrollToEnd();
   else {
-    const kept = place.inSight.find(({ message }) => message.isConnected);
-    if (kept) box.scrollBy(0, kept.message.getBoundingClientRect().top - kept.rect.top);
+    const kept = place.inSight.find(({ block }) => block.isConnected);
+    const moved = kept ? kept.block.getBoundingClientRect().top - kept.rect.top : 0;
+    // Without a move, this would still stop a smooth scroll.
+    if (moved) box.scrollBy(0, moved);
   }
   markPlace();
 };

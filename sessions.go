@@ -11,12 +11,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 )
 
 // transcriptTailChunk is how much of a transcript's end is read first when
@@ -384,14 +386,17 @@ func transcriptTail(path string, count int) (string, []Message, error) {
 }
 
 // lastMessages reads up to count of the session's last messages, oldest first.
-// If a file with earlier messages can't be read, it returns the error with the
-// messages that it has.
+// If messages are missing because an earlier file can't be read, it returns the
+// error with those that it has.
 func (s Session) lastMessages(count int) ([]Message, error) {
 	if s.Transcript == "" {
 		return nil, nil
 	}
 	if s.Codex {
 		session, err := codexSession(s.Transcript, s.Rollouts, count, time.Time{})
+		if len(session.Messages) == count {
+			return session.Messages, nil
+		}
 		return session.Messages, err
 	}
 
@@ -500,8 +505,8 @@ func (r transcriptRecord) message() (Message, bool) {
 		return Message{}, false
 	}
 
-	text := strings.TrimSpace(contentText(r.Message.Content))
-	if text == "" || r.Type == "user" && strings.HasPrefix(text, "<") {
+	text := trimMessage(contentText(r.Message.Content))
+	if text == "" || r.Type == "user" && strings.HasPrefix(strings.TrimSpace(text), "<") {
 		return Message{}, false
 	}
 
@@ -531,6 +536,14 @@ func contentText(content json.RawMessage) string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+var leadingBlankLines = regexp.MustCompile(`^\s*\n`)
+
+// trimMessage removes the blank lines around a message. The first line keeps its
+// indentation, which can make it code.
+func trimMessage(text string) string {
+	return strings.TrimRightFunc(leadingBlankLines.ReplaceAllString(text, ""), unicode.IsSpace)
 }
 
 // stopSession ends a session gracefully. A background session is stopped
