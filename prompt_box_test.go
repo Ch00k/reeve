@@ -217,6 +217,15 @@ func TestPromptHolds(t *testing.T) {
 			t.Errorf("%+v holds the text: %t, want %t", test.box, got, test.want)
 		}
 	}
+	for shown, text := range map[string]string{
+		"[Pasted Content 2001 chars]": "[Pasted Content 2001 chars] ",
+		"caf\u00e9":                   "cafe\u0301 ",
+		"cafe\u0301":                  "cafe\u0301 ",
+	} {
+		if !(agentPrompt{text: compactText(shown)}).holds(text) {
+			t.Errorf("%q does not hold %q", shown, text)
+		}
+	}
 	if long := strings.Repeat("parts ", 200); !(agentPrompt{text: "[Pastedtext#12]"}).holds(long) {
 		t.Error("the placeholder of a long line does not hold it")
 	}

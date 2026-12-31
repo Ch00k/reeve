@@ -81,13 +81,17 @@ func (p terminalPane) showsAgent() bool {
 
 // runsBesideAgent reports whether the foreground has a program that neither
 // started the agent nor was started by it, such as a pager that gets its output,
-// or the editor of a script that runs it in the background.
+// or the editor of a script that runs it in the background. An agent whose parent
+// has ended still belongs below the pane's own program.
 func (p terminalPane) runsBesideAgent() bool {
 	onTerminal := make(map[int]process)
 	for _, other := range p.processes {
 		onTerminal[other.pid] = other
 	}
 	above := make(map[int]bool)
+	if p.foreground.pid != p.pid {
+		above[p.pid] = true
+	}
 	for parent, ok := onTerminal[p.foreground.parent]; ok; parent, ok = onTerminal[parent.parent] {
 		above[parent.pid] = true
 	}

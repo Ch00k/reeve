@@ -108,6 +108,22 @@ func (p *promptPane) showConversation(t *testing.T, a agents, codex bool) {
 	writeSessionFile(t, a.list, claudeList(p.process, talk, "idle"))
 }
 
+// changeOnCall runs a shell command during one of the calls that list the sessions
+// of Claude Code, counted from 1, before the call answers.
+func (a agents) changeOnCall(t *testing.T, call int, command string) {
+	t.Helper()
+	path := os.Getenv("PATH")
+	installClaude(t, fmt.Sprintf(
+		"echo called >> '%s'\nif [ $(wc -l < '%s') -eq %d ]; then %s; fi\ncat '%s'",
+		a.calls,
+		a.calls,
+		call,
+		command,
+		a.list,
+	))
+	t.Setenv("PATH", os.Getenv("PATH")+string(os.PathListSeparator)+path)
+}
+
 func claudeList(process int, session, status string) string {
 	return fmt.Sprintf(`[{"pid":%d,"sessionId":%q,"kind":"interactive","status":%q}]`, process, session, status)
 }
@@ -183,6 +199,9 @@ func TestRefusedPrompt(t *testing.T) {
 		"another conversation of Claude": {"claude", nil, func(t *testing.T, p *promptPane, a agents) {
 			writeSessionFile(t, a.list, claudeList(p.process, fresh, "idle"))
 		}, otherConversation},
+		"another conversation of Claude, opened meanwhile": {"claude", nil, func(t *testing.T, _ *promptPane, a agents) {
+			a.changeOnCall(t, 2, "sed -i.old s/"+talk+"/"+fresh+"/ '"+a.list+"'")
+		}, otherConversation},
 		"another conversation of Codex": {"codex", nil, func(t *testing.T, p *promptPane, _ agents) {
 			runTmux(t, "select-pane", "-t", p.pane, "-T", shortID(fresh))
 		}, otherConversation},
@@ -232,6 +251,24 @@ func TestRefusedPrompt(t *testing.T) {
 		other.requireEvents(t)
 	})
 
+	t.Run("a draft started meanwhile", func(t *testing.T) {
+		p := startPrompt(t, "claude", "-plain")
+		a := installAgents(t)
+		p.showConversation(t, a, false)
+		a.changeOnCall(
+			t,
+			2,
+			"tmux send-keys -t %0 -l Tidy; until tmux capture-pane -p -t %0 | grep Tidy; do sleep 0.01; done >&2",
+		)
+		if arrived, err := p.sendPrompt("Sort"); arrived || !errors.Is(err, promptInUse) {
+			t.Errorf("arrived %t, error %v", arrived, err)
+		}
+		if data, err := os.ReadFile(p.record); err != nil || string(data) != "paste \"Tidy\"\n" {
+			t.Errorf("events %s, error %v", data, err)
+		}
+		requireOwnBuffer(t)
+	})
+
 	t.Run("a list that fails", func(t *testing.T) {
 		p := startPrompt(t, "claude")
 		a := installAgents(t)
@@ -268,6 +305,9 @@ func TestPromptWithoutEnter(t *testing.T) {
 		"a question in Claude's list":    {"claude", "", "sed -i.old s/idle/waiting/ list.json", notEntered, true},
 	} {
 		t.Run(title, func(t *testing.T) {
+			if test.want != notArrived {
+				waitLongForPrompt(t)
+			}
 			dir := t.TempDir()
 			p := startPrompt(t, test.agent, "-on-paste", test.onPaste, "-then", test.then, "-directory", dir)
 			a := installAgents(t)
@@ -291,6 +331,25 @@ func TestPromptWithoutEnter(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestClearedPrompt presses no Enter if the text was seen but is gone again, and
+// lets the browser keep it.
+func TestClearedPrompt(t *testing.T) {
+	p := startPrompt(t, "claude")
+	a := installAgents(t)
+	p.showConversation(t, a, false)
+	a.changeOnCall(
+		t,
+		3,
+		"tmux send-keys -t %0 C-u; while tmux capture-pane -p -t %0 | grep Sort; do sleep 0.01; done >&2",
+	)
+	captureLog(t)
+
+	if arrived, err := p.sendPrompt("Sort"); arrived || !errors.Is(err, notArrived) {
+		t.Errorf("arrived %t, error %v", arrived, err)
+	}
+	p.requireEvents(t, `paste "Sort "`, `clear "Sort"`)
 }
 
 // TestAgentEndsAfterPaste gives the shell that comes back no Enter.
@@ -325,10 +384,20 @@ func TestAgentEndsAfterPaste(t *testing.T) {
 func TestFailedPaste(t *testing.T) {
 	startTmux(t, "cat")
 	runTmux(t, "set-buffer", "-b", "mine", "a buffer of the user")
+	logged := captureLog(t)
 	if err := pasteText("%99", "Sort the parts"); err == nil || strings.Contains(err.Error(), "parts") {
 		t.Errorf("error %v", err)
 	}
 	requireOwnBuffer(t)
+
+	// Without a server, there is no buffer either.
+	runTmux(t, "kill-server")
+	if err := pasteText("%0", "Sort the parts"); err == nil {
+		t.Error("no error without a server")
+	}
+	if logged.Len() > 0 {
+		t.Errorf("logged %q, want nothing", logged)
+	}
 }
 
 // TestStop presses Escape in an agent whatever it does, also in copy mode and

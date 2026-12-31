@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
+	"golang.org/x/text/unicode/norm"
 )
 
 // agentPrompt is the prompt of an agent on a screen, with the cursor in it.
@@ -199,6 +200,10 @@ func (b agentPrompt) holds(text string) bool {
 	if b.more {
 		return false
 	}
+	want := compactText(text)
+	if b.text == want {
+		return true
+	}
 	if match := pastePlaceholder.FindStringSubmatch(b.text); match != nil {
 		length, breaks := utf8.RuneCountInString(text), strings.Count(text, "\n")
 		switch {
@@ -209,17 +214,17 @@ func (b agentPrompt) holds(text string) bool {
 		}
 		return breaks == 0 && length >= shortestPlaceholder
 	}
-	want := compactText(text)
-	return b.text == want || b.cut && b.text != "" && strings.HasSuffix(want, b.text)
+	return b.cut && b.text != "" && strings.HasSuffix(want, b.text)
 }
 
-// compactText removes white space and invisible characters, which an agent can
-// show differently from the text that it got.
+// compactText removes white space and invisible characters, and composes letters
+// with their accents, as an agent can show these differently from the text that it
+// got.
 func compactText(text string) string {
-	return strings.Map(func(r rune) rune {
+	return norm.NFC.String(strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) {
 			return -1
 		}
 		return r
-	}, text)
+	}, text))
 }

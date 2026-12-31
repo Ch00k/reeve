@@ -138,7 +138,7 @@ func runPrompt(args []string) {
 			}
 
 			// Everything up to the next key that has a meaning, or to a paste.
-			end := bytes.IndexAny(input[1:], "\r\x1b\x03") + 1
+			end := bytes.IndexAny(input[1:], "\r\x1b\x03\x15") + 1
 			if end == 0 {
 				end = len(input)
 			}
@@ -150,6 +150,9 @@ func runPrompt(args []string) {
 			switch {
 			case keys == "\r":
 				log("enter", text)
+				change("")
+			case keys == "\x15":
+				log("clear", text)
 				change("")
 			case keys == "\x1b":
 				log("escape", "")

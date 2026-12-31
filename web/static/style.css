@@ -352,7 +352,7 @@ pre {
 
 /* The prompt box and the buttons, for a pane with an agent */
 
-.app:not(:has(#process)) :is(.send, #answer),
+.app:not(:has(#process)) .send,
 .app:has(#waits) .send :is(form, .main) {
   display: none;
 }
@@ -376,7 +376,7 @@ pre {
   flex: 1;
   height: 44px;
   min-height: 44px;
-  max-height: 154px;
+  max-height: min(154px, 30dvh);
   padding: 10px 12px;
   border: 1px solid var(--rule);
   border-radius: 12px;

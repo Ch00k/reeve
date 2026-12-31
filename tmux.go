@@ -253,7 +253,7 @@ func pasteText(pane, text string) error {
 	)
 	if err != nil {
 		_, deleteErr := tmuxOutput("delete-buffer", "-b", buffer)
-		if deleteErr != nil && !strings.Contains(deleteErr.Error(), "no buffer") {
+		if deleteErr != nil && !noTmuxSessions(deleteErr) && !strings.Contains(deleteErr.Error(), "unknown buffer") {
 			log.Printf("buffer %s can still have a prompt: %v", buffer, deleteErr)
 		}
 	}

@@ -247,6 +247,16 @@ func TestAgentBesideOthers(t *testing.T) {
 			t.Errorf("%s: another program %t, want %t", title, got, test.want)
 		}
 	}
+
+	// The process between the shell and the agent has ended.
+	agentAlone := process{pid: agent, parent: 1, name: "claude", foreground: true}
+	for _, editor := range []process{{pid: 20, parent: shell}, {pid: 20, parent: shell, foreground: true}} {
+		pane := terminalPane{tmuxPane: tmuxPane{pid: shell}, editsInput: true, foreground: agentAlone}
+		pane.processes = []process{{pid: shell, parent: 2}, agentAlone, editor}
+		if got := pane.showsAgent(); got == editor.foreground {
+			t.Errorf("an agent without its parent beside %+v: shows it %t", editor, got)
+		}
+	}
 }
 
 // TestCodexTitleLeftBehind ignores the title that another Codex left in the

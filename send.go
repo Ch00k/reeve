@@ -90,6 +90,19 @@ func (a shownAgent) checkClaude(ctx context.Context) (Session, error) {
 	return Session{}, otherConversation
 }
 
+// checkReady is check with a look at the sessions of Claude Code first. It also
+// refuses while the list says that the agent waits.
+func (a shownAgent) checkReady(ctx context.Context) (terminalPane, error) {
+	session, err := a.checkClaude(ctx)
+	if err != nil {
+		return terminalPane{}, err
+	}
+	if session.Status == "waiting" {
+		return terminalPane{}, agentWaits
+	}
+	return a.check()
+}
+
 // awaitPrompt looks at the screen until it shows a prompt that is as wanted, or
 // until the deadline.
 func (a shownAgent) awaitPrompt(name string, deadline time.Time, wanted func(agentPrompt) bool) (agentPrompt, error) {
@@ -111,6 +124,15 @@ func (a shownAgent) awaitPrompt(name string, deadline time.Time, wanted func(age
 	}
 }
 
+// awaitEmptyPrompt refuses if the prompt does not show soon or has a text.
+func (a shownAgent) awaitEmptyPrompt(name string) error {
+	box, err := a.awaitPrompt(name, time.Now().Add(promptLimit), func(agentPrompt) bool { return true })
+	if err == nil && !box.empty {
+		return promptInUse
+	}
+	return err
+}
+
 // sendPrompt pastes a text into the empty prompt of an agent and presses Enter
 // once the prompt shows it. It reports whether the text is in the prompt or sent,
 // also if it returns an error.
@@ -120,27 +142,19 @@ func (a shownAgent) sendPrompt(text string) (arrived bool, err error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
 	defer cancel()
-	session, err := a.checkClaude(ctx)
-	if err != nil {
-		return false, err
-	}
-	if session.Status == "waiting" {
-		return false, agentWaits
-	}
-	pane, err := a.check()
+	pane, err := a.checkReady(ctx)
 	if err != nil {
 		return false, err
 	}
 	name := pane.foreground.name
-	box, err := a.awaitPrompt(name, time.Now().Add(promptLimit), func(agentPrompt) bool { return true })
-	if err != nil {
+	if err := a.awaitEmptyPrompt(name); err != nil {
 		return false, err
 	}
-	if !box.empty {
-		return false, promptInUse
+	// The prompt can have taken a while to show, and these checks take a while too.
+	if _, err := a.checkReady(ctx); err != nil {
+		return false, err
 	}
-	// The prompt can have taken a while to show.
-	if _, err := a.check(); err != nil {
+	if err := a.awaitEmptyPrompt(name); err != nil {
 		return false, err
 	}
 
@@ -161,27 +175,32 @@ func (a shownAgent) sendPrompt(text string) (arrived bool, err error) {
 // its conversation are still the same, before the deadline.
 func (a shownAgent) enterPasted(name, text string, deadline time.Time) (arrived bool, err error) {
 	holds := func(box agentPrompt) bool { return box.holds(text) }
-	if _, err := a.awaitPrompt(name, deadline, holds); err != nil {
+	awaitText := func(deadline time.Time) error {
+		_, err := a.awaitPrompt(name, deadline, holds)
 		if errors.As(err, new(refusal)) {
-			err = notArrived
+			return notArrived
 		}
+		return err
+	}
+	if err := awaitText(deadline); err != nil {
 		return false, err
+	}
+	// The text can be gone again since it showed.
+	withoutEnter := func() (bool, error) {
+		if err := awaitText(time.Now().Add(promptLimit)); err != nil {
+			return false, err
+		}
+		return true, notEntered
 	}
 
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
-	session, err := a.checkClaude(ctx)
-	if err == nil {
-		_, err = a.check()
-	}
-	if err != nil {
-		if errors.Is(err, otherAgent) || errors.Is(err, otherConversation) {
-			return false, agentChanged
-		}
-		return true, notEntered
-	}
-	if session.Status == "waiting" {
-		return true, notEntered
+	_, err = a.checkReady(ctx)
+	switch {
+	case errors.Is(err, otherAgent) || errors.Is(err, otherConversation):
+		return false, agentChanged
+	case err != nil:
+		return withoutEnter()
 	}
 
 	_, err = a.awaitPrompt(name, deadline, func(box agentPrompt) bool { return holds(box) && !box.completes })
@@ -189,7 +208,7 @@ func (a shownAgent) enterPasted(name, text string, deadline time.Time) (arrived 
 		return false, err
 	}
 	if err != nil || time.Now().After(deadline) {
-		return true, notEntered
+		return withoutEnter()
 	}
 	if err := pressKey(a.pane, "Enter"); err != nil {
 		return false, err

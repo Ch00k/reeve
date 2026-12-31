@@ -70,7 +70,8 @@ const showOffline = (lost) => {
 // conversation is known, that text moves to the end of its draft.
 const live = document.querySelector('.live');
 const answer = document.querySelector('#answer');
-const { elements } = document.querySelector('#send');
+const send = document.querySelector('#send');
+const { elements } = send;
 const draftName = (process, conversation) => `draft-${conversation || process}`;
 let shown = {};
 const keepDraft = () => {
@@ -82,9 +83,15 @@ const showDraft = () => {
   const process = elements.process.value;
   const conversation = elements.conversation.value;
   const draft = draftName(process, conversation);
-  if (draft === shown.draft) return;
+  if (draft === shown.draft) {
+    // Another process can go on with the conversation.
+    shown.process = process;
+    return;
+  }
 
   const early = localStorage.getItem(draftName(process));
+  // The answer decides whether a text on its way still belongs to a draft.
+  if (conversation && early && send.matches('.htmx-request')) return;
   if (conversation && early) {
     localStorage.setItem(draft, [localStorage.getItem(draft), early].filter(Boolean).join('\n'));
     localStorage.removeItem(draftName(process));
@@ -108,8 +115,12 @@ const dropDraft = (request) => {
 };
 
 const fitText = () => {
+  const box = scrollBox();
+  const top = box?.scrollTop;
   elements.text.style.height = 'auto';
   elements.text.style.height = `${elements.text.scrollHeight + 2}px`;
+  // While the text was low, the box was higher and could not scroll as far.
+  if (box && box.scrollTop !== top) box.scrollTop = top;
   keepPlace();
 };
 elements.text.addEventListener('input', () => {
@@ -118,6 +129,12 @@ elements.text.addEventListener('input', () => {
   fitText();
 });
 addEventListener('resize', fitText);
+// Another tab can change or send the same draft.
+addEventListener('storage', ({ key, newValue }) => {
+  if (key !== shown.draft) return;
+  elements.text.value = newValue ?? '';
+  fitText();
+});
 
 const showScreen = () => {
   live.setAttribute('hx-get', `${live.getAttribute('hx-get').split('?')[0]}?view=screen`);
