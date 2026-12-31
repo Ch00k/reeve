@@ -74,9 +74,27 @@ func currentPane(pane tmuxPane) (terminalPane, error) {
 
 // showsAgent reports whether an agent has the screen. Its interface turns
 // canonical mode off. One that only prints an answer, such as claude -p, doesn't,
-// and a script can run it behind output of its own.
+// but a program beside it can.
 func (p terminalPane) showsAgent() bool {
-	return p.foreground.isAgent() && p.editsInput
+	return p.foreground.isAgent() && p.editsInput && !p.runsBesideAgent()
+}
+
+// runsBesideAgent reports whether the foreground has a program that neither
+// started the agent nor was started by it, such as a pager that gets its output,
+// or the editor of a script that runs it in the background.
+func (p terminalPane) runsBesideAgent() bool {
+	onTerminal := make(map[int]process)
+	for _, other := range p.processes {
+		onTerminal[other.pid] = other
+	}
+	above := make(map[int]bool)
+	for parent, ok := onTerminal[p.foreground.parent]; ok; parent, ok = onTerminal[parent.parent] {
+		above[parent.pid] = true
+	}
+
+	return slices.ContainsFunc(p.processes, func(other process) bool {
+		return other.foreground && other.pid != p.foreground.pid && !above[other.pid] && above[other.parent]
+	})
 }
 
 // isIdleShell reports whether the pane's own shell is at its prompt. A script

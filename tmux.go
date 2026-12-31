@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 // tmuxTimeout limits a tmux command, as a server that hangs never answers.
@@ -26,10 +28,17 @@ func tmuxCommand(ctx context.Context, args ...string) *exec.Cmd {
 // tmuxOutput runs a tmux command and returns its output. An error includes
 // what tmux says about it.
 func tmuxOutput(args ...string) (string, error) {
+	return tmuxFilter("", args...)
+}
+
+// tmuxFilter is tmuxOutput for a command that reads input.
+func tmuxFilter(input string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
 
-	out, err := tmuxCommand(ctx, args...).Output()
+	cmd := tmuxCommand(ctx, args...)
+	cmd.Stdin = strings.NewReader(input)
+	out, err := cmd.Output()
 	if ctx.Err() != nil {
 		return "", fmt.Errorf("tmux %s: %w", args[0], ctx.Err())
 	}
@@ -176,6 +185,76 @@ func parseTmuxSessions(out, end string) ([]tmuxSession, error) {
 // wrapped joined again. In a tmux mode it is the screen behind the mode.
 func capturePane(pane string) (string, error) {
 	return tmuxOutput("capture-pane", "-p", "-J", "-t", pane)
+}
+
+// paneScreen is what a pane shows at one moment.
+type paneScreen struct {
+	title     string
+	width     int
+	cursorRow int
+	// cursorColumn counts cells, of which a wide character takes two.
+	cursorColumn int
+	// rows are the lines of the screen, with the escape sequences of their
+	// styles and without the spaces at their ends.
+	rows []string
+}
+
+// readScreen reads a pane's screen together with its cursor and its title. In a
+// tmux mode, screen and cursor are those behind the mode.
+func readScreen(pane string) (paneScreen, error) {
+	out, err := tmuxOutput(
+		"display-message", "-p", "-t", pane, "#{pane_width}\t#{cursor_x}\t#{cursor_y}\t#{pane_title}", ";",
+		"capture-pane", "-p", "-e", "-t", pane,
+	)
+	if err != nil {
+		return paneScreen{}, err
+	}
+
+	head, content, _ := strings.Cut(out, "\n")
+	fields := strings.SplitN(head, "\t", 4)
+	if len(fields) < 4 {
+		return paneScreen{}, fmt.Errorf("unexpected screen from tmux: %q", head)
+	}
+	width, widthErr := strconv.Atoi(fields[0])
+	column, columnErr := strconv.Atoi(fields[1])
+	row, rowErr := strconv.Atoi(fields[2])
+	return paneScreen{
+		title:        fields[3],
+		width:        width,
+		cursorRow:    row,
+		cursorColumn: column,
+		rows:         strings.Split(strings.TrimSuffix(content, "\n"), "\n"),
+	}, errors.Join(widthErr, columnErr, rowErr)
+}
+
+// text returns the screen without its styles.
+func (s paneScreen) text() string {
+	return ansi.Strip(strings.Join(s.rows, "\n"))
+}
+
+// pressKey gives a key to the program in a pane. A tmux mode would take it, so
+// it ends first.
+func pressKey(pane, key string) error {
+	_, err := tmuxOutput("copy-mode", "-q", "-t", pane, ";", "send-keys", "-t", pane, key)
+	return err
+}
+
+// pasteText pastes a text into the program in a pane, with its line breaks as
+// line feeds. Its tmux buffer has a name of its own and does not outlive the
+// paste, as every program of the user can read it.
+func pasteText(pane, text string) error {
+	buffer := "reeve-" + rand.Text()
+	_, err := tmuxFilter(
+		text,
+		"load-buffer", "-b", buffer, "-", ";",
+		"copy-mode", "-q", "-t", pane, ";",
+		"paste-buffer", "-d", "-p", "-r", "-b", buffer, "-t", pane,
+	)
+	if err != nil {
+		// It fails if tmux has not made the buffer.
+		_, _ = tmuxOutput("delete-buffer", "-b", buffer)
+	}
+	return err
 }
 
 // isPaneGone recognises the errors of tmux for a pane that has closed, which the

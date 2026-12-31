@@ -57,8 +57,6 @@ const keepPlace = () => {
   markPlace();
 };
 document.addEventListener('htmx:before:swap', markPlace);
-document.addEventListener('htmx:after:swap', keepPlace);
-addEventListener('resize', keepPlace);
 
 const offline = document.querySelector('.offline');
 const showOffline = (lost) => {
@@ -66,11 +64,86 @@ const showOffline = (lost) => {
   offline.hidden = !lost;
   keepPlace();
 };
-document.addEventListener('htmx:error', () => showOffline(true));
-document.addEventListener('htmx:after:request', ({ detail }) => showOffline(detail.ctx.response.status >= 400));
+
+// The text of the prompt box stays in the browser until the agent has it. It
+// belongs to the conversation, or to the process of an agent without one. That
+// text moves to the conversation once it is known.
+const live = document.querySelector('.live');
+const answer = document.querySelector('#answer');
+const { elements } = document.querySelector('.send');
+const draftName = (process, conversation) => `draft-${conversation || process}`;
+let shown = {};
+const keepDraft = () => {
+  if (elements.text.value) localStorage.setItem(shown.draft, elements.text.value);
+  else localStorage.removeItem(shown.draft);
+};
+const showDraft = () => {
+  if (!elements.process) return;
+  const process = elements.process.value;
+  const conversation = elements.conversation.value;
+  const draft = draftName(process, conversation);
+  if (draft === shown.draft) return;
+
+  if (process === shown.process && !shown.conversation && localStorage.getItem(draft) === null) {
+    shown.draft = draft;
+    localStorage.removeItem(draftName(process));
+    keepDraft();
+  } else {
+    elements.text.value = localStorage.getItem(draft) ?? '';
+  }
+  shown = { process, conversation, draft };
+};
+const dropDraft = (request) => {
+  const sent = request.get('text');
+  for (const draft of [shown.draft, draftName(request.get('process'), request.get('conversation'))]) {
+    if (localStorage.getItem(draft) === sent) localStorage.removeItem(draft);
+  }
+  if (elements.text.value === sent) elements.text.value = '';
+};
+
+const fitText = () => {
+  elements.text.style.height = 'auto';
+  elements.text.style.height = `${elements.text.scrollHeight + 2}px`;
+  keepPlace();
+};
+elements.text.addEventListener('input', () => {
+  keepDraft();
+  answer.replaceChildren();
+  fitText();
+});
+addEventListener('resize', fitText);
+
+const showScreen = () => {
+  live.setAttribute('hx-get', `${live.getAttribute('hx-get').split('?')[0]}?view=screen`);
+  history.replaceState(null, '', '?view=screen');
+  live.dispatchEvent(new Event('update'));
+};
+document.addEventListener('htmx:after:swap', ({ target, detail }) => {
+  if (target === live) showDraft();
+  else {
+    if (answer.querySelector('[data-arrived]')) dropDraft(detail.ctx.request.body);
+    if (answer.querySelector('[data-shows-screen]')) showScreen();
+  }
+  fitText();
+});
+
+const showFailure = ({ target }, failed) => {
+  if (target === live) showOffline(failed);
+  else if (failed) {
+    const note = document.createElement('p');
+    note.className = 'note';
+    note.textContent = 'No answer from the server. Check the screen before you try again.';
+    answer.replaceChildren(note);
+    keepPlace();
+  }
+};
+document.addEventListener('htmx:error', (event) => showFailure(event, true));
+document.addEventListener('htmx:after:request', (event) => showFailure(event, event.detail.ctx.response.status >= 400));
 
 const showCurrentTab = () => document.querySelector('.tabs [aria-current]')?.scrollIntoView({ inline: 'center' });
 addEventListener('resize', showCurrentTab);
 showCurrentTab();
+showDraft();
+fitText();
 scrollToEnd();
 markPlace();

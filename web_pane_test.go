@@ -335,26 +335,33 @@ func TestEndedAgent(t *testing.T) {
 }
 
 // TestScriptPane shows no screen of a script: one that runs an agent behind its
-// own output, and one whose program handles each key itself, as a shell does at
-// its prompt.
+// own output or behind an editor, and one whose program handles each key itself,
+// as a shell does at its prompt.
 func TestScriptPane(t *testing.T) {
 	requireProgram(t, "bash")
 	claude := filepath.Join(installStandIns(t), "bin", "claude")
 	behind := startTmux(t, "bash", "-c", "'"+claude+"' sleep 1000 & cat")
+	editor := splitWindow(t, behind, "bash", "-c", "'"+claude+"' sleep 1000 & stty -icanon; cat; true")
 	reader := splitWindow(t, behind, "bash", "-c", "stty -icanon; cat; true")
-	waitFor(t, "the agent behind the script", func() bool {
-		return foregroundOf(t, findPane(t, behind)).name == "claude"
-	})
-	waitFor(t, "the program of the script", func() bool {
-		pane := findPane(t, reader)
-		return !isCanonical(t, pane) && slices.ContainsFunc(listProcesses(t), func(p process) bool {
-			return p.session == pane.pid && p.name == "cat"
+	for _, pane := range []string{behind, editor} {
+		waitFor(t, "the agent behind the script", func() bool {
+			return foregroundOf(t, findPane(t, pane)).name == "claude"
 		})
-	})
+	}
+	for _, id := range []string{editor, reader} {
+		waitFor(t, "the program of the script", func() bool {
+			pane := findPane(t, id)
+			return !isCanonical(t, pane) && slices.ContainsFunc(listProcesses(t), func(p process) bool {
+				return p.session == pane.pid && p.name == "cat"
+			})
+		})
+	}
 	installAgents(t)
 
 	shared := &snapshots{}
-	for id, state := range map[string]string{behind: "Running claude", reader: "Running bash"} {
+	for id, state := range map[string]string{
+		behind: "Running claude", editor: "Running claude", reader: "Running bash",
+	} {
 		page := openPane(t, shared, id)
 		requireInOrder(t, page, "<h2>"+state+"</h2>")
 		if strings.Contains(page, "<pre>") {

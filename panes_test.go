@@ -220,6 +220,35 @@ func TestPaneShows(t *testing.T) {
 	}
 }
 
+// TestAgentBesideOthers tells an agent with the terminal to itself from one that
+// another program of the foreground doesn't belong to: neither its launcher, nor a
+// program that it started, also if the one between them has ended.
+func TestAgentBesideOthers(t *testing.T) {
+	const shell, launcher, agent = 10, 11, 12
+	for title, test := range map[string]struct {
+		other process
+		want  bool
+	}{
+		"a tool of the agent":            {process{pid: 20, parent: agent, foreground: true}, false},
+		"a tool whose parent has ended":  {process{pid: 20, parent: 1, foreground: true}, false},
+		"an editor in the same script":   {process{pid: 20, parent: launcher, foreground: true}, true},
+		"a pager in the same pipe":       {process{pid: 20, parent: shell, foreground: true}, true},
+		"another job of the same shell":  {process{pid: 20, parent: shell}, false},
+		"the launcher and nothing else ": {process{pid: launcher, parent: shell, foreground: true}, false},
+	} {
+		pane := terminalPane{
+			editsInput: true,
+			foreground: process{pid: agent, parent: launcher, name: "codex", foreground: true},
+		}
+		pane.processes = []process{
+			{pid: shell, parent: 2}, {pid: launcher, parent: shell, foreground: true}, pane.foreground, test.other,
+		}
+		if got := !pane.showsAgent(); got != test.want {
+			t.Errorf("%s: another program %t, want %t", title, got, test.want)
+		}
+	}
+}
+
 // TestCodexTitleLeftBehind ignores the title that another Codex left in the
 // pane: one that is suspended, and one that was killed.
 func TestCodexTitleLeftBehind(t *testing.T) {

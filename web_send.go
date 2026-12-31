@@ -1,0 +1,70 @@
+package main
+
+import (
+	"errors"
+	"log"
+	"net/http"
+	"slices"
+	"strconv"
+	"sync"
+)
+
+// actionAnswer says on a pane's page how an action on its agent went.
+type actionAnswer struct {
+	Note string
+	// Arrived is set once the browser no longer has to keep the text that it sent.
+	Arrived bool
+	// ShowsScreen makes the page show the screen of the agent.
+	ShowsScreen bool
+}
+
+// agentActions routes the actions on agents. One runs at a time, so that two
+// never mix in the same pane.
+func agentActions(mux *http.ServeMux, shared *snapshots) {
+	var running sync.Mutex
+	route := func(name string, act func(shownAgent, *http.Request) actionAnswer) {
+		mux.HandleFunc("POST /panes/{id}/"+name, func(w http.ResponseWriter, r *http.Request) {
+			process, err := strconv.Atoi(r.FormValue("process"))
+			if err != nil {
+				http.Error(w, "The process of the agent is missing.", http.StatusBadRequest)
+				return
+			}
+			running.Lock()
+			defer running.Unlock()
+
+			agent := shownAgent{pane: "%" + r.PathValue("id"), process: process}
+			if conversation := r.FormValue("conversation"); conversation != "" {
+				agent.session = shared.current().shown[agent.pane]
+				if agent.session.SessionID != conversation {
+					renderPage(w, http.StatusOK, "answer", actionAnswer{Note: otherConversation.Error()})
+					return
+				}
+			}
+			renderPage(w, http.StatusOK, "answer", act(agent, r))
+		})
+	}
+
+	route("prompt", func(agent shownAgent, r *http.Request) actionAnswer {
+		arrived, err := agent.sendPrompt(r.FormValue("text"))
+		// The conversation says enough about these.
+		plain := slices.Contains([]error{nil, emptyPrompt, otherAgent, otherConversation, synchronizedPane}, err)
+		return actionAnswer{Note: actionNote(err), Arrived: arrived, ShowsScreen: !plain}
+	})
+	route("stop", func(agent shownAgent, _ *http.Request) actionAnswer {
+		err := agent.stop()
+		return actionAnswer{Note: actionNote(err), ShowsScreen: err == nil}
+	})
+}
+
+// actionNote returns what to tell the user about the error of an action.
+func actionNote(err error) string {
+	var refused refusal
+	switch {
+	case err == nil:
+		return ""
+	case errors.As(err, &refused):
+		return refused.Error()
+	}
+	log.Print(err)
+	return "Something went wrong. Check the screen before you try again."
+}

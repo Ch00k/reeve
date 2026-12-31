@@ -35,6 +35,7 @@ func webPages(shared *snapshots) http.Handler {
 		}
 		renderUpdate(w, r, part.title(), "pane", part)
 	})
+	agentActions(mux, shared)
 	mux.HandleFunc("GET /static/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := "web/static/" + r.PathValue("name")
 		// ServeFileFS drops Cache-Control when a file is missing.

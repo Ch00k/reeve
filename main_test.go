@@ -50,11 +50,15 @@ func shortTempDir() (string, error) {
 	return os.MkdirTemp("/tmp", "reeve")
 }
 
-// runStandIn runs the command in its arguments, if any. Otherwise it handles
-// each key itself, as the interface of an agent does, and waits until its
-// terminal closes.
+// runStandIn shows a prompt if its first argument is "prompt", or else runs the
+// command in its arguments, if any. Without one, it handles each key itself, as
+// the interface of an agent does, and waits until its terminal closes.
 func runStandIn() {
 	command := os.Args[1:]
+	if len(command) > 0 && command[0] == "prompt" {
+		runPrompt(command[1:])
+		return
+	}
 	if len(command) == 0 {
 		command = []string{"stty", "-icanon"}
 	}
