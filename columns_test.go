@@ -225,8 +225,8 @@ func TestShortenHome(t *testing.T) {
 
 // TestTruncateLeft keeps the end of a long string within the width.
 func TestTruncateLeft(t *testing.T) {
-	if got := truncateLeft("~/projects/zytlyn/identity-access", 16); got != "...entity-access" {
-		t.Errorf("got %q, want %q", got, "...entity-access")
+	if got := truncateLeft("~/projects/work/order-processing", 16); got != "...er-processing" {
+		t.Errorf("got %q, want %q", got, "...er-processing")
 	}
 	if got := truncateLeft("~/tmp", 16); got != "~/tmp" {
 		t.Errorf("got %q, want it unchanged", got)
