@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -209,5 +211,46 @@ func TestCodexSessionsDirectoryError(t *testing.T) {
 	writeSessionFile(t, filepath.Join(dir, "sessions"), "")
 	if _, err := codexSessions(dir, 1); !errors.Is(err, syscall.ENOTDIR) {
 		t.Errorf("expected directory error, got %v", err)
+	}
+}
+
+// TestLinkedRolloutDirectory finds transcripts under a linked year.
+func TestLinkedRolloutDirectory(t *testing.T) {
+	root, year := t.TempDir(), t.TempDir()
+	if err := os.Symlink(year, filepath.Join(root, "2026")); err != nil {
+		t.Fatal(err)
+	}
+	writeSessionFile(t, filepath.Join(year, "11", "04", "rollout-active.jsonl"), "")
+	paths, err := codexRollouts(root)
+	if err != nil || len(paths) != 1 {
+		t.Errorf("rollouts %v, error %v", paths, err)
+	}
+}
+
+// TestWriterFileIdentity verifies a real Linux lock against the file its owner has open.
+func TestWriterFileIdentity(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux reports lock owners through procfs")
+	}
+	dir := t.TempDir()
+	f, err := os.Create(filepath.Join(dir, "active.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+
+	writeSessionFile(t, filepath.Join(dir, "other.lock"), "")
+	for _, name := range []string{"active.lock", "other.lock"} {
+		info, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		held, err := holdsWriterLock(strconv.Itoa(os.Getpid()), info)
+		if err != nil || held != (name == "active.lock") {
+			t.Errorf("%s held %t, %v", name, held, err)
+		}
 	}
 }

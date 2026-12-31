@@ -33,7 +33,7 @@ func codexSessions(home string, count int) ([]Session, error) {
 		return nil, err
 	}
 
-	var writers map[string]bool
+	var writers map[string][]string
 	if runtime.GOOS == "linux" {
 		writers, err = linuxWriters(locks)
 		if err != nil {
@@ -110,34 +110,42 @@ func codexSessions(home string, count int) ([]Session, error) {
 func codexRollouts(root string) ([]string, error) {
 	var paths []string
 	var errs error
-	err := fs.WalkDir(os.DirFS(root), ".", func(path string, entry fs.DirEntry, err error) error {
+	// Date directories can be links to another volume. The fixed depth
+	// also bounds traversal when a link points back to an ancestor.
+	var visit func(string, int)
+	visit = func(dir string, depth int) {
+		entries, err := os.ReadDir(dir)
 		if err != nil {
-			if path != "." || !errors.Is(err, os.ErrNotExist) {
-				errs = errors.Join(errs, fmt.Errorf("%s: %w", root, err))
+			if dir == root && errors.Is(err, os.ErrNotExist) {
+				return
 			}
-			return nil
+			if dir != root && errors.Is(err, syscall.ENOTDIR) {
+				return
+			}
+			errs = errors.Join(errs, err)
 		}
 
-		if path == "." && !entry.IsDir() {
-			return &os.PathError{Op: "readdir", Path: root, Err: syscall.ENOTDIR}
-		}
+		for _, entry := range entries {
+			if depth < 3 {
+				if entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
+					visit(filepath.Join(dir, entry.Name()), depth+1)
+				}
+				continue
+			}
 
-		if entry.IsDir() && strings.Count(path, "/") >= 3 {
-			return fs.SkipDir
+			if match, _ := filepath.Match("rollout-*.jsonl", entry.Name()); match && !entry.IsDir() {
+				paths = append(paths, filepath.Join(dir, entry.Name()))
+			}
 		}
-		if match, _ := filepath.Match("*/*/*/rollout-*.jsonl", path); match {
-			paths = append(paths, filepath.Join(root, path))
-		}
-		return nil
-	})
-
-	return paths, errors.Join(errs, err)
+	}
+	visit(root, 0)
+	return paths, errs
 }
 
 // A shared lock can prevent a concurrent Codex resume. Linux reports flock
 // locks separately from POSIX record locks, keyed by device and inode.
-func linuxWriters(dir string) (map[string]bool, error) {
-	device, err := lockDevice(dir)
+func linuxWriters(dir string) (map[string][]string, error) {
+	device, btrfs, err := lockDevice(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -147,13 +155,21 @@ func linuxWriters(dir string) (map[string]bool, error) {
 		return nil, err
 	}
 
-	writers := make(map[string]bool)
+	writers := make(map[string][]string)
 	for line := range strings.Lines(string(data)) {
 		fields := strings.Fields(line)
-		if len(fields) >= 6 && fields[1] == "FLOCK" && fields[3] == "WRITE" {
-			if inode, ok := strings.CutPrefix(fields[5], device+":"); ok {
-				writers[inode] = true
-			}
+		if len(fields) < 6 || fields[1] != "FLOCK" || fields[3] != "WRITE" {
+			continue
+		}
+		inode, ok := strings.CutPrefix(fields[5], device+":")
+		if !ok {
+			continue
+		}
+
+		if btrfs {
+			writers[inode] = append(writers[inode], fields[4])
+		} else {
+			writers[inode] = nil
 		}
 	}
 
@@ -162,20 +178,20 @@ func linuxWriters(dir string) (map[string]bool, error) {
 
 // /proc/locks and mountinfo use the superblock device. On Btrfs, stat
 // reports a separate device number for each subvolume.
-func lockDevice(dir string) (string, error) {
+func lockDevice(dir string) (string, bool, error) {
 	f, err := os.Open(dir)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer func() { _ = f.Close() }()
 
 	info, err := os.ReadFile(fmt.Sprintf("/proc/self/fdinfo/%d", f.Fd()))
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	mounts, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 
 	var id string
@@ -191,17 +207,62 @@ func lockDevice(dir string) (string, error) {
 		}
 		var mount, parent, major, minor uint32
 		if _, err := fmt.Sscanf(line, "%d %d %d:%d", &mount, &parent, &major, &minor); err == nil {
-			return fmt.Sprintf("%02x:%02x", major, minor), nil
+			return fmt.Sprintf("%02x:%02x", major, minor), strings.Contains(line, " - btrfs "), nil
 		}
 	}
 
-	return "", fmt.Errorf("cannot find mount for %s", dir)
+	return "", false, fmt.Errorf("cannot find mount for %s", dir)
 }
 
-func writerLocked(path string, info fs.FileInfo, writers map[string]bool) (bool, error) {
+// Btrfs snapshots share inode numbers. Check the subvolume of the file
+// held by each matching writer before counting its lock.
+func holdsWriterLock(pid string, info fs.FileInfo) (bool, error) {
+	dir := filepath.Join("/proc", pid)
+	fds, err := os.ReadDir(filepath.Join(dir, "fdinfo"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+
+	for _, fd := range fds {
+		held, err := os.Stat(filepath.Join(dir, "fd", fd.Name()))
+		if err != nil || !os.SameFile(held, info) {
+			continue
+		}
+
+		data, err := os.ReadFile(filepath.Join(dir, "fdinfo", fd.Name()))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		for line := range strings.Lines(string(data)) {
+			fields := strings.Fields(line)
+			if len(fields) >= 5 && fields[0] == "lock:" && fields[2] == "FLOCK" && fields[4] == "WRITE" {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+func writerLocked(path string, info fs.FileInfo, writers map[string][]string) (bool, error) {
 	if runtime.GOOS == "linux" {
 		stat := info.Sys().(*syscall.Stat_t)
-		return writers[fmt.Sprint(stat.Ino)], nil
+		owners, found := writers[fmt.Sprint(stat.Ino)]
+		if len(owners) == 0 {
+			return found, nil
+		}
+
+		var errs error
+		for _, pid := range owners {
+			held, err := holdsWriterLock(pid, info)
+			if held {
+				return true, nil
+			}
+			errs = errors.Join(errs, err)
+		}
+		return false, errs
 	}
 
 	// On macOS F_GETLK also sees flock locks.

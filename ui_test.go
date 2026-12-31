@@ -2,7 +2,9 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -758,5 +760,41 @@ func TestCurrentProfileAttach(t *testing.T) {
 	footer := strings.Join(renderedLines(m)[20:], "")
 	if !strings.Contains(footer, work.ID) || !strings.Contains(m.status, "CLAUDE_CONFIG_DIR='"+work.ConfigDir+"'") {
 		t.Errorf("incomplete command %q", m.status)
+	}
+}
+
+// TestBackgroundStopWithoutListing reaches the stop operation even when Claude is unavailable.
+func TestBackgroundStopWithoutListing(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	result := stopCmd(background)().(actionDoneMsg)
+	if !errors.Is(result.err, exec.ErrNotFound) ||
+		!strings.Contains(result.err.Error(), "start the background service") {
+		t.Errorf("background stop error %v", result.err)
+	}
+}
+
+// TestStatusKeepsCursor keeps the selected row visible when the footer grows.
+func TestStatusKeepsCursor(t *testing.T) {
+	var sessions []Session
+	for i := range 40 {
+		sessions = append(sessions, Session{Name: fmt.Sprintf("row%02d", i), SessionID: fmt.Sprint(100 + i)})
+	}
+	m := sizedModel(t, sessions...)
+	m.table.MoveDown(19)
+	m.setStatus(strings.Repeat("failed\n", 12), true)
+	if !strings.Contains(ansi.Strip(m.render()), "row19") {
+		t.Error("selected session scrolled out of view")
+	}
+}
+
+// TestShortConfirmation keeps the end of the profile in a short pane.
+func TestShortConfirmation(t *testing.T) {
+	work := interactive
+	work.ConfigDir = "/" + strings.Repeat("long/", 25) + "work-profile"
+	m := update(t, sizedModel(t, work), tea.WindowSizeMsg{Width: 40, Height: 9})
+	m.setStatus("failed", true)
+	m = update(t, m, key("s"))
+	if !strings.Contains(ansi.Strip(m.render()), "work-profile") {
+		t.Error("missing profile name")
 	}
 }

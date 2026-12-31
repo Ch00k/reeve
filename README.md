@@ -83,7 +83,7 @@ successfully.
 - An interactive session's tmux pane is the one Claude Code recorded in `sessions/<pid>.json` when it started,
   shown with its current location when the tmux server still has that pane. When the app itself runs in tmux, going to
   it runs `tmux switch-client -t <pane>`. Background sessions have no pane. Inside tmux, press `t` for the
-  `claude attach` command for the session's profile.
+  `claude attach` command for the session's profile. If it wraps, widen the pane before copying it.
 - Stopping a background session runs `claude stop <id>`; its conversation stays resumable.
 - `claude stop` and `claude rm` confirm through Claude Code's background service but do not start it, and the service
   runs only while something needs it. So when a background session's process has died while its record still lists it as
@@ -101,6 +101,7 @@ successfully.
 Reeve lists local Codex threads with a held writer lock in `~/.codex/thread-writer-locks` and a matching transcript
 under `~/.codex/sessions`. Set `CODEX_HOME` to use a different Codex directory. Saved conversations, subagents and
 threads without a transcript are omitted. On Linux, Reeve reads `/proc/locks` to identify active writers.
+On Btrfs it also checks the writer's open file in `/proc` to distinguish snapshots.
 
 The kind identifies the client, such as `cli` or `exec`. The name is the last eight characters of the thread ID.
 The title comes from `session_index.jsonl`. Age is measured from the start of the conversation, including time before

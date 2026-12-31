@@ -162,14 +162,14 @@ func claudeConfigDirs(home string) ([]string, []string, error) {
 		}
 
 		dir := filepath.Join(home, entry.Name())
+		var probeErr error
 		for _, subdir := range []string{"sessions", "jobs"} {
 			info, err := os.Stat(filepath.Join(dir, subdir))
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				failed = append(failed, dir)
-				errs = errors.Join(errs, err)
-				break
+			if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
+				probeErr = err
 			}
 			if err == nil && info.IsDir() {
+				probeErr = nil
 				if entry.Type()&os.ModeSymlink != 0 {
 					aliases = append(aliases, dir)
 				} else {
@@ -177,6 +177,10 @@ func claudeConfigDirs(home string) ([]string, []string, error) {
 				}
 				break
 			}
+		}
+		if probeErr != nil && !slices.Contains(dirs, dir) {
+			failed = append(failed, dir)
+			errs = errors.Join(errs, probeErr)
 		}
 	}
 	for _, dir := range aliases {
@@ -209,10 +213,7 @@ func claudeCommand(ctx context.Context, configDir string, args ...string) *exec.
 }
 
 // fetchSessions lists the running sessions, without their titles and messages.
-func fetchSessions(configDir string) ([]Session, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
-	defer cancel()
-
+func fetchSessions(ctx context.Context, configDir string) ([]Session, error) {
 	cmd := claudeCommand(ctx, configDir, "agents", "--json")
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
@@ -284,7 +285,10 @@ func loadSessions(messageCount int) sessionsMsg {
 }
 
 func loadClaudeSessions(configDir string, messageCount int, panes map[string]string) ([]Session, error) {
-	sessions, err := fetchSessions(configDir)
+	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
+	defer cancel()
+
+	sessions, err := fetchSessions(ctx, configDir)
 	if err != nil {
 		return nil, err
 	}

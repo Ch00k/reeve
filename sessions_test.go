@@ -544,3 +544,28 @@ func TestClaudeCommandCancellation(t *testing.T) {
 		t.Errorf("cancelled profile: %v", err)
 	}
 }
+
+// TestProfileDiscoveryEntries accepts jobs when sessions is inaccessible and skips linked files.
+func TestProfileDiscoveryEntries(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", "")
+	work := filepath.Join(home, ".claude-work")
+	if err := os.MkdirAll(filepath.Join(work, "jobs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeSessionFile(t, filepath.Join(home, "file"), "")
+	for path, target := range map[string]string{
+		".claude-statusline":    "file",
+		".claude-work/sessions": "sessions",
+	} {
+		if err := os.Symlink(target, filepath.Join(home, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	dirs, failed, err := claudeConfigDirs(home)
+	if err != nil || len(failed) != 0 || !slices.Equal(dirs, []string{work}) {
+		t.Errorf("profiles %v, failed %v, error %v", dirs, failed, err)
+	}
+}

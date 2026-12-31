@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"slices"
@@ -121,9 +122,16 @@ func tickCmd() tea.Cmd {
 
 func stopCmd(s Session) tea.Cmd {
 	return func() tea.Msg {
-		running, err := fetchSessions(s.ConfigDir)
-		if err != nil {
-			return actionDoneMsg{action: stopAction, session: s, err: err}
+		var running []Session
+		if s.Kind == "interactive" {
+			ctx, cancel := context.WithTimeout(context.Background(), serviceStartTimeout)
+			defer cancel()
+
+			var err error
+			running, err = fetchSessions(ctx, s.ConfigDir)
+			if err != nil {
+				return actionDoneMsg{action: stopAction, session: s, err: err}
+			}
 		}
 		return actionDoneMsg{action: stopAction, session: s, err: stopSession(s, running)}
 	}
@@ -512,15 +520,28 @@ func (m model) render() string {
 
 // fitTable keeps the help line and at least one session row on screen.
 func (m *model) fitTable() {
+	height := m.table.Height()
 	m.table.SetHeight(max(3, m.height-frameHeight-len(m.renderStatus())-1))
+	if cursor := m.table.Cursor(); m.table.Height() != height && cursor >= 0 {
+		m.table.GotoTop()
+		m.table.MoveDown(cursor)
+	}
 }
 
-// renderStatus includes the full profile path before a destructive action.
+// renderStatus shows the profile before a destructive action, keeping the end of long paths.
 func (m model) renderStatus() []string {
 	style := lipgloss.NewStyle().Width(max(1, m.width))
+	limit := max(statusLines, m.height-frameHeight-4)
 	var lines []string
 	if m.confirming != noAction && m.target.ConfigDir != "" {
 		lines = strings.Split(style.Render(m.shortenHome(m.target.ConfigDir)), "\n")
+		available := limit
+		if m.status != "" {
+			available--
+		}
+		if len(lines) > available {
+			lines = append([]string{"..."}, lines[len(lines)-available+1:]...)
+		}
 	}
 	if m.status != "" {
 		if m.statusIsErr {
@@ -529,7 +550,6 @@ func (m model) renderStatus() []string {
 		lines = append(lines, strings.Split(style.Render(m.status), "\n")...)
 	}
 
-	limit := max(statusLines, m.height-frameHeight-4)
 	if len(lines) > limit {
 		lines[limit-1] = fmt.Sprintf("... %d more lines", len(lines)-limit+1)
 		lines = lines[:limit]

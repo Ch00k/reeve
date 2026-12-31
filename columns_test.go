@@ -277,7 +277,9 @@ func TestDistinctProfilePaths(t *testing.T) {
 	work.ConfigDir = "/work/.claude-team"
 	personal.ConfigDir = "/personal/.claude-team"
 	m := sizedModel(t, work, personal)
-	if m.cells(work)[sourceColumn] == m.cells(personal)[sourceColumn] {
+	m = resized(t, m, 40)
+	rows := m.rows(m.columnWidths())
+	if rows[0][sourceColumn] == rows[1][sourceColumn] {
 		t.Errorf("profiles share label %q", m.cells(work)[sourceColumn])
 	}
 }
