@@ -27,6 +27,32 @@ type snapshot struct {
 	readAt  time.Time
 }
 
+// tmuxNotice says why there are no panes, or "" if there are some or tmux
+// failed.
+func (s snapshot) tmuxNotice() string {
+	switch {
+	case s.missing["tmux"]:
+		return "tmux was not found in the PATH of this server."
+	case len(s.tmux) == 0 && !s.tmuxFailed:
+		return "No tmux session is running."
+	}
+	return ""
+}
+
+// findPane finds a pane by its id, with the session and window it is in.
+func (s snapshot) findPane(id string) (session tmuxSession, window tmuxWindow, pane tmuxPane, found bool) {
+	for _, session := range s.tmux {
+		for _, window := range session.windows {
+			for _, pane := range window.panes {
+				if pane.id == id {
+					return session, window, pane, true
+				}
+			}
+		}
+	}
+	return
+}
+
 // runsClaude reports whether Claude Code is in the foreground of a pane.
 func (s snapshot) runsClaude() bool {
 	for _, pane := range s.panes {

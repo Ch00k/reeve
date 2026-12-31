@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+<main class="page">
 <h1>Sessions</h1>
 {{range .Notices}}<p>{{.}}</p>
 {{end}}{{with .Error}}<p class="error" role="alert">{{.}}</p>
@@ -16,11 +17,12 @@
 <h3>{{.Index}}: {{.Name}}</h3>
 <ol>
 {{range .Panes}}<li value="{{.Index}}">
-{{if .Agent}}<b>{{.Agent}}</b>: {{if .Matched}}{{.State}}{{else}}no conversation found{{end}}
+{{if .Agent}}<a href="{{.Address}}">{{.Agent}}</a>: {{if .Matched}}{{.State}}{{else}}no conversation found{{end}}
 {{with .Title}}<p>{{.}}</p>
 {{end}}{{if .Message}}<p class="message">{{.Role}}: {{.Message}}</p>
-{{end}}{{else}}{{if .Exited}}exited{{else}}{{or .Command "unknown command"}}{{end}} <span class="directory">{{.Directory}}</span>
+{{end}}{{else}}<a href="{{.Address}}">{{if .Exited}}exited{{else}}{{or .Command "unknown command"}}{{end}}</a> <span class="directory">{{.Directory}}</span>
 {{end}}</li>
 {{end}}</ol>
-{{end}}{{end}}</body>
+{{end}}{{end}}</main>
+</body>
 </html>

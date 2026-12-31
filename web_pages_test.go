@@ -50,12 +50,17 @@ func installAgents(t *testing.T) agents {
 	return a
 }
 
+// get requests a path of the local web mode.
+func get(shared *snapshots, path string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	localWeb(shared).ServeHTTP(w, httptest.NewRequest("GET", "http://localhost"+path, nil))
+	return w
+}
+
 // openPage returns the text of the start page.
 func openPage(t *testing.T, shared *snapshots) string {
 	t.Helper()
-	r := httptest.NewRequest("GET", "http://localhost/", nil)
-	w := httptest.NewRecorder()
-	localWeb(shared).ServeHTTP(w, r)
+	w := get(shared, "/")
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/html; charset=utf-8" {
 		t.Fatalf("status %d, headers %v", w.Code, w.Header())
 	}
@@ -65,6 +70,11 @@ func openPage(t *testing.T, shared *snapshots) string {
 // expire makes the next page read the state again.
 func expire(shared *snapshots) {
 	shared.last.readAt = time.Now().Add(-2 * snapshotAge)
+}
+
+// hold keeps the state that the pages show from being read again.
+func hold(shared *snapshots) {
+	shared.last.readAt = time.Now().Add(time.Hour)
 }
 
 // requireInOrder checks that a page has all texts, in this order.
@@ -160,13 +170,19 @@ func TestSessionsPage(t *testing.T) {
 			"<h2>other</h2>",
 			"0: trial",
 			`value="0"`,
-			"Claude Code</b>: no conversation found",
+			`<a href="/panes/3">Claude Code</a>: no conversation found`,
 			"7: ended",
-			"exited",
+			`<a href="/panes/4">exited</a>`,
 		}
-		all = append(all, "<h2>work</h2>", "0: &lt;b&gt;api&lt;/b&gt;", `value="0"`, "Claude Code</b>: "+claudeState)
-		all = append(append(all, claudeTexts...), `value="1"`, "Codex</b>: "+codexState)
-		return append(append(all, codexTexts...), "5: logs", "cat")
+		all = append(
+			all,
+			"<h2>work</h2>",
+			"0: &lt;b&gt;api&lt;/b&gt;",
+			`value="0"`,
+			`<a href="/panes/0">Claude Code</a>: `+claudeState,
+		)
+		all = append(append(all, claudeTexts...), `value="1"`, `<a href="/panes/1">Codex</a>: `+codexState)
+		return append(append(all, codexTexts...), "5: logs", `<a href="/panes/2">cat</a>`)
 	}
 
 	shared := &snapshots{}
@@ -288,6 +304,6 @@ func TestMissingClaudeNotice(t *testing.T) {
 func TestUnreadableCommand(t *testing.T) {
 	windows := []tmuxWindow{{panes: []tmuxPane{{id: "%0", pid: 1, directory: "/parts"}}}}
 	w := httptest.NewRecorder()
-	renderPage(w, "sessions.html", newSessionsPage(snapshot{tmux: []tmuxSession{{windows: windows}}}))
+	renderPage(w, http.StatusOK, "sessions.html", newSessionsPage(snapshot{tmux: []tmuxSession{{windows: windows}}}))
 	requireInOrder(t, w.Body.String(), "unknown command", "/parts")
 }

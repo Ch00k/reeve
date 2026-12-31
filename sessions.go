@@ -205,9 +205,12 @@ func defaultClaudeProfile(dir string) bool {
 	return err == nil && dir == filepath.Join(home, ".claude")
 }
 
-// claudeCommand scopes both session and daemon commands to the same config.
+// claudeCommand scopes both session and daemon commands to the same config. In
+// this app's session, they would look like Claude Code running in the app's own
+// terminal, so they get another one.
 func claudeCommand(ctx context.Context, configDir string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "claude", args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if current, _ := claudeConfigDir(); configDir == "" || configDir == current {
 		return cmd
 	}

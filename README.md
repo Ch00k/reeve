@@ -61,6 +61,10 @@ In the messages window, which opens scrolled to the end:
 `reeve web` serves a page with the windows of your tmux sessions and their panes. For each pane that runs Claude Code or
 Codex, it shows the state, the title and the start of the last message.
 
+Open a pane to see the screen of its agent, updated every second while the page is visible and no text on it is
+selected. Without an agent, the pane shows only its directory and whether its shell is idle or which program runs. Tabs
+lead to the other panes of the window.
+
 ```
 reeve web -local
 ```
@@ -70,7 +74,8 @@ Then open <http://127.0.0.1:7433>. `-listen` sets another loopback address or po
 **The page has no sign-in.** Reeve therefore listens only on this computer, and `-local` confirms that this is what you
 want:
 
-- Everyone who uses this computer, and every program on it, can open the page and read your last messages.
+- Everyone who uses this computer, and every program on it, can open the page and read your last messages and the
+  screens of your agents.
 - Never put a reverse proxy or a public tunnel before it. Reeve refuses requests that a proxy has marked, but not every
   proxy marks them.
 - To open the page from another computer, forward the port over SSH: `ssh -L 127.0.0.1:7433:127.0.0.1:7433 <host>`.
@@ -163,6 +168,9 @@ make install  # copies bin/reeve to ~/.local/bin
 
 Cross-compile for a Mac with `GOOS=darwin GOARCH=arm64 make build`. `pre-commit install` sets up the hooks in
 `.pre-commit-config.yaml`.
+
+`web/static/htmx.min.js` is htmx 4.0.2, unchanged from `dist/htmx.min.js` of the npm package
+[`htmx.org`](https://www.npmjs.com/package/htmx.org/v/4.0.2). Its licence is Zero-Clause BSD.
 
 CI (`.github/workflows/ci.yml`) lints and runs the tests on Linux and macOS for every push to `main` and every pull
 request. The tests of tmux and processes run against tmux servers of their own, with bash, zsh and fish. They skip a

@@ -103,10 +103,9 @@ func codexSessions(home string, count int, panes []terminalPane) ([]Session, err
 		s.Title = titles[id]
 		if shown {
 			s.TmuxPane, s.TmuxLocation = pane.id, pane.location
-			// A pane can close meanwhile, and the server with its last one,
-			// which is no failure.
+			// A pane can close meanwhile, which is no failure.
 			screen, err := capturePane(pane.id)
-			if err != nil && !noTmuxSessions(err) && !strings.Contains(err.Error(), "can't find pane") {
+			if err != nil && !isPaneGone(err) {
 				errs = errors.Join(errs, err)
 			}
 			if reason := codexWaitsFor(screen); reason != "" {
