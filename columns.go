@@ -31,7 +31,7 @@ var columnTitles = [columnCount]string{"KIND", "STATE", "SOURCE", "NAME", "DIREC
 // shrinkOrder lists the columns that give up width when the table is wider
 // than the screen, the first of the widest giving first. The title column
 // also takes any width left over.
-var shrinkOrder = []column{titleColumn, dirColumn, nameColumn, sourceColumn}
+var shrinkOrder = []column{titleColumn, dirColumn, nameColumn, sourceColumn, stateColumn}
 
 const (
 	// minShrunkWidth is the narrowest a shrinking column gets.

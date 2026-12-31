@@ -246,6 +246,45 @@ func TestCodexTitleLeftBehind(t *testing.T) {
 	}
 }
 
+// TestCodexWaitingState takes the state of a session from the dialog on its
+// pane's screen, over the unfinished turn of its transcript.
+func TestCodexWaitingState(t *testing.T) {
+	codex := filepath.Join(installStandIns(t), "bin", "codex")
+	pane := startTmux(t, "env", codex)
+	waitForAgent(t, pane, "codex", 0)
+	runTmux(t, "select-pane", "-t", pane, "-T", shortID(talk))
+	dir := t.TempDir()
+	t.Setenv("CODEX_HOME", dir)
+	lockThread(t, dir, talk)
+	writeRollout(t, dir, talk, codexMetaLine(talk, `"cli"`), `{"type":"event_msg","payload":{"type":"task_started"}}`)
+
+	activity := func() string {
+		t.Helper()
+		sessions, err := codexSessions("", 1, listPanes(t))
+		if err != nil || len(sessions) != 1 {
+			t.Fatalf("got %+v, %v", sessions, err)
+		}
+		return sessions[0].Activity()
+	}
+	if got := activity(); got != "busy" {
+		t.Errorf("state without a dialog %q", got)
+	}
+
+	// The terminal shows what is typed into it.
+	runTmux(t, "send-keys", "-t", pane, "-l", "Would you like to run the following command? $ make\r"+
+		"1. Yes, proceed (y)\rPress enter to confirm or esc to cancel")
+	waitFor(t, "the dialog", func() bool { return activity() == "waiting: permission prompt" })
+
+	// The server exits with its last pane.
+	panes := listPanes(t)
+	runTmux(t, "kill-server")
+	waitFor(t, "the end of the server", func() bool { return tmuxCommand("list-sessions").Run() != nil })
+	sessions, err := codexSessions("", 1, panes)
+	if err != nil || len(sessions) != 1 || sessions[0].Activity() != "busy" {
+		t.Errorf("after the pane closed: %+v, %v", sessions, err)
+	}
+}
+
 // TestClaudePane finds the pane of a Claude Code process by its terminal. A
 // pane of another tmux server with the same id is not its pane. Of two
 // sessions on a terminal, the one in the foreground has it.

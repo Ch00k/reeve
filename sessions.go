@@ -40,9 +40,12 @@ type Session struct {
 	Kind      string `json:"kind"` // Claude kind or Codex source
 	Name      string `json:"name"`
 	Cwd       string `json:"cwd"`
-	Status    string `json:"status"`    // interactive sessions: idle, busy
+	Status    string `json:"status"`    // live sessions: idle, busy, waiting
 	State     string `json:"state"`     // background sessions: blocked, done, ...
 	StartedAt int64  `json:"startedAt"` // Unix milliseconds
+	// WaitingFor is what a waiting session needs from the user, such as
+	// "permission prompt" or "input needed".
+	WaitingFor string `json:"waitingFor"`
 	// Title is the conversation title and Messages its last messages, oldest first.
 	Title    string    `json:"-"`
 	Messages []Message `json:"-"`
@@ -76,12 +79,17 @@ func (s Session) source() string {
 	return "claude/" + name
 }
 
-// Activity is the session's current state, whichever field its kind reports it in.
+// Activity is the session's current state, whichever field its kind reports it
+// in, and what the session waits for.
 func (s Session) Activity() string {
+	activity := s.Status
 	if !s.Codex && s.Kind == "background" {
-		return s.State
+		activity = s.State
 	}
-	return s.Status
+	if s.Status == "waiting" && s.WaitingFor != "" {
+		activity += ": " + s.WaitingFor
+	}
+	return activity
 }
 
 // Started is when the session started, or the zero time when it is unknown.
