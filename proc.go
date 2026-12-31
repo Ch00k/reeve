@@ -86,7 +86,8 @@ func startedByAgent(p process, group map[int]process) bool {
 
 // canonicalMode reports whether a terminal hands its input to programs line
 // by line. A shell that edits its command line turns this off at its prompt
-// and on again while a command runs.
+// and on again while a command runs. Builtins that edit a line themselves, such
+// as read in fish and read -e in bash, turn it off too.
 func canonicalMode(terminal string) (bool, error) {
 	f, err := os.OpenFile(terminal, os.O_RDONLY|unix.O_NOCTTY|unix.O_NONBLOCK, 0)
 	if err != nil {

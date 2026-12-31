@@ -78,12 +78,13 @@ var paneFields = []string{
 }
 
 // tmuxSessions lists the sessions of the tmux server with their windows and
-// panes, in tmux's order. It is empty when no tmux server runs.
+// panes, in tmux's order. It is empty when no tmux server runs or the server
+// has no sessions.
 func tmuxSessions() ([]tmuxSession, error) {
 	// A random mark ends each pane, so that no directory's name can contain it.
 	end := rand.Text()
 	out, err := tmuxOutput("list-panes", "-a", "-F", strings.Join(paneFields, "\t")+end)
-	if noTmuxServer(err) {
+	if noTmuxSessions(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -92,15 +93,16 @@ func tmuxSessions() ([]tmuxSession, error) {
 	return parseTmuxSessions(out, end)
 }
 
-// noTmuxServer recognises the errors of tmux for a socket that is missing or
-// that no server listens on.
-func noTmuxServer(err error) bool {
+// noTmuxSessions recognises the errors of tmux for a socket that is missing or
+// that no server listens on, and for a server without sessions, which only
+// keeps running with the option exit-empty off.
+func noTmuxSessions(err error) bool {
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) {
 		return false
 	}
 	message := strings.TrimSpace(string(exit.Stderr))
-	return strings.HasPrefix(message, "no server running on ") ||
+	return message == "no current target" || strings.HasPrefix(message, "no server running on ") ||
 		strings.HasPrefix(message, "error connecting to ") && strings.HasSuffix(message, "(No such file or directory)")
 }
 

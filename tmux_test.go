@@ -38,6 +38,7 @@ func startTmux(t *testing.T, command ...string) string {
 	// The shells of the tests leave the user's history and settings alone.
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("HISTFILE", "")
+	t.Setenv("INPUTRC", "/dev/null")
 	for _, name := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"} {
 		t.Setenv(name, "")
 	}
@@ -233,6 +234,20 @@ func TestTmuxDeadPane(t *testing.T) {
 	runTmux(t, "set-option", "-g", "remain-on-exit", "on")
 	dead := runTmux(t, "new-window", "-d", "-P", "-F", "#{pane_id}", "true")
 	waitFor(t, "the program to exit", func() bool { return findPane(t, dead).pid == 0 })
+}
+
+// TestTmuxServerWithoutSessions takes a server that outlives its last session
+// as an empty list.
+func TestTmuxServerWithoutSessions(t *testing.T) {
+	startTmux(t, "cat")
+	runTmux(t, "set-option", "-g", "exit-empty", "off")
+	runTmux(t, "kill-session")
+
+	sessions, err := tmuxSessions()
+	if sessions != nil || err != nil {
+		t.Errorf("got %v, %v", sessions, err)
+	}
+	runTmux(t, "list-sessions")
 }
 
 // TestNoTmuxServer takes a missing socket and one that no server listens on
