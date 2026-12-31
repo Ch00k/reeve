@@ -73,9 +73,12 @@ func codexPane(panes []terminalPane, thread string) (terminalPane, bool) {
 	return terminalPane{}, false
 }
 
-// titleThread matches a thread id among the items of Codex's terminal title,
-// which cuts it to its first 29 characters. An activity sign can precede it.
-var titleThread = regexp.MustCompile(`^(?:\S )?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{5})(?:\.\.\.|[0-9a-f]{7})$`)
+// titleSeparator separates the items of Codex's terminal title. While Codex
+// works, a spinner of braille characters takes the place of the separator.
+var titleSeparator = regexp.MustCompile(` \| |(?:^| )[\x{2800}-\x{28ff}](?: |$)`)
+
+// titleThread matches a thread id, which Codex cuts to its first 29 characters.
+var titleThread = regexp.MustCompile(`^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{5})(?:\.\.\.|[0-9a-f]{7})$`)
 
 // codexThread returns the start of the id of the thread that Codex shows in
 // the pane, or "" if it is unknown. Codex keeps the id in the terminal's title
@@ -90,7 +93,7 @@ func (p terminalPane) codexThread() string {
 	}
 
 	var thread string
-	for item := range strings.SplitSeq(p.title, " | ") {
+	for _, item := range titleSeparator.Split(p.title, -1) {
 		match := titleThread.FindStringSubmatch(item)
 		if match == nil {
 			continue

@@ -96,7 +96,7 @@ func suspendAgent(t *testing.T, pane string) {
 }
 
 // TestCodexTitle finds the thread id among the items of a title, in any order
-// and after a sign of activity.
+// and next to a sign of activity.
 func TestCodexTitle(t *testing.T) {
 	id := shortID(talk)
 	for title, want := range map[string]string{
@@ -106,6 +106,9 @@ func TestCodexTitle(t *testing.T) {
 		"\u2826 Fix it | widgets | " + id:   talk[:29],
 		id + " | Fix it | widgets":          talk[:29],
 		"[ ! ] Action Required | w | " + id: talk[:29],
+		"widgets \u2826 " + id:              talk[:29],
+		id + " \u2826 widgets":              talk[:29],
+		id + " \u2826":                      talk[:29],
 		id + " | widgets | " + id:           talk[:29],
 		// The name of the thread or the project is the id of another one.
 		shortID(fresh) + " | widgets | " + id: "",

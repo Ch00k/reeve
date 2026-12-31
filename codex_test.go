@@ -140,8 +140,8 @@ func TestCodexTurnState(t *testing.T) {
 	}
 }
 
-// TestCodexReadOnly shows Codex messages, leads to the tmux pane and offers no
-// way to stop the session.
+// TestCodexReadOnly shows Codex messages and the key for the tmux pane, and
+// offers no way to stop the session.
 func TestCodexReadOnly(t *testing.T) {
 	t.Setenv("TMUX", "test")
 	s := Session{Codex: true, Name: "thread", Messages: []Message{{Role: "assistant", Text: "answer"}}}

@@ -589,9 +589,9 @@ func (m model) renderHelp() string {
 			keyHint{"home/end", "top/bottom"}, keyHint{"m/esc", "close"})
 	}
 
-	hints := []keyHint{{"up/down", "select"}, {"o", "sort"}, {"O", "reverse"}, {"m", "messages"}}
+	hints := []keyHint{{"up/down", "select"}, {"o/O", "sort"}, {"m", "messages"}}
 	if insideTmux() {
-		hints = append(hints, keyHint{"t", "go to tmux pane"})
+		hints = append(hints, keyHint{"t", "tmux"})
 	}
 	if s, _ := m.selected(); m.canControl(s) {
 		hints = append(hints, keyHint{"s", "stop"})

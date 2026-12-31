@@ -369,11 +369,12 @@ func TestRemovalPrompt(t *testing.T) {
 }
 
 // TestHelpLine lists the keys and their actions on the last line, each key
-// styled apart from its action. The tmux key is listed only inside tmux.
+// styled apart from its action. The tmux key is listed only inside tmux. The
+// line fits a terminal of 80 columns.
 func TestHelpLine(t *testing.T) {
 	cases := map[string]string{
-		"/tmp/tmux-1000/default,1,0": "up/down select   o sort   O reverse   m messages   t go to tmux pane   s stop   r refresh   q quit",
-		"":                           "up/down select   o sort   O reverse   m messages   s stop   r refresh   q quit",
+		"/tmp/tmux-1000/default,1,0": "up/down select   o/O sort   m messages   t tmux   s stop   r refresh   q quit",
+		"":                           "up/down select   o/O sort   m messages   s stop   r refresh   q quit",
 	}
 	for tmuxEnv, want := range cases {
 		t.Setenv("TMUX", tmuxEnv)
@@ -383,6 +384,9 @@ func TestHelpLine(t *testing.T) {
 
 		if got := lines[len(lines)-1]; got != want {
 			t.Errorf("TMUX=%q: help line is %q, want %q", tmuxEnv, got, want)
+		}
+		if len(want) > 80 {
+			t.Errorf("TMUX=%q: help line has %d columns", tmuxEnv, len(want))
 		}
 	}
 	if got := renderKeyHints(keyHint{"s", "stop"}); got != keyStyle.Render("s")+" "+dimStyle.Render("stop") {
