@@ -18,17 +18,18 @@ const scrollBox = () => document.querySelector('.scroll');
 const scrollToEnd = () => scrollBox()?.scrollTo(0, scrollBox().scrollHeight);
 
 // The page stays scrolled where it is, or at the end once the reader is there.
-// In a conversation, the text at the upper edge stays in place while messages
-// come and go above it, or the page gets another width. If it is gone, the first
-// text below that is still there does. Another view starts at its end, and takes
+// In a conversation, the paragraph at the upper edge stays in place while
+// messages come and go above it, or the page gets another width. If none is there
+// any more, the first one below does. Another view starts at its end, and takes
 // over a focus that would be lost.
+const paragraphs = '.me, .ai:not(:has(*)), .ai :is(p, li, pre, tr, h1, h2, h3, h4, h5, h6)';
 let atEnd = true;
 let place = {};
 const markPlace = () => {
   const box = scrollBox();
   const edge = box?.getBoundingClientRect().top;
-  const inSight = [...document.querySelectorAll('.me, .ai, .ai *')]
-    .map((text) => ({ text, rect: text.getBoundingClientRect() }))
+  const inSight = [...document.querySelectorAll(paragraphs)]
+    .map((paragraph) => ({ paragraph, rect: paragraph.getBoundingClientRect() }))
     .filter(({ rect }) => rect.bottom > edge);
   // The last one that starts above the edge is the innermost.
   const atEdge = inSight.filter(({ rect }) => rect.top <= edge).reverse();
@@ -48,8 +49,8 @@ const keepPlace = () => {
   if (box && (box !== place.box || box.scrollHeight <= box.clientHeight)) atEnd = true;
   if (atEnd) scrollToEnd();
   else {
-    const kept = place.anchors.find(({ text }) => text.isConnected);
-    const moved = kept ? kept.text.getBoundingClientRect().top - kept.rect.top : 0;
+    const kept = place.anchors.find(({ paragraph }) => paragraph.isConnected);
+    const moved = kept ? kept.paragraph.getBoundingClientRect().top - kept.rect.top : 0;
     // Without a move, this would still stop a smooth scroll.
     if (moved) box.scrollBy(0, moved);
   }
