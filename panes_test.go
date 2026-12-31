@@ -274,6 +274,15 @@ func TestCodexWaitingState(t *testing.T) {
 	runTmux(t, "send-keys", "-t", pane, "-l", "Would you like to run the following command? $ make\r"+
 		"1. Yes, proceed (y)\rPress enter to confirm or esc to cancel")
 	waitFor(t, "the dialog", func() bool { return activity() == "waiting: permission prompt" })
+
+	// The server exits with its last pane.
+	panes := listPanes(t)
+	runTmux(t, "kill-server")
+	waitFor(t, "the end of the server", func() bool { return tmuxCommand("list-sessions").Run() != nil })
+	sessions, err := codexSessions("", 1, panes)
+	if err != nil || len(sessions) != 1 || sessions[0].Activity() != "busy" {
+		t.Errorf("after the pane closed: %+v, %v", sessions, err)
+	}
 }
 
 // TestClaudePane finds the pane of a Claude Code process by its terminal. A

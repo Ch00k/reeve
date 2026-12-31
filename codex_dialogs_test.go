@@ -171,6 +171,11 @@ func TestCodexWaitsFor(t *testing.T) {
     shift+← to answer
           
 ` + promptBox},
+		{"collapsed question below a queued message", input, `• Queued follow-up inputs
+  ↳ and then test it
+  ? 1 question
+    shift+← to answer
+` + promptBox},
 
 		{"prompt", "", promptBox},
 		{"empty screen", "", "\n\n"},
@@ -186,7 +191,8 @@ func TestCodexWaitsFor(t *testing.T) {
   Worked for 5s • 7:34 PM
 
 ` + promptBox},
-		{"menu that the user opened", "", `• Codex can ask "Submit with unanswered questions?"
+		{"menu that the user opened", "", `• Codex can ask: Submit with unanswered questions?
+  Choose Proceed to submit, or Go back to return.
 
   Select Reasoning Level
 

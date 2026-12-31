@@ -18,8 +18,8 @@ var (
 
 	codexQuestion = regexp.MustCompile(`Question \d+/\d+ .*\S+ to submit (?:answer|all)` +
 		`(?: \|)?(?: \S+ to navigate questions)?(?: \|)?(?: \S+ to interrupt)?$`)
-	codexUnanswered = regexp.MustCompile(`Submit with unanswered questions\? .* Proceed .* Go back .*` +
-		`Press \S+ to confirm or \S+ to go back$`)
+	codexUnanswered = regexp.MustCompile(`Submit with unanswered questions\? \d+ unanswered questions? ` +
+		`(?:› )?1\. Proceed .{0,60} (?:› )?2\. Go back .{0,60} Press \S+ to confirm or \S+ to go back$`)
 	codexAsyncQuestion = regexp.MustCompile(`\S+ submit \S+ skip` +
 		`(?: \S+ (?:main prompt|prev question|next question|queued messages))+$`)
 )

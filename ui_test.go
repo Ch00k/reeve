@@ -531,14 +531,21 @@ func TestWaitingState(t *testing.T) {
 	waiting := interactive
 	waiting.ConfigDir = "/home/u/.claude"
 	waiting.Status, waiting.WaitingFor = "waiting", "permission prompt"
-	m := sizedModel(t, waiting)
-	if state := m.table.Rows()[0][stateColumn]; state != "waiting: permission prompt" {
-		t.Errorf("state %q", state)
+	blocked := background
+	blocked.ConfigDir = waiting.ConfigDir
+	blocked.Status, blocked.WaitingFor = "waiting", "input needed"
+	m := sizedModel(t, waiting, blocked)
+	states := func() [2]string {
+		rows := m.table.Rows()
+		return [2]string{rows[0][stateColumn], rows[1][stateColumn]}
+	}
+	if got := states(); got != [2]string{"waiting: permission prompt", "blocked: input needed"} {
+		t.Errorf("states %q", got)
 	}
 
 	m = update(t, m, sessionsMsg{failedProfiles: []string{waiting.ConfigDir}, err: errors.New("down")})
-	if state := m.table.Rows()[0][stateColumn]; state != "unknown" {
-		t.Errorf("state of a stale session %q", state)
+	if got := states(); got != [2]string{"unknown", "unknown"} {
+		t.Errorf("states of stale sessions %q", got)
 	}
 }
 
