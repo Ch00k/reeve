@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -11,16 +12,25 @@ import (
 	"time"
 )
 
+// tmuxTimeout limits a tmux command, as a server that hangs never answers.
+const tmuxTimeout = 3 * time.Second
+
 // tmuxCommand prepares a tmux command. Without -u and without a UTF-8 locale,
 // tmux replaces tabs and accented letters in its output.
-func tmuxCommand(args ...string) *exec.Cmd {
-	return exec.Command("tmux", append([]string{"-u"}, args...)...)
+func tmuxCommand(ctx context.Context, args ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, "tmux", append([]string{"-u"}, args...)...)
 }
 
 // tmuxOutput runs a tmux command and returns its output. An error includes
 // what tmux says about it.
 func tmuxOutput(args ...string) (string, error) {
-	out, err := tmuxCommand(args...).Output()
+	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
+	defer cancel()
+
+	out, err := tmuxCommand(ctx, args...).Output()
+	if ctx.Err() != nil {
+		return "", fmt.Errorf("tmux %s: %w", args[0], ctx.Err())
+	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exit.Stderr)))
@@ -190,9 +200,6 @@ func insideTmux() bool {
 // switchToPane moves the tmux client this program runs in to a pane, making
 // its session, window and pane current.
 func switchToPane(pane string) error {
-	out, err := tmuxCommand("switch-client", "-t", pane).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("tmux switch-client -t %s: %w: %s", pane, err, strings.TrimSpace(string(out)))
-	}
-	return nil
+	_, err := tmuxOutput("switch-client", "-t", pane)
+	return err
 }

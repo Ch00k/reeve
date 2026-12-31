@@ -259,12 +259,18 @@ func loadSessions(messageCount int) sessionsMsg {
 		dirs, result.failedProfiles, dirErr = claudeConfigDirs(home)
 	}
 
-	panes, paneErr := terminalPanes()
+	var paneErr error
+	result.tmux, paneErr = tmuxSessions()
 	if errors.Is(paneErr, exec.ErrNotFound) {
 		paneErr = nil
+	} else if paneErr != nil {
+		result.tmuxFailed = true
+	} else {
+		result.panes, paneErr = terminalPanes(result.tmux)
 	}
 	if home != "" || os.Getenv("CODEX_HOME") != "" {
-		result.sessions, result.err = codexSessions(home, messageCount, panes)
+		result.sessions, result.err = codexSessions(home, messageCount, result.panes)
+		result.codexFailed = result.err != nil
 	} else if len(dirs) == 0 && dirErr == nil {
 		result.err = homeErr
 	}
@@ -278,7 +284,7 @@ func loadSessions(messageCount int) sessionsMsg {
 	var group sync.WaitGroup
 	for i, dir := range dirs {
 		group.Go(func() {
-			lists[i], errs[i] = loadClaudeSessions(dir, messageCount, panes)
+			lists[i], errs[i] = loadClaudeSessions(dir, messageCount, result.panes)
 		})
 	}
 	group.Wait()
@@ -312,10 +318,8 @@ func loadClaudeSessions(configDir string, messageCount int, panes []terminalPane
 	projectsDir := filepath.Join(configDir, "projects")
 
 	for i := range sessions {
-		if sessions[i].Kind == "interactive" {
-			if pane, ok := claudePane(panes, sessions[i].PID); ok {
-				sessions[i].TmuxPane, sessions[i].TmuxLocation = pane.id, pane.location
-			}
+		if pane, ok := sessionPane(panes, sessions[i]); ok {
+			sessions[i].TmuxPane, sessions[i].TmuxLocation = pane.id, pane.location
 		}
 
 		path, err := transcriptPath(projectsDir, sessions[i].SessionID)

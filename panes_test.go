@@ -59,7 +59,7 @@ func codexMetaLine(thread, source string) string {
 // listPanes returns the panes in which a program runs.
 func listPanes(t *testing.T) []terminalPane {
 	t.Helper()
-	panes, err := terminalPanes()
+	panes, err := terminalPanes(listSessions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestCodexWaitingState(t *testing.T) {
 	// The server exits with its last pane.
 	panes := listPanes(t)
 	runTmux(t, "kill-server")
-	waitFor(t, "the end of the server", func() bool { return tmuxCommand("list-sessions").Run() != nil })
+	waitFor(t, "the end of the server", func() bool { return tmuxCommand(t.Context(), "list-sessions").Run() != nil })
 	sessions, err := codexSessions("", 1, panes)
 	if err != nil || len(sessions) != 1 || sessions[0].Activity() != "busy" {
 		t.Errorf("after the pane closed: %+v, %v", sessions, err)

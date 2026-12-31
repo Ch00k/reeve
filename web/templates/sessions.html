@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sessions</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<h1>Sessions</h1>
+{{range .Notices}}<p>{{.}}</p>
+{{end}}{{with .Error}}<p class="error" role="alert">{{.}}</p>
+{{end}}{{range .Sessions}}
+<h2>{{.Name}}</h2>
+{{range .Windows}}
+<h3>{{.Index}}: {{.Name}}</h3>
+<ul>
+{{range .Panes}}<li>
+{{if .Agent}}<b>{{.Agent}}</b>: {{if .Matched}}{{.State}}{{else}}no conversation found{{end}}
+{{with .Title}}<p>{{.}}</p>
+{{end}}{{if .Message}}<p class="message">{{.Role}}: {{.Message}}</p>
+{{end}}{{else}}{{if .Exited}}exited{{else}}{{.Command}}{{end}} <span class="directory">{{.Directory}}</span>
+{{end}}</li>
+{{end}}</ul>
+{{end}}{{end}}</body>
+</html>

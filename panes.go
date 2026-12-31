@@ -16,11 +16,10 @@ type terminalPane struct {
 	foreground process
 }
 
-// terminalPanes lists the panes of the tmux server in which a program runs.
-func terminalPanes() ([]terminalPane, error) {
-	sessions, err := tmuxSessions()
-	if err != nil || len(sessions) == 0 {
-		return nil, err
+// terminalPanes lists the panes of the tmux sessions in which a program runs.
+func terminalPanes(sessions []tmuxSession) ([]terminalPane, error) {
+	if len(sessions) == 0 {
+		return nil, nil
 	}
 	processes, err := terminalProcesses()
 	if err != nil {
@@ -49,6 +48,17 @@ func terminalPanes() ([]terminalPane, error) {
 		}
 	}
 	return panes, nil
+}
+
+// sessionPane finds the pane that shows a session.
+func sessionPane(panes []terminalPane, s Session) (terminalPane, bool) {
+	if s.Codex {
+		return codexPane(panes, s.SessionID)
+	}
+	if s.Kind == "interactive" {
+		return claudePane(panes, s.PID)
+	}
+	return terminalPane{}, false
 }
 
 // claudePane finds the pane whose terminal the Claude Code process has. A

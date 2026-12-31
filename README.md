@@ -1,6 +1,7 @@
 # reeve
 
-A terminal UI for running Claude Code and Codex sessions on this machine. It refreshes every 3 seconds.
+A terminal UI for running Claude Code and Codex sessions on this machine. It refreshes every 3 seconds. There is also a
+[web page](#web-page) that lists the sessions by their tmux windows.
 
 The table shows each session's kind, state, source, name, working directory, title and age. Sort by any column, youngest
 first by default. In narrow terminals, the table keeps the source and name visible. Open a session's last messages to
@@ -26,6 +27,7 @@ go install github.com/Ch00k/reeve@latest
 
 ```
 reeve [-messages N]
+reeve web -local [-listen ADDRESS]
 ```
 
 `-messages` sets how many of a session's last messages the messages window shows (3 by default). `-version` prints the
@@ -54,6 +56,30 @@ In the messages window, which opens scrolled to the end:
 | home/end, g/G               | go to the top / bottom |
 | m, esc                      | close the window       |
 
+## Web page
+
+`reeve web` serves a page with the windows of your tmux sessions and their panes. For each pane that runs Claude Code or
+Codex, it shows the state, title and last message.
+
+```
+reeve web -local
+```
+
+Then open <http://127.0.0.1:7433>. `-listen` sets another loopback address or port.
+
+**The page has no sign-in.** Reeve therefore listens only on this computer, and `-local` confirms that this is what you
+want:
+
+- Everyone who uses this computer, and every program on it, can open the page and read your last messages.
+- Never put a reverse proxy or a public tunnel before it. Reeve refuses requests that a proxy has marked, but not every
+  proxy marks them.
+- To open the page from another computer, forward the port over SSH: `ssh -L 127.0.0.1:7433:127.0.0.1:7433 <host>`.
+
+It needs tmux and at least one of the two agents in `PATH`. A service often has a shorter `PATH` than your shell, so
+Reeve logs at its start where it found each program. The oldest tmux version tested is 3.6.
+
+Reeve reads the sessions only when a page asks for them, at most once every 3 seconds.
+
 ## Session sources
 
 ### Claude Code
@@ -72,7 +98,7 @@ Reeve reads transcripts and runs commands in the selected session's config.
 Before stopping or removing a session, check the profile path above the confirmation.
 Reeve queries profiles in parallel. If a query fails or takes over 3 seconds, its sessions stay visible with
 state `unknown`. You can still read their last messages and go to their last known panes. You can stop them again when
-the profile refreshes successfully.
+the profile refreshes successfully. Codex sessions stay visible in the same way.
 
 - The title and last messages are read from the end of the session's transcript,
   `projects/*/<session id>.jsonl`. The title is the latest one Claude Code generated for the conversation

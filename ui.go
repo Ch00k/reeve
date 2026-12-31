@@ -37,9 +37,33 @@ var (
 )
 
 type sessionsMsg struct {
+	// tmux has the tmux sessions, and panes those of their panes in which a
+	// program runs.
+	tmux       []tmuxSession
+	tmuxFailed bool
+	panes      []terminalPane
+	// failedProfiles and codexFailed say whose sessions may be missing.
 	failedProfiles []string
+	codexFailed    bool
 	sessions       []Session
 	err            error
+}
+
+// withLastKnown returns the listed sessions and, if a list failed, the
+// previous ones that it leaves out, as unknown.
+func (msg sessionsMsg) withLastKnown(previous []Session) []Session {
+	sessions := msg.sessions
+	for _, s := range previous {
+		failed := slices.Contains(msg.failedProfiles, s.ConfigDir)
+		if s.Codex {
+			failed = msg.codexFailed
+		}
+		if failed && !slices.ContainsFunc(msg.sessions, s.sameSession) {
+			s.Status, s.State = "unknown", "unknown"
+			sessions = append(sessions, s)
+		}
+	}
+	return sessions
 }
 
 type tickMsg struct{}
@@ -370,12 +394,7 @@ func (m *model) applySessions(msg sessionsMsg) {
 			m.refreshError = text
 			m.setStatus(text, true)
 		}
-		for _, s := range m.sessions {
-			if !s.Codex && slices.Contains(msg.failedProfiles, s.ConfigDir) {
-				s.Status, s.State = "unknown", "unknown"
-				msg.sessions = append(msg.sessions, s)
-			}
-		}
+		msg.sessions = msg.withLastKnown(m.sessions)
 		if msg.sessions == nil {
 			return
 		}
