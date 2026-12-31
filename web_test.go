@@ -126,6 +126,7 @@ func TestWebHeaders(t *testing.T) {
 		request(t, "GET", styles, nil),
 		request(t, "GET", styles, foreign),
 		request(t, "GET", "/missing", nil),
+		request(t, "GET", "/static/missing.css", nil),
 		request(t, "POST", "/", nil),
 	} {
 		header := w.Result().Header

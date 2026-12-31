@@ -28,6 +28,10 @@ li {
   color: var(--soft);
 }
 
+.directory {
+  white-space: pre-wrap;
+}
+
 .message {
   display: -webkit-box;
   overflow: hidden;

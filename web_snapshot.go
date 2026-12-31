@@ -27,6 +27,16 @@ type snapshot struct {
 	readAt  time.Time
 }
 
+// runsClaude reports whether Claude Code is in the foreground of a pane.
+func (s snapshot) runsClaude() bool {
+	for _, pane := range s.panes {
+		if pane.foreground.name == "claude" {
+			return true
+		}
+	}
+	return false
+}
+
 // readSnapshot reads the current state. The sessions of an agent whose list
 // fails are the previous ones.
 func readSnapshot(previous []Session) snapshot {

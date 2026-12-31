@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"embed"
 	"html/template"
+	"io/fs"
 	"log"
 	"net/http"
 )
@@ -21,7 +22,13 @@ func webPages(shared *snapshots) http.Handler {
 		renderPage(w, "sessions.html", newSessionsPage(shared.current()))
 	})
 	mux.HandleFunc("GET /static/{name}", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFileFS(w, r, webFiles, "web/static/"+r.PathValue("name"))
+		name := "web/static/" + r.PathValue("name")
+		// ServeFileFS drops Cache-Control when a file is missing.
+		if _, err := fs.Stat(webFiles, name); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeFileFS(w, r, webFiles, name)
 	})
 	return mux
 }
@@ -57,7 +64,8 @@ type windowView struct {
 }
 
 // paneView is a pane with the agent in it or else its Command. Matched is set
-// if the agent's session is known.
+// if the agent's session is known. Command is empty if the program in the
+// foreground can't be read.
 type paneView struct {
 	Index     int
 	Directory string
@@ -80,8 +88,11 @@ func newSessionsPage(s snapshot) sessionsPage {
 	case len(s.tmux) == 0 && !s.tmuxFailed:
 		page.Notices = append(page.Notices, "No tmux session is running.")
 	}
-	if s.missing["claude"] && s.missing["codex"] {
+	switch {
+	case s.missing["claude"] && s.missing["codex"]:
 		page.Notices = append(page.Notices, "Neither Claude Code nor Codex was found in the PATH of this server.")
+	case s.missing["claude"] && s.runsClaude():
+		page.Notices = append(page.Notices, "Claude Code was not found in the PATH of this server.")
 	}
 
 	for _, session := range s.tmux {

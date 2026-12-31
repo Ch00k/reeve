@@ -32,9 +32,9 @@ func serveWeb(args []string) error {
 	logPrograms()
 	log.Printf("listening on http://%s", listener.Addr())
 	server := http.Server{
-		Handler:           localWeb(&snapshots{}),
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
+		Handler:     localWeb(&snapshots{}),
+		ReadTimeout: 10 * time.Second,
+		IdleTimeout: 2 * time.Minute,
 	}
 	return server.Serve(listener)
 }

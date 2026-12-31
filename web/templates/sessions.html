@@ -14,13 +14,13 @@
 <h2>{{.Name}}</h2>
 {{range .Windows}}
 <h3>{{.Index}}: {{.Name}}</h3>
-<ul>
-{{range .Panes}}<li>
+<ol>
+{{range .Panes}}<li value="{{.Index}}">
 {{if .Agent}}<b>{{.Agent}}</b>: {{if .Matched}}{{.State}}{{else}}no conversation found{{end}}
 {{with .Title}}<p>{{.}}</p>
 {{end}}{{if .Message}}<p class="message">{{.Role}}: {{.Message}}</p>
-{{end}}{{else}}{{if .Exited}}exited{{else}}{{.Command}}{{end}} <span class="directory">{{.Directory}}</span>
+{{end}}{{else}}{{if .Exited}}exited{{else}}{{or .Command "unknown command"}}{{end}} <span class="directory">{{.Directory}}</span>
 {{end}}</li>
-{{end}}</ul>
+{{end}}</ol>
 {{end}}{{end}}</body>
 </html>

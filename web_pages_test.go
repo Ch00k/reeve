@@ -156,9 +156,16 @@ func TestSessionsPage(t *testing.T) {
 	}
 	codexTexts := []string{"Parts list", "you: Sort the parts"}
 	texts := func(claudeState, codexState string) []string {
-		all := []string{"<h2>other</h2>", "0: trial", "Claude Code</b>: no conversation found", "7: ended", "exited"}
-		all = append(all, "<h2>work</h2>", "0: &lt;b&gt;api&lt;/b&gt;", "Claude Code</b>: "+claudeState)
-		all = append(append(all, claudeTexts...), "Codex</b>: "+codexState)
+		all := []string{
+			"<h2>other</h2>",
+			"0: trial",
+			`value="0"`,
+			"Claude Code</b>: no conversation found",
+			"7: ended",
+			"exited",
+		}
+		all = append(all, "<h2>work</h2>", "0: &lt;b&gt;api&lt;/b&gt;", `value="0"`, "Claude Code</b>: "+claudeState)
+		all = append(append(all, claudeTexts...), `value="1"`, "Codex</b>: "+codexState)
 		return append(append(all, codexTexts...), "5: logs", "cat")
 	}
 
@@ -250,7 +257,7 @@ func TestMissingProgramsPage(t *testing.T) {
 	t.Run("not answering", func(t *testing.T) {
 		installClaude(t, "echo '[]'")
 		tmux := filepath.Join(os.Getenv("PATH"), "tmux")
-		writeSessionFile(t, tmux, "#!/bin/sh\n/bin/sleep 20\n")
+		writeSessionFile(t, tmux, "#!/bin/sh\nexec /bin/sleep 20\n")
 		if err := os.Chmod(tmux, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -260,4 +267,27 @@ func TestMissingProgramsPage(t *testing.T) {
 			t.Errorf("notices %q", found)
 		}
 	})
+}
+
+// TestMissingClaudeNotice says that Claude Code is missing only if a pane runs
+// it, as Codex alone is enough.
+func TestMissingClaudeNotice(t *testing.T) {
+	for name, want := range map[string]int{"claude": 1, "codex": 0} {
+		page := newSessionsPage(snapshot{
+			tmux:    []tmuxSession{{name: "work"}},
+			panes:   map[string]terminalPane{"%0": {foreground: process{name: name}}},
+			missing: map[string]bool{"claude": true},
+		})
+		if len(page.Notices) != want {
+			t.Errorf("%s in the pane: notices %q", name, page.Notices)
+		}
+	}
+}
+
+// TestUnreadableCommand shows a pane whose program can't be read.
+func TestUnreadableCommand(t *testing.T) {
+	windows := []tmuxWindow{{panes: []tmuxPane{{id: "%0", pid: 1, directory: "/parts"}}}}
+	w := httptest.NewRecorder()
+	renderPage(w, "sessions.html", newSessionsPage(snapshot{tmux: []tmuxSession{{windows: windows}}}))
+	requireInOrder(t, w.Body.String(), "unknown command", "/parts")
 }
