@@ -253,3 +253,20 @@ func TestFormatAge(t *testing.T) {
 		t.Errorf("formatAge(zero) = %q, want empty", got)
 	}
 }
+
+// TestProfileLabels distinguishes named and nested profiles on narrow screens.
+func TestProfileLabels(t *testing.T) {
+	t.Setenv("HOME", "/home/u")
+	work, other, nested := interactive, interactive, interactive
+	work.ConfigDir = "/home/u/.claude-work"
+	other.ConfigDir = "/home/u/.claude-other"
+	nested.ConfigDir = "/home/u/team/.claude"
+	m := resized(t, sizedModel(t, work, other, nested), 40)
+	screen := strings.Join(renderedLines(m), "\n")
+
+	for _, label := range []string{"work", "other", "team"} {
+		if !strings.Contains(screen, label) {
+			t.Errorf("missing %q in %s", label, screen)
+		}
+	}
+}

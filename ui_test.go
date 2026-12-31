@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -613,5 +615,82 @@ func TestAttachProfile(t *testing.T) {
 
 	if !strings.Contains(m.status, "CLAUDE_CONFIG_DIR='/home/u/.claude-work' claude attach "+s.ID) {
 		t.Errorf("attach hint %q", m.status)
+	}
+}
+
+// TestAttachDefaultProfile unsets a named profile for a default session.
+func TestAttachDefaultProfile(t *testing.T) {
+	t.Setenv("TMUX", "test")
+	t.Setenv("HOME", "/home/u")
+	t.Setenv("CLAUDE_CONFIG_DIR", "/home/u/.claude-work")
+	s := background
+	s.ConfigDir = "/home/u/.claude"
+	m := update(t, sizedModel(t, s), key("t"))
+
+	if !strings.Contains(m.status, "env -u CLAUDE_CONFIG_DIR claude attach "+s.ID) {
+		t.Errorf("attach hint %q", m.status)
+	}
+}
+
+// TestRepeatedRefreshError keeps an action result visible through a failed reload.
+func TestRepeatedRefreshError(t *testing.T) {
+	m := sizedModel(t, background)
+	msg := sessionsMsg{sessions: []Session{background}, err: errors.New("profile unavailable")}
+	m = update(t, m, msg)
+	m = update(t, m, stopFailed)
+	m = update(t, m, msg)
+
+	if m.status != stopFailed.err.Error() || m.confirming != removeAction {
+		t.Errorf("status %q, action %v", m.status, m.confirming)
+	}
+}
+
+// TestFailedProfileRefresh keeps the selected profile's messages until the
+// CLI can report which sessions are still running.
+func TestFailedProfileRefresh(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", "")
+	t.Setenv("PATH", t.TempDir())
+	work := interactive
+	work.ConfigDir = filepath.Join(home, ".claude")
+	for _, dir := range []string{work.ConfigDir, filepath.Join(home, ".codex/thread-writer-locks")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	m := update(t, sizedModel(t, work, background), key("m"))
+	m = update(t, m, m.loadCmd())
+	if !m.statusIsErr || !strings.Contains(m.status, work.ConfigDir+": claude agents --json:") ||
+		!m.messages.open || len(m.sessions) != 1 || !m.sessions[0].sameSession(work) || m.sessions[0].Activity() != "unknown" {
+		t.Fatalf("status %q, messages %t, sessions %+v", m.status, m.messages.open, m.sessions)
+	}
+
+	m = update(t, m, sessionsMsg{sessions: []Session{}})
+	if m.messages.open || len(m.sessions) != 0 || m.status != "" {
+		t.Errorf("after recovery: messages %t, sessions %+v, status %q", m.messages.open, m.sessions, m.status)
+	}
+}
+
+// TestUnavailableProfileActions waits for the selected profile to refresh
+// before acting on a saved row or a pending confirmation.
+func TestUnavailableProfileActions(t *testing.T) {
+	t.Setenv("TMUX", "test")
+	work := background
+	work.ConfigDir = "/home/u/.claude-work"
+	m := update(t, sizedModel(t, work), key("s"))
+	m = update(t, m, sessionsMsg{failedProfiles: []string{work.ConfigDir}, err: errors.New("profile unavailable")})
+	if _, cmd := m.Update(key("y")); cmd != nil {
+		t.Error("ran a command on a stale session")
+	}
+
+	m = update(t, m, key("n"))
+	m = update(t, m, key("s"))
+	if m.confirming != noAction || strings.Contains(m.renderHelp(), "stop") ||
+		strings.Contains(m.renderHelp(), "tmux") {
+		t.Errorf("stale session actions %q", m.renderHelp())
 	}
 }

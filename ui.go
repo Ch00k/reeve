@@ -37,8 +37,9 @@ var (
 )
 
 type sessionsMsg struct {
-	sessions []Session
-	err      error
+	failedProfiles []string
+	sessions       []Session
+	err            error
 }
 
 type tickMsg struct{}
@@ -72,12 +73,14 @@ type model struct {
 	sortColumn     column
 	sortDescending bool
 	// confirming is the action awaiting confirmation, on target.
-	confirming  action
-	target      Session
-	status      string
-	statusIsErr bool
-	refreshedAt time.Time
-	home        string
+	confirming     action
+	target         Session
+	status         string
+	statusIsErr    bool
+	refreshError   string
+	failedProfiles []string
+	refreshedAt    time.Time
+	home           string
 	// messageCount is how many last messages are loaded per session for the
 	// messages window.
 	messageCount int
@@ -101,8 +104,7 @@ func newModel(messageCount int) model {
 }
 
 func (m model) loadCmd() tea.Msg {
-	sessions, err := loadSessions(m.messageCount)
-	return sessionsMsg{sessions: sessions, err: err}
+	return loadSessions(m.messageCount)
 }
 
 func tickCmd() tea.Cmd {
@@ -233,19 +235,27 @@ func (m model) selected() (Session, bool) {
 	return m.sessions[cursor], true
 }
 
+func (m model) canControl(s Session) bool {
+	return !s.Codex && !slices.Contains(m.failedProfiles, s.ConfigDir)
+}
+
 // goToPane moves the tmux client this program runs in to the tmux pane of the
 // selected session. Outside tmux it does nothing.
 func (m *model) goToPane() tea.Cmd {
 	s, ok := m.selected()
-	if !ok || s.Codex || !insideTmux() {
+	if !ok || !m.canControl(s) || !insideTmux() {
 		return nil
 	}
 
 	if s.Kind == "background" {
 		command := "claude attach " + s.ID
 		if dir, _ := claudeConfigDir(); s.ConfigDir != "" && s.ConfigDir != dir {
-			quoted := strings.ReplaceAll(s.ConfigDir, "'", `'\''`)
-			command = fmt.Sprintf("CLAUDE_CONFIG_DIR='%s' %s", quoted, command)
+			if defaultClaudeProfile(s.ConfigDir) {
+				command = "env -u CLAUDE_CONFIG_DIR " + command
+			} else {
+				quoted := strings.ReplaceAll(s.ConfigDir, "'", `'\''`)
+				command = fmt.Sprintf("CLAUDE_CONFIG_DIR='%s' %s", quoted, command)
+			}
 		}
 		m.setStatus(fmt.Sprintf("%s runs in the background; open it with %s", s.Name, command), true)
 		return nil
@@ -272,7 +282,9 @@ func (m *model) askToStop() {
 			m.setStatus("Codex sessions are read-only", true)
 			return
 		}
-		m.confirming, m.target = stopAction, s
+		if m.canControl(s) {
+			m.confirming, m.target = stopAction, s
+		}
 	}
 }
 
@@ -286,6 +298,11 @@ func (m *model) askToRemove(s Session) {
 }
 
 func (m model) confirmAction() (tea.Model, tea.Cmd) {
+	if !m.canControl(m.target) {
+		m.setStatus(m.refreshError, true)
+		return m, nil
+	}
+
 	confirmed, s := m.confirming, m.target
 	m.confirming = noAction
 
@@ -305,12 +322,27 @@ func (m *model) setStatus(text string, isErr bool) {
 // cursor on the session it was on.
 func (m *model) applySessions(msg sessionsMsg) {
 	if msg.err != nil {
-		m.setStatus(msg.err.Error(), true)
+		if text := msg.err.Error(); text != m.refreshError {
+			m.refreshError = text
+			m.setStatus(text, true)
+		}
+		for _, s := range m.sessions {
+			if !s.Codex && slices.Contains(msg.failedProfiles, s.ConfigDir) {
+				s.Status, s.State = "unknown", "unknown"
+				msg.sessions = append(msg.sessions, s)
+			}
+		}
 		if msg.sessions == nil {
 			return
 		}
+	} else if m.refreshError != "" {
+		if m.status == m.refreshError {
+			m.setStatus("", false)
+		}
+		m.refreshError = ""
 	}
 
+	m.failedProfiles = msg.failedProfiles
 	previous, hadSelection := m.selected()
 	m.sessions = msg.sessions
 	m.refreshedAt = time.Now()
@@ -460,7 +492,7 @@ func (m model) renderHelp() string {
 	}
 
 	hints := []keyHint{{"up/down", "select"}, {"o", "sort"}, {"O", "reverse"}, {"m", "messages"}}
-	if s, _ := m.selected(); !s.Codex {
+	if s, _ := m.selected(); m.canControl(s) {
 		if insideTmux() {
 			hints = append(hints, keyHint{"t", "go to tmux pane"})
 		}

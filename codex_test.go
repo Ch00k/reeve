@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,7 +72,8 @@ func TestCodexSessions(t *testing.T) {
 {"type":"event_`,
 	)
 
-	sessions, err := loadSessions(2)
+	result := loadSessions(2)
+	sessions, err := result.sessions, result.err
 	if err != nil || len(sessions) != 1 {
 		t.Fatalf("got %+v, %v", sessions, err)
 	}
@@ -94,6 +96,17 @@ func TestCodexSessions(t *testing.T) {
 		t.Fatalf("using CODEX_HOME: got %+v, %v", sessions, err)
 	}
 
+	if err := os.Symlink("missing", rollout+"empty.jsonl"); err != nil {
+		t.Fatal(err)
+	}
+	sessions, err = codexSessions(home, 2)
+	if !errors.Is(err, os.ErrNotExist) || len(sessions) != 1 || sessions[0].SessionID != "active" {
+		t.Errorf("missing rollout: got %+v, %v", sessions, err)
+	}
+	if err := os.Remove(rollout + "empty.jsonl"); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -111,12 +124,13 @@ func TestCodexTurnState(t *testing.T) {
 		`{"type":"event_msg","payload":{"type":"turn_aborted"}}`,
 		`{"type":"event_msg","payload":{"type":"task_started"}}`,
 		`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":"question"}}}`,
+		`{"type":"turn_context","payload":{"cwd":"/current"}}`,
 		strings.Repeat("x", 2*transcriptTailChunk),
 		`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","content":"answer"}}}`,
 	)
 
-	s, err := codexSession(path, 2)
-	if err != nil || s.Name != "23456789" || s.Activity() != "busy" || len(s.Messages) != 2 ||
+	s, err := codexSession(path, 2, time.Time{})
+	if err != nil || s.Cwd != "/current" || s.Name != "23456789" || s.Activity() != "busy" || len(s.Messages) != 2 ||
 		s.Messages[0].Text != "question" || s.Messages[1].Text != "answer" {
 		t.Fatalf("got %+v, %v", s, err)
 	}
@@ -140,5 +154,26 @@ func TestCodexReadOnly(t *testing.T) {
 	m = update(t, m, key("m"))
 	if !strings.Contains(m.renderMessagesWindow(), "codex:") {
 		t.Errorf("missing Codex label in %q", m.renderMessagesWindow())
+	}
+}
+
+// TestCodexResume reads the client's name and the latest working directory.
+func TestCodexResume(t *testing.T) {
+	path := writeTranscript(t,
+		`{"type":"session_meta","payload":{"id":"session","source":{"custom":"client"},"cwd":"/start"}}`,
+		`{"type":"event_msg","timestamp":"2026-11-04T05:00:00Z","payload":{"type":"task_started"}}`,
+		`{"type":"turn_context","payload":{"cwd":"/turn"}}`,
+		`{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"cwd":"/resume"}}}`,
+	)
+
+	s, err := codexSession(path, 1, time.Date(2026, 11, 4, 6, 0, 0, 0, time.UTC))
+	if err != nil || s.Kind != "client" || s.Cwd != "/resume" || s.Activity() != "idle" {
+		t.Errorf("resumed session %+v, %v", s, err)
+	}
+
+	path = writeTranscript(t, `{"type":"session_meta","payload":{"id":"child","source":{"subagent":"review"}}}`)
+	s, err = codexSession(path, 1, time.Time{})
+	if err != nil || s.SessionID != "" {
+		t.Errorf("subagent %+v, %v", s, err)
 	}
 }

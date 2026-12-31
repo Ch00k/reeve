@@ -64,6 +64,9 @@ func (s Session) source() string {
 	}
 
 	name := strings.TrimPrefix(filepath.Base(s.ConfigDir), ".")
+	if name == "claude" && !defaultClaudeProfile(s.ConfigDir) {
+		return "claude/" + filepath.Base(filepath.Dir(s.ConfigDir))
+	}
 	if name == "claude" || strings.HasPrefix(name, "claude-") {
 		return name
 	}
@@ -72,7 +75,7 @@ func (s Session) source() string {
 
 // Activity is the session's current state, whichever field its kind reports it in.
 func (s Session) Activity() string {
-	if s.Kind == "background" {
+	if !s.Codex && s.Kind == "background" {
 		return s.State
 	}
 	return s.Status
@@ -96,7 +99,7 @@ type Message struct {
 // claudeConfigDir is where Claude Code keeps its data, honouring CLAUDE_CONFIG_DIR.
 func claudeConfigDir() (string, error) {
 	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
-		return dir, nil
+		return filepath.Abs(dir)
 	}
 
 	home, err := os.UserHomeDir()
@@ -108,11 +111,46 @@ func claudeConfigDir() (string, error) {
 
 // claudeConfigDirs includes named profiles with interactive or background
 // session data. A symlink to another profile counts only once.
-func claudeConfigDirs(home string) []string {
-	candidates := []string{filepath.Join(home, ".claude"), os.Getenv("CLAUDE_CONFIG_DIR")}
-	candidates = append(candidates, filepath.SplitList(os.Getenv("REEVE_CLAUDE_CONFIG_DIRS"))...)
+func claudeConfigDirs(home string) ([]string, error) {
+	defaultDir := filepath.Join(home, ".claude")
+	explicit := append(
+		[]string{os.Getenv("CLAUDE_CONFIG_DIR")},
+		filepath.SplitList(os.Getenv("REEVE_CLAUDE_CONFIG_DIRS"))...)
+	var dirs []string
+	var errs error
+	seen := make(map[string]bool)
+	add := func(dir string, required bool) {
+		if dir == "" {
+			return
+		}
 
-	entries, _ := os.ReadDir(home)
+		absolute, err := filepath.Abs(dir)
+		if err != nil {
+			errs = errors.Join(errs, err)
+			return
+		}
+
+		resolved, err := filepath.EvalSymlinks(absolute)
+		if err != nil {
+			if required || !errors.Is(err, os.ErrNotExist) {
+				errs = errors.Join(errs, fmt.Errorf("%s: %w", dir, err))
+			}
+			return
+		}
+
+		if !seen[resolved] {
+			seen[resolved] = true
+			dirs = append(dirs, absolute)
+		}
+	}
+
+	add(defaultDir, false)
+	for _, dir := range explicit {
+		add(dir, true)
+	}
+
+	entries, err := os.ReadDir(home)
+	var aliases []string
 	for _, entry := range entries {
 		if !strings.HasPrefix(entry.Name(), ".claude-") {
 			continue
@@ -121,35 +159,40 @@ func claudeConfigDirs(home string) []string {
 		dir := filepath.Join(home, entry.Name())
 		for _, subdir := range []string{"sessions", "jobs"} {
 			if info, err := os.Stat(filepath.Join(dir, subdir)); err == nil && info.IsDir() {
-				candidates = append(candidates, dir)
+				if entry.Type()&os.ModeSymlink != 0 {
+					aliases = append(aliases, dir)
+				} else {
+					add(dir, false)
+				}
 				break
 			}
 		}
 	}
-
-	var dirs []string
-	for _, dir := range candidates {
-		if dir == "" {
-			continue
-		}
-
-		absolute, err := filepath.Abs(dir)
-		if err != nil {
-			continue
-		}
-		resolved, err := filepath.EvalSymlinks(absolute)
-		if err == nil && !slices.Contains(dirs, resolved) {
-			dirs = append(dirs, resolved)
-		}
+	for _, dir := range aliases {
+		add(dir, false)
 	}
-	return dirs
+
+	return dirs, errors.Join(errs, err)
+}
+
+// The default profile uses ~/.claude.json only with CLAUDE_CONFIG_DIR unset.
+func defaultClaudeProfile(dir string) bool {
+	home, err := os.UserHomeDir()
+	return err == nil && dir == filepath.Join(home, ".claude")
 }
 
 // claudeCommand scopes both session and daemon commands to the same config.
 func claudeCommand(configDir string, args ...string) *exec.Cmd {
 	cmd := exec.Command("claude", args...)
-	if configDir != "" {
-		cmd.Env = append(os.Environ(), "CLAUDE_CONFIG_DIR="+configDir)
+	if current, _ := claudeConfigDir(); configDir == "" || configDir == current {
+		return cmd
+	}
+
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
+		return strings.HasPrefix(v, "CLAUDE_CONFIG_DIR=")
+	})
+	if !defaultClaudeProfile(configDir) {
+		cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+configDir)
 	}
 	return cmd
 }
@@ -178,34 +221,37 @@ func parseSessions(data []byte) ([]Session, error) {
 // loadSessions lists the running sessions with the title and up to
 // messageCount last messages of each and, for interactive sessions, the tmux
 // pane they run in.
-func loadSessions(messageCount int) ([]Session, error) {
+func loadSessions(messageCount int) sessionsMsg {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return nil, err
+		return sessionsMsg{err: err}
 	}
 
-	sessions, err := codexSessions(home, messageCount)
-	dirs := claudeConfigDirs(home)
+	var result sessionsMsg
+	result.sessions, result.err = codexSessions(home, messageCount)
+	dirs, dirErr := claudeConfigDirs(home)
+	result.err = errors.Join(result.err, dirErr)
 	if len(dirs) == 0 {
-		return sessions, err
+		return result
 	}
 
 	panes := tmuxPanes()
 	for _, dir := range dirs {
-		list, listErr := loadClaudeSessions(dir, messageCount, panes)
-		if listErr != nil {
-			err = errors.Join(err, fmt.Errorf("%s: %w", dir, listErr))
+		list, err := loadClaudeSessions(dir, messageCount, panes)
+		if err != nil {
+			result.err = errors.Join(result.err, fmt.Errorf("%s: %w", dir, err))
+			result.failedProfiles = append(result.failedProfiles, dir)
 			continue
 		}
 		// An empty result from a working profile still clears finished sessions.
-		if sessions == nil {
-			sessions = list
+		if result.sessions == nil {
+			result.sessions = list
 		} else {
-			sessions = append(sessions, list...)
+			result.sessions = append(result.sessions, list...)
 		}
 	}
 
-	return sessions, err
+	return result
 }
 
 func loadClaudeSessions(configDir string, messageCount int, panes map[string]string) ([]Session, error) {

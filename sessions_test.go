@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -409,11 +410,15 @@ func TestClaudeConfigDirs(t *testing.T) {
 	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", filepath.Join(home, "extra")+":"+filepath.Join(home, ".claude"))
 
 	var names []string
-	for _, dir := range claudeConfigDirs(home) {
+	dirs, err := claudeConfigDirs(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range dirs {
 		names = append(names, filepath.Base(dir))
 	}
 
-	if got := strings.Join(names, ","); got != ".claude,active,extra,.claude-work,.claude-other" {
+	if got := strings.Join(names, ","); got != ".claude,active,extra,.claude-other,.claude-work" {
 		t.Errorf("config directories %q", got)
 	}
 }
@@ -441,7 +446,8 @@ func TestClaudeProfiles(t *testing.T) {
 			record(t, userText(profile, "2026-11-04T05:00:00Z")))
 	}
 
-	sessions, err := loadSessions(1)
+	result := loadSessions(1)
+	sessions, err := result.sessions, result.err
 	if err != nil || len(sessions) != 2 {
 		t.Fatalf("got %+v, %v", sessions, err)
 	}
@@ -454,5 +460,44 @@ func TestClaudeProfiles(t *testing.T) {
 		if s.Name != s.source() || len(s.Messages) != 1 || s.Messages[0].Text != s.source() {
 			t.Errorf("session %+v", s)
 		}
+	}
+}
+
+// TestDefaultProfileEnv keeps Claude's global settings in the default home.
+func TestDefaultProfileEnv(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".claude")
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-work"))
+
+	for _, v := range claudeCommand(dir, "agents").Environ() {
+		if strings.HasPrefix(v, "CLAUDE_CONFIG_DIR=") {
+			t.Fatalf("default profile inherited %q", v)
+		}
+	}
+
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	if !slices.Contains(claudeCommand(dir, "agents").Environ(), "CLAUDE_CONFIG_DIR="+dir) {
+		t.Error("lost explicitly selected config")
+	}
+}
+
+// TestLinkedProfile keeps the configured name and reports a missing explicit profile.
+func TestLinkedProfile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	work := filepath.Join(home, ".claude-work")
+	if err := os.Symlink(t.TempDir(), work); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", work+"/")
+	missing := filepath.Join(home, "missing")
+	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", missing)
+	dirs, err := claudeConfigDirs(home)
+	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), missing) {
+		t.Errorf("missing profile: %v", err)
+	}
+	if len(dirs) != 1 || dirs[0] != work {
+		t.Errorf("profiles %v", dirs)
 	}
 }

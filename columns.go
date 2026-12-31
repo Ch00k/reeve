@@ -125,6 +125,7 @@ func (m model) rows(widths [columnCount]int) []table.Row {
 	rows := make([]table.Row, 0, len(m.sessions))
 	for _, s := range m.sessions {
 		cells := m.cells(s)
+		cells[sourceColumn] = truncateLeft(cells[sourceColumn], widths[sourceColumn])
 		if widths[dirColumn] > 0 {
 			cells[dirColumn] = truncateLeft(cells[dirColumn], widths[dirColumn])
 		}

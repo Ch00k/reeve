@@ -68,6 +68,8 @@ REEVE_CLAUDE_CONFIG_DIRS="$HOME/config/team:$HOME/config/personal" reeve
 ```
 
 Reeve reads transcripts and tmux pane IDs and runs commands in the selected session's config.
+If a profile fails to refresh, Reeve keeps its sessions visible with state `unknown`. You can still read their last
+messages. Session controls return when the profile refreshes successfully.
 
 - The title and last messages are read from the end of the session's transcript,
   `projects/*/<session id>.jsonl`. The title is the latest one Claude Code generated for the conversation
@@ -95,11 +97,12 @@ Reeve reads transcripts and tmux pane IDs and runs commands in the selected sess
 
 Reeve lists local Codex threads with a held writer lock in `~/.codex/thread-writer-locks` and a matching transcript
 under `~/.codex/sessions`. Set `CODEX_HOME` to use a different Codex directory. Saved conversations, subagents and
-threads without a transcript are omitted.
+threads without a transcript are omitted. On Linux, Reeve reads `/proc/locks` to identify active writers.
 
 The kind identifies the client, such as `cli` or `exec`. The name is the last eight characters of the thread ID.
 The title comes from `session_index.jsonl`. Age is measured from the start of the conversation, including time before
-a resume. The latest turn determines the state. Codex sessions are read-only.
+a resume. The directory reflects the latest thread settings or turn. The latest turn determines the state.
+The messages window reads completed user and assistant items. Codex sessions are read-only.
 
 ## Development
 
