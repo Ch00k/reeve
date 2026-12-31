@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,9 +46,9 @@ type Session struct {
 	// Title is the conversation title and Messages its last messages, oldest first.
 	Title    string    `json:"-"`
 	Messages []Message `json:"-"`
-	// TmuxPane is the id of the tmux pane an interactive session runs in, and
-	// TmuxLocation that pane as session:window.pane; both are empty for a
-	// session outside tmux.
+	// TmuxPane is the id of the tmux pane that shows the session, and
+	// TmuxLocation that pane as session:window.pane; both are empty when no
+	// pane is known to show it.
 	TmuxPane     string `json:"-"`
 	TmuxLocation string `json:"-"`
 }
@@ -239,23 +240,31 @@ func parseSessions(data []byte) ([]Session, error) {
 }
 
 // loadSessions lists the running sessions with the title and up to
-// messageCount last messages of each and, for interactive sessions, the tmux
-// pane they run in.
+// messageCount last messages of each and the tmux pane that shows it. A
+// program that is not installed has no sessions or panes.
 func loadSessions(messageCount int) sessionsMsg {
 	home, homeErr := os.UserHomeDir()
-	dirs, failed, dirErr := claudeConfigDirs(home)
-	result := sessionsMsg{failedProfiles: failed}
+	var result sessionsMsg
+	var dirs []string
+	var dirErr error
+	if _, err := exec.LookPath("claude"); !errors.Is(err, exec.ErrNotFound) {
+		dirs, result.failedProfiles, dirErr = claudeConfigDirs(home)
+	}
+
+	panes, paneErr := terminalPanes()
+	if errors.Is(paneErr, exec.ErrNotFound) {
+		paneErr = nil
+	}
 	if home != "" || os.Getenv("CODEX_HOME") != "" {
-		result.sessions, result.err = codexSessions(home, messageCount)
+		result.sessions, result.err = codexSessions(home, messageCount, panes)
 	} else if len(dirs) == 0 && dirErr == nil {
 		result.err = homeErr
 	}
-	result.err = errors.Join(result.err, dirErr)
+	result.err = errors.Join(result.err, dirErr, paneErr)
 	if len(dirs) == 0 {
 		return result
 	}
 
-	panes := tmuxPanes()
 	lists := make([][]Session, len(dirs))
 	errs := make([]error, len(dirs))
 	var group sync.WaitGroup
@@ -284,7 +293,7 @@ func loadSessions(messageCount int) sessionsMsg {
 	return result
 }
 
-func loadClaudeSessions(configDir string, messageCount int, panes map[string]string) ([]Session, error) {
+func loadClaudeSessions(configDir string, messageCount int, panes []terminalPane) ([]Session, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
 	defer cancel()
 
@@ -296,9 +305,8 @@ func loadClaudeSessions(configDir string, messageCount int, panes map[string]str
 
 	for i := range sessions {
 		if sessions[i].Kind == "interactive" {
-			pane := recordedTmuxPane(configDir, sessions[i].PID)
-			if location, ok := panes[pane]; ok {
-				sessions[i].TmuxPane, sessions[i].TmuxLocation = pane, location
+			if pane, ok := claudePane(panes, sessions[i].PID); ok {
+				sessions[i].TmuxPane, sessions[i].TmuxLocation = pane.id, pane.location
 			}
 		}
 
@@ -332,7 +340,7 @@ func transcriptPath(projectsDir, sessionID string) (string, error) {
 func transcriptTail(path string, count int) (string, []Message, error) {
 	var title string
 	var messages []Message
-	err := scanTranscriptTail(path, func(line []byte) bool {
+	err := scanTranscriptTail(path, wholeFile, func(line []byte) bool {
 		record, ok := parseRecord(line)
 		if !ok {
 			return false
@@ -352,9 +360,13 @@ func transcriptTail(path string, count int) (string, []Message, error) {
 	return title, messages, err
 }
 
-// scanTranscriptTail visits complete lines from newest to oldest until visit
-// returns true or the beginning of the file is reached.
-func scanTranscriptTail(path string, visit func([]byte) bool) error {
+// wholeFile is the end position of a scan that covers a file up to its end.
+const wholeFile = math.MaxInt64
+
+// scanTranscriptTail visits the complete lines before the position end from
+// newest to oldest until visit returns true or the beginning of the file is
+// reached.
+func scanTranscriptTail(path string, end int64, visit func([]byte) bool) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -365,7 +377,7 @@ func scanTranscriptTail(path string, visit func([]byte) bool) error {
 	if err != nil {
 		return err
 	}
-	size := info.Size()
+	size := max(0, min(info.Size(), end))
 
 	for window := int64(transcriptTailChunk); ; window *= 2 {
 		start := max(0, size-window)

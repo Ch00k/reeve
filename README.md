@@ -4,7 +4,7 @@ A terminal UI for running Claude Code and Codex sessions on this machine. It ref
 
 The table shows each session's kind, state, source, name, working directory, title and age. Sort by any column, youngest
 first by default. In narrow terminals, the table keeps the source and name visible. Open a session's last messages to
-read replies rendered as Markdown. For Claude Code, you can also switch to a tmux pane or stop a session.
+read replies rendered as Markdown, or switch to its tmux pane. You can also stop Claude Code sessions.
 
 ## Installation
 
@@ -37,7 +37,7 @@ version.
 | o                         | sort by the next column                                    |
 | O                         | reverse the sort order                                     |
 | m                         | open the selected session's messages window                |
-| t                         | go to the Claude Code session's pane (inside tmux)          |
+| t                         | go to the session's pane (inside tmux)                     |
 | s                         | ask to stop the Claude Code session                        |
 | y/enter                   | confirm                                                    |
 | n/esc                     | cancel                                                     |
@@ -58,7 +58,8 @@ In the messages window, which opens scrolled to the end:
 
 ### Claude Code
 
-Reeve runs `claude agents --json` for each config, so `claude` must be on `PATH` to list Claude Code sessions.
+Reeve runs `claude agents --json` for each config, so `claude` must be on `PATH` to list Claude Code sessions. Without
+it, Reeve lists only Codex sessions.
 It checks `~/.claude`, `CLAUDE_CONFIG_DIR` and every `~/.claude-*` directory with a `sessions` or `jobs` directory.
 The source column shows the profile, for example `claude` or `claude-work`. For other locations, set
 `REEVE_CLAUDE_CONFIG_DIRS` to a colon-separated list of paths.
@@ -67,11 +68,11 @@ The source column shows the profile, for example `claude` or `claude-work`. For 
 REEVE_CLAUDE_CONFIG_DIRS="$HOME/config/team:$HOME/config/personal" reeve
 ```
 
-Reeve reads transcripts and tmux pane IDs and runs commands in the selected session's config.
+Reeve reads transcripts and runs commands in the selected session's config.
 Before stopping or removing a session, check the profile path above the confirmation.
 Reeve queries profiles in parallel. If a query fails or takes over 3 seconds, its sessions stay visible with
-state `unknown`. You can still read their last messages. Session controls return when the profile refreshes
-successfully.
+state `unknown`. You can still read their last messages and go to their last known panes. You can stop them again when
+the profile refreshes successfully.
 
 - The title and last messages are read from the end of the session's transcript,
   `projects/*/<session id>.jsonl`. The title is the latest one Claude Code generated for the conversation
@@ -80,9 +81,9 @@ successfully.
   harness-injected messages (slash-command output, task notifications, reminders) are not counted as messages. A
   session whose transcript has been deleted shows no title or messages.
 - The age is the time since the session started, as `claude agents` reports it.
-- An interactive session's tmux pane is the one Claude Code recorded in `sessions/<pid>.json` when it started,
-  shown with its current location when the tmux server still has that pane. When the app itself runs in tmux, going to
-  it runs `tmux switch-client -t <pane>`. Background sessions have no pane. Inside tmux, press `t` for the
+- An interactive session's tmux pane is the one whose terminal its process has. If you suspend a session and start
+  another agent in the same pane, the pane belongs to that agent. When the app itself runs in tmux, going to a pane runs
+  `tmux switch-client -t <pane>`. Background sessions have no pane. Inside tmux, press `t` for the
   `claude attach` command for the session's profile. If it wraps, widen the pane before copying it.
 - Stopping a background session runs `claude stop <id>`; its conversation stays resumable.
 - `claude stop` and `claude rm` confirm through Claude Code's background service but do not start it, and the service
@@ -99,14 +100,28 @@ successfully.
 ### Codex
 
 Reeve lists local Codex threads with a held writer lock in `~/.codex/thread-writer-locks` and a matching transcript
-under `~/.codex/sessions`. Set `CODEX_HOME` to use a different Codex directory. Saved conversations, subagents and
-threads without a transcript are omitted. On Linux, Reeve reads `/proc/locks` to identify active writers.
-On Btrfs it also checks the writer's open file in `/proc` to distinguish snapshots.
+under `~/.codex/sessions`. Set `CODEX_HOME` to use a different Codex directory. Saved conversations and subagents are
+omitted. A new conversation has no transcript yet and is listed only if its tmux pane is known. On Linux, Reeve reads
+`/proc/locks` to identify active writers. On Btrfs it also checks the writer's open file in `/proc` to distinguish snapshots.
 
 The kind identifies the client, such as `cli` or `exec`. The name is the last eight characters of the thread ID.
 The title comes from `session_index.jsonl`. Age is measured from the start of the conversation, including time before
-a resume. The directory reflects the latest thread settings or turn. The latest turn determines the state.
-The messages window reads completed user and assistant items. Codex sessions are read-only.
+a resume. The directory reflects the latest thread settings or turn. The messages window reads completed user and
+assistant items. After you go back to an earlier message, it leaves out what came after that message. Codex sessions
+can't be stopped from Reeve.
+
+To find the tmux pane of a conversation, Reeve needs its ID in the terminal title. Add `thread-id` to the title in
+`~/.codex/config.toml`, for example:
+
+```
+[tui]
+terminal_title = ["activity", "thread-name", "project-name", "thread-id"]
+```
+
+This also works for sessions of the Codex daemon. While you have a side chat open, the pane belongs to the side chat.
+While you look at a subagent, or if another Codex is suspended in the same pane, the pane belongs to no conversation.
+
+The latest turn determines whether a session is `busy` or `idle`.
 
 ## Development
 
