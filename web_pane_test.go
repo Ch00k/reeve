@@ -196,9 +196,10 @@ func TestUnreadablePane(t *testing.T) {
 	)
 }
 
-// TestUnreadableTerminal reports that the terminal of an agent can't be read,
-// and doesn't take the agent for a program without an interface.
+// TestUnreadableTerminal reports that the terminal of an agent can't be read. The
+// page of a program that runs in a shell doesn't need it.
 func TestUnreadableTerminal(t *testing.T) {
+	requireProgram(t, "bash")
 	pane := startTmux(t, "env", filepath.Join(installStandIns(t), "bin", "claude"))
 	waitForAgent(t, pane, "claude", 0)
 	unreadable := findPane(t, pane)
@@ -206,6 +207,15 @@ func TestUnreadableTerminal(t *testing.T) {
 	current, err := currentPane(unreadable)
 	if err == nil || !current.foreground.isAgent() || current.showsAgent() {
 		t.Errorf("got %+v, error %v", current, err)
+	}
+
+	program := splitWindow(t, pane, "env", "bash", "--noprofile", "--norc")
+	runTmux(t, "send-keys", "-t", program, "cat", "Enter")
+	waitForAgent(t, program, "cat", 0)
+	unreadable = findPane(t, program)
+	unreadable.terminal = filepath.Join(t.TempDir(), "none")
+	if current, err := currentPane(unreadable); err != nil || current.foreground.name != "cat" {
+		t.Errorf("a program in a shell: got %+v, error %v", current, err)
 	}
 }
 

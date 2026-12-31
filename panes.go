@@ -55,15 +55,16 @@ func terminalPanes(sessions []tmuxSession) ([]terminalPane, error) {
 }
 
 // currentPane reads the processes of a pane, which has none once its program
-// has ended, and the mode of its terminal.
+// has ended, and the mode of its terminal if an agent or the pane's own program
+// is in the foreground.
 func currentPane(pane tmuxPane) (terminalPane, error) {
 	all, err := terminalProcesses()
 	current := terminalPane{
 		tmuxPane:  pane,
 		processes: slices.DeleteFunc(all, func(p process) bool { return p.session != pane.pid }),
 	}
-	var running bool
-	if current.foreground, running = foregroundProcess(current.processes, pane.pid); running {
+	current.foreground, _ = foregroundProcess(current.processes, pane.pid)
+	if err == nil && (current.foreground.isAgent() || current.foreground.pid == pane.pid) {
 		var canonical bool
 		canonical, err = canonicalMode(pane.terminal)
 		current.editsInput = err == nil && !canonical

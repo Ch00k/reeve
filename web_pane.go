@@ -120,7 +120,8 @@ func newPanePart(s snapshot, number string) panePart {
 	part.Error = err
 	switch {
 	case errors.Is(unix.Kill(pane.pid, 0), unix.ESRCH):
-		part.State = "Exited"
+		// Its terminal is gone too, which is no failure.
+		part.State, part.Error = "Exited", nil
 	case current.foreground.name == "":
 		part.State = "Unknown command"
 	case current.isIdleShell():
