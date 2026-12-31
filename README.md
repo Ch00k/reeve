@@ -1,12 +1,10 @@
 # reeve
 
-A terminal UI listing the Claude Code sessions running on this machine, interactive and background, with a way to stop
-them gracefully.
+A terminal UI for running Claude Code and Codex sessions on this machine. It refreshes every 3 seconds.
 
-For each session it shows the kind, state, name, working directory, title and how long it has been running, sorted by any
-of those, the youngest session first by default. The columns fit the terminal's width and follow it when the window or
-tmux pane is resized. A floating window shows the selected session's last few messages, Claude's replies rendered as
-Markdown in the style Claude Code itself uses. The list refreshes every 3 seconds.
+The table shows each session's kind, state, source, name, working directory, title and age. Sort by any column, youngest
+first by default. In narrow terminals, the table keeps the source and name visible. Open a session's last messages to
+read replies rendered as Markdown. For Claude Code, you can also switch to a tmux pane or stop a session.
 
 ## Installation
 
@@ -39,8 +37,8 @@ version.
 | o                         | sort by the next column                                    |
 | O                         | reverse the sort order                                     |
 | m                         | open the selected session's messages window                |
-| t                         | go to the selected session's tmux pane (only inside tmux)  |
-| s                         | ask to stop the selected session                           |
+| t                         | go to the Claude Code session's pane (inside tmux)          |
+| s                         | ask to stop the Claude Code session                        |
 | y/enter                   | confirm                                                    |
 | n/esc                     | cancel                                                     |
 | r                         | refresh now                                                |
@@ -56,17 +54,29 @@ In the messages window, which opens scrolled to the end:
 | home/end, g/G               | go to the top / bottom |
 | m, esc                      | close the window       |
 
-## How it works
+## Session sources
 
-- Sessions come from `claude agents --json`, so `claude` must be on `PATH`.
+### Claude Code
+
+Reeve runs `claude agents --json` for each config, so `claude` must be on `PATH` to list Claude Code sessions.
+It checks `~/.claude`, `CLAUDE_CONFIG_DIR` and every `~/.claude-*` directory with a `sessions` or `jobs` directory.
+The source column shows the profile, for example `claude` or `claude-work`. For other locations, set
+`REEVE_CLAUDE_CONFIG_DIRS` to a colon-separated list of paths.
+
+```
+REEVE_CLAUDE_CONFIG_DIRS="$HOME/config/team:$HOME/config/personal" reeve
+```
+
+Reeve reads transcripts and tmux pane IDs and runs commands in the selected session's config.
+
 - The title and last messages are read from the end of the session's transcript,
-  `~/.claude/projects/*/<session id>.jsonl` (`$CLAUDE_CONFIG_DIR/projects` when that is set). The title is the latest
-  one Claude Code generated for the conversation (its `ai-title` records), the same one the Mac notifications show; a
-  new session has none until Claude Code writes the first. Tool calls and results, subagent messages and
+  `projects/*/<session id>.jsonl`. The title is the latest one Claude Code generated for the conversation
+  (its `ai-title` records), the same one the Mac notifications show. A session has no title until Claude Code writes
+  the first one. Tool calls and results, subagent messages and
   harness-injected messages (slash-command output, task notifications, reminders) are not counted as messages. A
   session whose transcript has been deleted shows no title or messages.
 - The age is the time since the session started, as `claude agents` reports it.
-- An interactive session's tmux pane is the one Claude Code recorded in `~/.claude/sessions/<pid>.json` when it started,
+- An interactive session's tmux pane is the one Claude Code recorded in `sessions/<pid>.json` when it started,
   shown with its current location when the tmux server still has that pane. When the app itself runs in tmux, going to
   it runs `tmux switch-client -t <pane>`. Background sessions have no pane; `claude attach <id>` opens one.
 - Stopping a background session runs `claude stop <id>`; its conversation stays resumable.
@@ -81,6 +91,16 @@ In the messages window, which opens scrolled to the end:
 - Stopping an interactive session sends SIGTERM to its process, on which Claude Code cleans up and exits. The session
   list is fetched again first, and the signal is sent only if that pid still belongs to the same session.
 
+### Codex
+
+Reeve lists local Codex threads with a held writer lock in `~/.codex/thread-writer-locks` and a matching transcript
+under `~/.codex/sessions`. Set `CODEX_HOME` to use a different Codex directory. Saved conversations, subagents and
+threads without a transcript are omitted.
+
+The kind identifies the client, such as `cli` or `exec`. The name is the last eight characters of the thread ID.
+The title comes from `session_index.jsonl`. Age is measured from the start of the conversation, including time before
+a resume. The latest turn determines the state. Codex sessions are read-only.
+
 ## Development
 
 ```
@@ -94,8 +114,8 @@ Cross-compile for a Mac with `GOOS=darwin GOARCH=arm64 make build`. `pre-commit 
 `.pre-commit-config.yaml`.
 
 CI (`.github/workflows/ci.yml`) lints and runs the tests on Linux and macOS for every push to `main` and every pull
-request. The tests that run the real `claude` CLI, stopping and removing a session and starting the background service,
-skip where it is not installed, CI included.
+request. The tests that run the real `claude` CLI use temporary configs and skip where it is not installed,
+CI included.
 
 ## Releasing
 

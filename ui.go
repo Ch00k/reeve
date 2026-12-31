@@ -111,7 +111,7 @@ func tickCmd() tea.Cmd {
 
 func stopCmd(s Session) tea.Cmd {
 	return func() tea.Msg {
-		running, err := fetchSessions()
+		running, err := fetchSessions(s.ConfigDir)
 		if err != nil {
 			return actionDoneMsg{action: stopAction, session: s, err: err}
 		}
@@ -220,7 +220,7 @@ func (m *model) sortBy(c column, descending bool) {
 	m.layoutTable()
 
 	if ok {
-		m.selectSession(selected.SessionID)
+		m.selectSession(selected)
 	}
 }
 
@@ -237,12 +237,17 @@ func (m model) selected() (Session, bool) {
 // selected session. Outside tmux it does nothing.
 func (m *model) goToPane() tea.Cmd {
 	s, ok := m.selected()
-	if !ok || !insideTmux() {
+	if !ok || s.Codex || !insideTmux() {
 		return nil
 	}
 
 	if s.Kind == "background" {
-		m.setStatus(fmt.Sprintf("%s runs in the background; open it with claude attach %s", s.Name, s.ID), true)
+		command := "claude attach " + s.ID
+		if dir, _ := claudeConfigDir(); s.ConfigDir != "" && s.ConfigDir != dir {
+			quoted := strings.ReplaceAll(s.ConfigDir, "'", `'\''`)
+			command = fmt.Sprintf("CLAUDE_CONFIG_DIR='%s' %s", quoted, command)
+		}
+		m.setStatus(fmt.Sprintf("%s runs in the background; open it with %s", s.Name, command), true)
 		return nil
 	}
 	if s.TmuxPane == "" {
@@ -263,6 +268,10 @@ func (m *model) applySwitchResult(msg switchDoneMsg) {
 
 func (m *model) askToStop() {
 	if s, ok := m.selected(); ok {
+		if s.Codex {
+			m.setStatus("Codex sessions are read-only", true)
+			return
+		}
 		m.confirming, m.target = stopAction, s
 	}
 }
@@ -273,7 +282,7 @@ func (m *model) askToStop() {
 func (m *model) askToRemove(s Session) {
 	m.confirming, m.target = removeAction, s
 	m.messages = messagesWindow{}
-	m.selectSession(s.SessionID)
+	m.selectSession(s)
 }
 
 func (m model) confirmAction() (tea.Model, tea.Cmd) {
@@ -297,7 +306,9 @@ func (m *model) setStatus(text string, isErr bool) {
 func (m *model) applySessions(msg sessionsMsg) {
 	if msg.err != nil {
 		m.setStatus(msg.err.Error(), true)
-		return
+		if msg.sessions == nil {
+			return
+		}
 	}
 
 	previous, hadSelection := m.selected()
@@ -306,22 +317,22 @@ func (m *model) applySessions(msg sessionsMsg) {
 	m.sortSessions()
 	m.layoutTable()
 
-	if !hadSelection || !m.selectSession(previous.SessionID) {
+	if !hadSelection || !m.selectSession(previous) {
 		// The table's cursor is -1 while it has no rows and stays there when rows arrive.
 		m.table.SetCursor(max(0, m.table.Cursor()))
 	}
 
 	m.refreshMessages()
-	if m.confirming != noAction && !m.listed(m.target.SessionID) {
+	if m.confirming != noAction && !m.listed(m.target) {
 		m.confirming = noAction
 	}
 }
 
-// selectSession moves the cursor to the session with sessionID, reporting
+// selectSession moves the cursor to the target session, reporting
 // whether it is listed.
-func (m *model) selectSession(sessionID string) bool {
+func (m *model) selectSession(target Session) bool {
 	for i, s := range m.sessions {
-		if s.SessionID == sessionID {
+		if s.sameSession(target) {
 			m.table.SetCursor(i)
 			return true
 		}
@@ -329,8 +340,8 @@ func (m *model) selectSession(sessionID string) bool {
 	return false
 }
 
-func (m model) listed(sessionID string) bool {
-	return slices.ContainsFunc(m.sessions, func(s Session) bool { return s.SessionID == sessionID })
+func (m model) listed(target Session) bool {
+	return slices.ContainsFunc(m.sessions, func(s Session) bool { return s.sameSession(target) })
 }
 
 // applyActionResult reports how an action went. A background session that
@@ -357,8 +368,11 @@ func (m *model) applyActionResult(msg actionDoneMsg) {
 	m.setStatus(fmt.Sprintf("Sent SIGTERM to %s (pid %d)", msg.session.Name, msg.session.PID), false)
 }
 
-func roleLabel(role string) string {
+func (s Session) roleLabel(role string) string {
 	if role == "assistant" {
+		if s.Codex {
+			return "codex"
+		}
 		return "claude"
 	}
 	return "you"
@@ -374,13 +388,13 @@ func formatTime(t time.Time) string {
 func (m model) View() tea.View {
 	v := tea.NewView(m.render())
 	v.AltScreen = true
-	v.WindowTitle = "Claude Code sessions"
+	v.WindowTitle = "Claude Code and Codex sessions"
 	return v
 }
 
 // render draws the whole screen, with the messages window over it when open.
 func (m model) render() string {
-	label := titleStyle.Render(fmt.Sprintf("Claude Code sessions: %d", len(m.sessions)))
+	label := titleStyle.Render(fmt.Sprintf("Claude Code and Codex sessions: %d", len(m.sessions)))
 	info := m.sortDescription()
 	if !m.refreshedAt.IsZero() {
 		info += ", refreshed " + m.refreshedAt.Format("15:04:05")
@@ -446,10 +460,13 @@ func (m model) renderHelp() string {
 	}
 
 	hints := []keyHint{{"up/down", "select"}, {"o", "sort"}, {"O", "reverse"}, {"m", "messages"}}
-	if insideTmux() {
-		hints = append(hints, keyHint{"t", "go to tmux pane"})
+	if s, _ := m.selected(); !s.Codex {
+		if insideTmux() {
+			hints = append(hints, keyHint{"t", "go to tmux pane"})
+		}
+		hints = append(hints, keyHint{"s", "stop"})
 	}
-	hints = append(hints, keyHint{"s", "stop"}, keyHint{"r", "refresh"}, keyHint{"q", "quit"})
+	hints = append(hints, keyHint{"r", "refresh"}, keyHint{"q", "quit"})
 	return renderKeyHints(hints...)
 }
 

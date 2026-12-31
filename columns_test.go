@@ -33,8 +33,8 @@ func TestRows(t *testing.T) {
 	rows := m.rows(m.columnWidths())
 
 	want := [][]string{
-		{"interactive", "idle", "tmp-4f", "~/tmp", "Fix the login form", "3h12m"},
-		{"background", "blocked", "Clarify item", "/srv/docs", "", "1d2h"},
+		{"interactive", "idle", "claude", "tmp-4f", "~/tmp", "Fix the login form", "3h12m"},
+		{"background", "blocked", "claude", "Clarify item", "/srv/docs", "", "1d2h"},
 	}
 	for i := range want {
 		if strings.Join(rows[i], "|") != strings.Join(want[i], "|") {
@@ -50,7 +50,15 @@ func TestColumnWidthsFillScreen(t *testing.T) {
 
 	widths := m.columnWidths()
 
-	want := [columnCount]int{len("interactive"), len("blocked"), len("Clarify item"), len("DIRECTORY"), 0, len("3h12m")}
+	want := [columnCount]int{
+		len("interactive"),
+		len("blocked"),
+		len("claude"),
+		len("Clarify item"),
+		len("DIRECTORY"),
+		0,
+		len("3h12m"),
+	}
 	want[titleColumn] = 160 - 2 - tableWidth(want)
 	if widths != want {
 		t.Errorf("widths %v, want %v", widths, want)
@@ -86,14 +94,14 @@ func TestColumnWidthsShrinkWidest(t *testing.T) {
 	long.Name = strings.Repeat("n", 30)
 	long.Cwd = "/srv/" + strings.Repeat("d", 45)
 	long.Title = strings.Repeat("t", 60)
-	m := resized(t, sizedModel(t, long), 122)
+	m := resized(t, sizedModel(t, long), 130)
 
 	widths := m.columnWidths()
 
-	if got := tableWidth(widths); got != 120 {
-		t.Errorf("table is %d wide, want 120", got)
+	if got := tableWidth(widths); got != 128 {
+		t.Errorf("table is %d wide, want 128", got)
 	}
-	// 30+50+60 values in 120-12-(11+5+5) columns: the title and directory
+	// 30+50+60 values in 128-14-(11+5+6+5) columns: the title and directory
 	// shrink to the name's width, then all three shrink alike.
 	if widths[nameColumn] != 29 || widths[dirColumn] != 29 || widths[titleColumn] != 29 {
 		t.Errorf("name, directory and title widths %d, %d, %d; want 29 each",
@@ -102,15 +110,30 @@ func TestColumnWidthsShrinkWidest(t *testing.T) {
 }
 
 // TestColumnWidthsStopAtMinimum leaves the shrinking columns at
-// minShrunkWidth on a screen too narrow for the table.
+// minShrunkWidth on the narrowest screen that fits all columns.
 func TestColumnWidthsStopAtMinimum(t *testing.T) {
-	m := resized(t, sizedModel(t, interactive, background), 40)
+	profile := interactive
+	profile.ConfigDir = "/home/u/.claude-work"
+	m := resized(t, sizedModel(t, profile, background), 71)
 
 	widths := m.columnWidths()
 
 	for _, c := range shrinkOrder {
 		if widths[c] != minShrunkWidth {
 			t.Errorf("%s is %d wide, want %d", columnTitles[c], widths[c], minShrunkWidth)
+		}
+	}
+}
+
+// TestNarrowTable keeps the source and name visible without wrapping the header.
+func TestNarrowTable(t *testing.T) {
+	profile := interactive
+	profile.ConfigDir = "/home/u/.claude-work"
+	for _, width := range []int{40, 60, 70} {
+		m := resized(t, sizedModel(t, profile, background), width)
+		lines := renderedLines(m)
+		if len(lines) != 30 || !strings.Contains(lines[1], "SOURCE") || !strings.Contains(lines[1], "NAME") {
+			t.Errorf("width %d: got %d lines and header %q", width, len(lines), lines[1])
 		}
 	}
 }

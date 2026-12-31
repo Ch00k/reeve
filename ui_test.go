@@ -315,7 +315,7 @@ func TestFrameTopEdge(t *testing.T) {
 
 	line := renderedLines(m)[0]
 
-	start := frameBorder.TopLeft + frameBorder.Top + " Claude Code sessions: 2 " + frameBorder.Top
+	start := frameBorder.TopLeft + frameBorder.Top + " Claude Code and Codex sessions: 2 " + frameBorder.Top
 	if !strings.HasPrefix(line, start) || !strings.Contains(line, " sorted by age ascending, refreshed ") ||
 		!strings.HasSuffix(line, frameBorder.Top+frameBorder.TopRight) {
 		t.Errorf("top edge is %q", line)
@@ -559,5 +559,59 @@ func TestLongStatusWraps(t *testing.T) {
 	joined := strings.Join(strings.Fields(strings.Join(status, " ")), " ")
 	if joined != errText {
 		t.Errorf("status lines %q, want the whole error", status)
+	}
+}
+
+// TestProfileSelection keeps a selected conversation and its messages tied to
+// the same profile when a second profile has the same id.
+func TestProfileSelection(t *testing.T) {
+	work := interactive
+	work.ConfigDir = "/home/u/.claude-work"
+	work.Name = "work"
+	m := sizedModel(t, interactive, work)
+	m = update(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+	m.sortBy(sourceColumn, true)
+	if s, _ := m.selected(); !s.sameSession(work) {
+		t.Fatalf("selected %+v after sorting", s)
+	}
+
+	m = update(t, m, key("m"))
+	m = update(t, m, sessionsMsg{sessions: []Session{interactive}})
+	if m.messages.open {
+		t.Error("messages switched to another profile")
+	}
+
+	m = update(t, m, sessionsMsg{sessions: []Session{interactive, work}})
+	m = update(t, m, key("s"))
+	if m.confirming != stopAction || !m.target.sameSession(interactive) {
+		t.Fatalf("confirmation on %+v", m.target)
+	}
+	m = update(t, m, sessionsMsg{sessions: []Session{work}})
+	if m.confirming != noAction {
+		t.Error("confirmation still open for the missing profile")
+	}
+}
+
+// TestPartialRefresh shows the available sessions and the failed source.
+func TestPartialRefresh(t *testing.T) {
+	m := sizedModel(t, interactive)
+	err := errors.New("profile: claude agents --json: exit status 1")
+	m = update(t, m, sessionsMsg{sessions: []Session{background}, err: err})
+
+	if len(m.sessions) != 1 || !m.sessions[0].sameSession(background) || !m.statusIsErr || m.status != err.Error() {
+		t.Errorf("sessions %+v, status %q", m.sessions, m.status)
+	}
+}
+
+// TestAttachProfile includes the selected config in the attach command.
+func TestAttachProfile(t *testing.T) {
+	t.Setenv("TMUX", "test")
+	t.Setenv("CLAUDE_CONFIG_DIR", "/home/u/.claude")
+	s := background
+	s.ConfigDir = "/home/u/.claude-work"
+	m := update(t, sizedModel(t, s), key("t"))
+
+	if !strings.Contains(m.status, "CLAUDE_CONFIG_DIR='/home/u/.claude-work' claude attach "+s.ID) {
+		t.Errorf("attach hint %q", m.status)
 	}
 }

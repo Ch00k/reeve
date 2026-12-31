@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,20 +27,20 @@ const (
 	servicePollInterval = 200 * time.Millisecond
 )
 
-// Session is one running Claude Code session as reported by
-// `claude agents --json`, plus the title and last messages of its transcript.
+// Session is a running Claude Code or Codex session and its last messages.
 type Session struct {
+	ConfigDir string `json:"-"`
+	Codex     bool   `json:"-"`
 	ID        string `json:"id"`  // short id, background sessions only
 	PID       int    `json:"pid"` // interactive sessions only
 	SessionID string `json:"sessionId"`
-	Kind      string `json:"kind"` // "interactive" or "background"
+	Kind      string `json:"kind"` // Claude kind or Codex source
 	Name      string `json:"name"`
 	Cwd       string `json:"cwd"`
 	Status    string `json:"status"`    // interactive sessions: idle, busy
 	State     string `json:"state"`     // background sessions: blocked, done, ...
 	StartedAt int64  `json:"startedAt"` // Unix milliseconds
-	// Title is the latest title Claude Code generated for the conversation,
-	// the one Mac notifications show, and Messages its last messages, oldest first.
+	// Title is the conversation title and Messages its last messages, oldest first.
 	Title    string    `json:"-"`
 	Messages []Message `json:"-"`
 	// TmuxPane is the id of the tmux pane an interactive session runs in, and
@@ -47,6 +48,26 @@ type Session struct {
 	// session outside tmux.
 	TmuxPane     string `json:"-"`
 	TmuxLocation string `json:"-"`
+}
+
+// sameSession distinguishes conversations resumed under different configs.
+func (s Session) sameSession(other Session) bool {
+	return s.Codex == other.Codex && s.ConfigDir == other.ConfigDir && s.SessionID == other.SessionID
+}
+
+func (s Session) source() string {
+	if s.Codex {
+		return "codex"
+	}
+	if s.ConfigDir == "" {
+		return "claude"
+	}
+
+	name := strings.TrimPrefix(filepath.Base(s.ConfigDir), ".")
+	if name == "claude" || strings.HasPrefix(name, "claude-") {
+		return name
+	}
+	return "claude/" + name
 }
 
 // Activity is the session's current state, whichever field its kind reports it in.
@@ -85,13 +106,65 @@ func claudeConfigDir() (string, error) {
 	return filepath.Join(home, ".claude"), nil
 }
 
+// claudeConfigDirs includes named profiles with interactive or background
+// session data. A symlink to another profile counts only once.
+func claudeConfigDirs(home string) []string {
+	candidates := []string{filepath.Join(home, ".claude"), os.Getenv("CLAUDE_CONFIG_DIR")}
+	candidates = append(candidates, filepath.SplitList(os.Getenv("REEVE_CLAUDE_CONFIG_DIRS"))...)
+
+	entries, _ := os.ReadDir(home)
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), ".claude-") {
+			continue
+		}
+
+		dir := filepath.Join(home, entry.Name())
+		for _, subdir := range []string{"sessions", "jobs"} {
+			if info, err := os.Stat(filepath.Join(dir, subdir)); err == nil && info.IsDir() {
+				candidates = append(candidates, dir)
+				break
+			}
+		}
+	}
+
+	var dirs []string
+	for _, dir := range candidates {
+		if dir == "" {
+			continue
+		}
+
+		absolute, err := filepath.Abs(dir)
+		if err != nil {
+			continue
+		}
+		resolved, err := filepath.EvalSymlinks(absolute)
+		if err == nil && !slices.Contains(dirs, resolved) {
+			dirs = append(dirs, resolved)
+		}
+	}
+	return dirs
+}
+
+// claudeCommand scopes both session and daemon commands to the same config.
+func claudeCommand(configDir string, args ...string) *exec.Cmd {
+	cmd := exec.Command("claude", args...)
+	if configDir != "" {
+		cmd.Env = append(os.Environ(), "CLAUDE_CONFIG_DIR="+configDir)
+	}
+	return cmd
+}
+
 // fetchSessions lists the running sessions, without their titles and messages.
-func fetchSessions() ([]Session, error) {
-	out, err := exec.Command("claude", "agents", "--json").Output()
+func fetchSessions(configDir string) ([]Session, error) {
+	out, err := claudeCommand(configDir, "agents", "--json").Output()
 	if err != nil {
 		return nil, fmt.Errorf("claude agents --json: %w", err)
 	}
-	return parseSessions(out)
+	sessions, err := parseSessions(out)
+	for i := range sessions {
+		sessions[i].ConfigDir = configDir
+	}
+	return sessions, err
 }
 
 func parseSessions(data []byte) ([]Session, error) {
@@ -106,17 +179,41 @@ func parseSessions(data []byte) ([]Session, error) {
 // messageCount last messages of each and, for interactive sessions, the tmux
 // pane they run in.
 func loadSessions(messageCount int) ([]Session, error) {
-	sessions, err := fetchSessions()
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
 	}
 
-	configDir, err := claudeConfigDir()
+	sessions, err := codexSessions(home, messageCount)
+	dirs := claudeConfigDirs(home)
+	if len(dirs) == 0 {
+		return sessions, err
+	}
+
+	panes := tmuxPanes()
+	for _, dir := range dirs {
+		list, listErr := loadClaudeSessions(dir, messageCount, panes)
+		if listErr != nil {
+			err = errors.Join(err, fmt.Errorf("%s: %w", dir, listErr))
+			continue
+		}
+		// An empty result from a working profile still clears finished sessions.
+		if sessions == nil {
+			sessions = list
+		} else {
+			sessions = append(sessions, list...)
+		}
+	}
+
+	return sessions, err
+}
+
+func loadClaudeSessions(configDir string, messageCount int, panes map[string]string) ([]Session, error) {
+	sessions, err := fetchSessions(configDir)
 	if err != nil {
 		return nil, err
 	}
 	projectsDir := filepath.Join(configDir, "projects")
-	panes := tmuxPanes()
 
 	for i := range sessions {
 		if sessions[i].Kind == "interactive" {
@@ -143,26 +240,51 @@ func loadSessions(messageCount int) ([]Session, error) {
 // background session's transcript can live under a directory other than its cwd.
 // It returns "" when the session has no transcript yet.
 func transcriptPath(projectsDir, sessionID string) (string, error) {
-	matches, err := filepath.Glob(filepath.Join(projectsDir, "*", sessionID+".jsonl"))
+	matches, err := fs.Glob(os.DirFS(projectsDir), "*/"+sessionID+".jsonl")
 	if err != nil || len(matches) == 0 {
 		return "", err
 	}
-	return matches[0], nil
+	return filepath.Join(projectsDir, matches[0]), nil
 }
 
 // transcriptTail returns a transcript's latest title and up to count of its
 // last conversational messages, oldest first, reading it from the end. The
 // title is "" until Claude Code has generated one.
 func transcriptTail(path string, count int) (string, []Message, error) {
+	var title string
+	var messages []Message
+	err := scanTranscriptTail(path, func(line []byte) bool {
+		record, ok := parseRecord(line)
+		if !ok {
+			return false
+		}
+
+		if record.Type == "ai-title" && title == "" {
+			title = record.AITitle
+		}
+		if msg, ok := record.message(); ok && len(messages) < count {
+			messages = append(messages, msg)
+		}
+
+		return title != "" && len(messages) == count
+	})
+
+	slices.Reverse(messages)
+	return title, messages, err
+}
+
+// scanTranscriptTail visits complete lines from newest to oldest until visit
+// returns true or the beginning of the file is reached.
+func scanTranscriptTail(path string, visit func([]byte) bool) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", nil, err
+		return err
 	}
 	defer func() { _ = f.Close() }()
 
 	info, err := f.Stat()
 	if err != nil {
-		return "", nil, err
+		return err
 	}
 	size := info.Size()
 
@@ -170,7 +292,7 @@ func transcriptTail(path string, count int) (string, []Message, error) {
 		start := max(0, size-window)
 		buf := make([]byte, size-start)
 		if _, err := f.ReadAt(buf, start); err != nil {
-			return "", nil, fmt.Errorf("read %s: %w", path, err)
+			return fmt.Errorf("read %s: %w", path, err)
 		}
 
 		lines := bytes.Split(buf, []byte("\n"))
@@ -179,27 +301,17 @@ func transcriptTail(path string, count int) (string, []Message, error) {
 			lines = lines[1:]
 		}
 
-		var title string
-		var messages []Message
 		for _, line := range slices.Backward(lines) {
-			if title != "" && len(messages) == count {
-				break
-			}
-			record, ok := parseRecord(line)
-			if !ok {
-				continue
-			}
-			if record.Type == "ai-title" && title == "" {
-				title = record.AITitle
-			}
-			if msg, ok := record.message(); ok && len(messages) < count {
-				messages = append(messages, msg)
+			if visit(line) {
+				return nil
 			}
 		}
 
-		if (title != "" && len(messages) == count) || start == 0 {
-			slices.Reverse(messages)
-			return title, messages, nil
+		if start == 0 {
+			return nil
+		}
+		if newline := bytes.IndexByte(buf, '\n'); newline >= 0 {
+			size = start + int64(newline)
 		}
 	}
 }
@@ -247,7 +359,7 @@ func (r transcriptRecord) message() (Message, bool) {
 }
 
 // contentText extracts the text of a message's content, which is either a
-// plain string or a list of blocks of which only "text" blocks carry text.
+// plain string or a list of blocks of which only text blocks carry text.
 func contentText(content json.RawMessage) string {
 	var text string
 	if json.Unmarshal(content, &text) == nil {
@@ -264,7 +376,7 @@ func contentText(content json.RawMessage) string {
 
 	var parts []string
 	for _, block := range blocks {
-		if block.Type == "text" {
+		if block.Type == "text" || block.Type == "Text" {
 			parts = append(parts, block.Text)
 		}
 	}
@@ -278,12 +390,15 @@ func contentText(content json.RawMessage) string {
 // it is signalled only while running still lists its pid with the same session
 // id, so a pid reused by another process is never signalled.
 func stopSession(s Session, running []Session) error {
+	if s.Codex {
+		return errors.New("cannot stop a read-only Codex session")
+	}
 	if s.Kind == "background" {
-		return withBackgroundService(func() error { return runClaude("stop", s.ID) })
+		return withBackgroundService(s.ConfigDir, func() error { return runClaude(s.ConfigDir, "stop", s.ID) })
 	}
 
 	stillRunning := slices.ContainsFunc(running, func(r Session) bool {
-		return r.PID == s.PID && r.SessionID == s.SessionID
+		return s.PID > 0 && r.PID == s.PID && s.sameSession(r)
 	})
 	if !stillRunning {
 		return fmt.Errorf("session %s (pid %d) is no longer running", s.Name, s.PID)
@@ -300,7 +415,7 @@ func stopSession(s Session, running []Session) error {
 // Code refuses to delete a worktree holding unpushed or uncommitted work, and
 // that refusal is returned as the error.
 func removeSession(s Session) error {
-	return withBackgroundService(func() error { return runClaude("rm", s.ID) })
+	return withBackgroundService(s.ConfigDir, func() error { return runClaude(s.ConfigDir, "rm", s.ID) })
 }
 
 // withBackgroundService runs action while Claude Code's background service is
@@ -313,19 +428,19 @@ func removeSession(s Session) error {
 // down afterwards with --keep-workers, which leaves running any background
 // session started through it in the meantime. A supervisor another client
 // started first is left alone.
-func withBackgroundService(action func() error) error {
-	if backgroundServicePID() != 0 {
+func withBackgroundService(configDir string, action func() error) error {
+	if backgroundServicePID(configDir) != 0 {
 		return action()
 	}
 
-	service := exec.Command("claude", "daemon", "run")
+	service := claudeCommand(configDir, "daemon", "run")
 	if err := service.Start(); err != nil {
 		return fmt.Errorf("start the background service: %w", err)
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- service.Wait() }()
 
-	pid, err := awaitBackgroundService(exited)
+	pid, err := awaitBackgroundService(configDir, exited)
 	if err != nil {
 		_ = service.Process.Signal(syscall.SIGTERM)
 		return err
@@ -336,7 +451,7 @@ func withBackgroundService(action func() error) error {
 	if pid != service.Process.Pid {
 		return actionErr
 	}
-	if err := runClaude("daemon", "stop", "--any", "--keep-workers"); err != nil {
+	if err := runClaude(configDir, "daemon", "stop", "--any", "--keep-workers"); err != nil {
 		_ = service.Process.Signal(syscall.SIGTERM)
 		return errors.Join(actionErr, err)
 	}
@@ -349,17 +464,17 @@ func withBackgroundService(action func() error) error {
 // connections and returns its pid. The supervisor started for the action
 // exits at once when another client's service got there first, which then
 // is the one returned.
-func awaitBackgroundService(exited <-chan error) (int, error) {
+func awaitBackgroundService(configDir string, exited <-chan error) (int, error) {
 	deadline := time.Now().Add(serviceStartTimeout)
 
 	for time.Now().Before(deadline) {
-		if pid := backgroundServicePID(); pid != 0 {
+		if pid := backgroundServicePID(configDir); pid != 0 {
 			return pid, nil
 		}
 
 		select {
 		case err := <-exited:
-			if pid := backgroundServicePID(); pid != 0 {
+			if pid := backgroundServicePID(configDir); pid != 0 {
 				return pid, nil
 			}
 			return 0, fmt.Errorf("the background service exited on start: %v", err)
@@ -372,8 +487,8 @@ func awaitBackgroundService(exited <-chan error) (int, error) {
 
 // backgroundServicePID returns the pid of Claude Code's background service,
 // or 0 when it is not running.
-func backgroundServicePID() int {
-	out, err := exec.Command("claude", "daemon", "status").Output()
+func backgroundServicePID(configDir string) int {
+	out, err := claudeCommand(configDir, "daemon", "status").Output()
 	if err != nil {
 		return 0
 	}
@@ -388,8 +503,8 @@ func backgroundServicePID() int {
 }
 
 // runClaude runs a claude subcommand, putting its output in the error when it fails.
-func runClaude(args ...string) error {
-	out, err := exec.Command("claude", args...).CombinedOutput()
+func runClaude(configDir string, args ...string) error {
+	out, err := claudeCommand(configDir, args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("claude %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 	}

@@ -42,7 +42,7 @@ func (m *model) refreshMessages() {
 		return
 	}
 
-	i := slices.IndexFunc(m.sessions, func(s Session) bool { return s.SessionID == m.messages.session.SessionID })
+	i := slices.IndexFunc(m.sessions, func(s Session) bool { return s.sameSession(m.messages.session) })
 	if i < 0 {
 		m.messages = messagesWindow{}
 		return
@@ -114,7 +114,7 @@ func (m model) renderMessagesWindow() string {
 }
 
 // renderMessageList draws messages one under another, each headed by who
-// wrote it and when. Claude's replies are rendered as Markdown; a person's
+// wrote it and when. Assistant replies are rendered as Markdown; a person's
 // text is shown as typed.
 func (m model) renderMessageList(messages []Message, width int) string {
 	if len(messages) == 0 {
@@ -128,7 +128,7 @@ func (m model) renderMessageList(messages []Message, width int) string {
 		if msg.Role == "assistant" {
 			text = m.renderMarkdown(msg.Text, width)
 		}
-		heading := roleLabel(msg.Role)
+		heading := m.messages.session.roleLabel(msg.Role)
 		if !msg.Time.IsZero() {
 			heading += ", " + formatTime(msg.Time)
 		}

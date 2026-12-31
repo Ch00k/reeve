@@ -17,6 +17,7 @@ type column int
 const (
 	kindColumn column = iota
 	stateColumn
+	sourceColumn
 	nameColumn
 	dirColumn
 	titleColumn
@@ -24,12 +25,12 @@ const (
 	columnCount
 )
 
-var columnTitles = [columnCount]string{"KIND", "STATE", "NAME", "DIRECTORY", "TITLE", "AGE"}
+var columnTitles = [columnCount]string{"KIND", "STATE", "SOURCE", "NAME", "DIRECTORY", "TITLE", "AGE"}
 
 // shrinkOrder lists the columns that give up width when the table is wider
 // than the screen, the first of the widest giving first. The title column
 // also takes any width left over.
-var shrinkOrder = []column{titleColumn, dirColumn, nameColumn}
+var shrinkOrder = []column{titleColumn, dirColumn, nameColumn, sourceColumn}
 
 const (
 	// minShrunkWidth is the narrowest a shrinking column gets.
@@ -42,12 +43,13 @@ const (
 // their columns.
 func (m model) cells(s Session) [columnCount]string {
 	return [columnCount]string{
-		kindColumn:  s.Kind,
-		stateColumn: s.Activity(),
-		nameColumn:  s.Name,
-		dirColumn:   m.shortenHome(s.Cwd),
-		titleColumn: s.Title,
-		ageColumn:   formatAge(s.Started(), time.Now()),
+		kindColumn:   s.Kind,
+		stateColumn:  s.Activity(),
+		sourceColumn: s.source(),
+		nameColumn:   s.Name,
+		dirColumn:    m.shortenHome(s.Cwd),
+		titleColumn:  s.Title,
+		ageColumn:    formatAge(s.Started(), time.Now()),
 	}
 }
 
@@ -85,8 +87,19 @@ func (m model) columnWidths() [columnCount]int {
 		}
 		widths[widest]--
 	}
+	// Hide columns once the remaining values would be too short to read.
+	fill := titleColumn
+	for _, c := range []column{titleColumn, dirColumn, ageColumn, kindColumn, stateColumn} {
+		if excess <= 0 {
+			break
+		}
+
+		excess -= widths[c] + cellPadding
+		widths[c] = 0
+		fill = nameColumn
+	}
 	if excess < 0 {
-		widths[titleColumn] -= excess
+		widths[fill] -= excess
 	}
 
 	return widths
@@ -112,7 +125,9 @@ func (m model) rows(widths [columnCount]int) []table.Row {
 	rows := make([]table.Row, 0, len(m.sessions))
 	for _, s := range m.sessions {
 		cells := m.cells(s)
-		cells[dirColumn] = truncateLeft(cells[dirColumn], widths[dirColumn])
+		if widths[dirColumn] > 0 {
+			cells[dirColumn] = truncateLeft(cells[dirColumn], widths[dirColumn])
+		}
 		rows = append(rows, cells[:])
 	}
 	return rows
@@ -142,7 +157,12 @@ func (m *model) sortSessions() {
 		if m.sortDescending {
 			order = -order
 		}
-		return cmp.Or(order, cmp.Compare(b.StartedAt, a.StartedAt), cmp.Compare(a.SessionID, b.SessionID))
+		return cmp.Or(
+			order,
+			cmp.Compare(b.StartedAt, a.StartedAt),
+			cmp.Compare(a.SessionID, b.SessionID),
+			cmp.Compare(a.ConfigDir, b.ConfigDir),
+		)
 	})
 }
 
