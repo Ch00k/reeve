@@ -61,21 +61,36 @@ func currentPane(pane tmuxPane) (terminalPane, error) {
 	return terminalPane{tmuxPane: pane, processes: processes, foreground: foreground}, err
 }
 
+// showsAgent reports whether an agent has the screen. Its interface turns
+// canonical mode off. One that only prints an answer, such as claude -p, doesn't,
+// and a script can run it behind output of its own.
+func (p terminalPane) showsAgent() bool {
+	return p.foreground.isAgent() && p.editsInput()
+}
+
 // isIdleShell reports whether the pane's own shell is at its prompt. A script
-// or a shell started inside it is another process.
+// or a shell started inside it is another process. A shell that runs a script
+// itself shares the foreground with the programs in it.
 func (p terminalPane) isIdleShell() bool {
-	if p.foreground.pid != p.pid || !isShell(p.foreground.name) {
-		return false
-	}
+	return p.foreground.pid == p.pid && isShell(p.foreground.name) && p.editsInput() &&
+		!slices.ContainsFunc(p.processes, func(other process) bool { return other.foreground && other.pid != p.pid })
+}
+
+// editsInput reports whether a program handles each key itself.
+func (p terminalPane) editsInput() bool {
 	canonical, err := canonicalMode(p.terminal)
 	return err == nil && !canonical
 }
 
 // isShell reports whether a program is a shell of this system. bash, zsh and
-// fish count also if /etc/shells doesn't have them, as with Homebrew.
+// fish count also if /etc/shells doesn't have them, as with Homebrew. Debian
+// lists tmux and screen there too.
 func isShell(name string) bool {
-	if name == "bash" || name == "zsh" || name == "fish" {
+	switch name {
+	case "bash", "zsh", "fish":
 		return true
+	case "tmux", "screen":
+		return false
 	}
 	shells, _ := os.ReadFile("/etc/shells") // a system can be without the file
 	for line := range strings.Lines(string(shells)) {

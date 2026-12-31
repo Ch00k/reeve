@@ -66,14 +66,16 @@ func listPanes(t *testing.T) []terminalPane {
 	return panes
 }
 
-// waitForAgent waits until the named agent is in the foreground of a pane and
-// returns its process, which is not the one with the pid in other.
+// waitForAgent waits until the named agent or other program is in the
+// foreground of a pane, an agent with its interface, and returns its process,
+// which is not the one with the pid in other.
 func waitForAgent(t *testing.T, pane, name string, other int) process {
 	t.Helper()
 	var found process
 	waitFor(t, name, func() bool {
-		found = foregroundOf(t, findPane(t, pane))
-		return found.name == name && found.pid != other
+		p := findPane(t, pane)
+		found = foregroundOf(t, p)
+		return found.name == name && found.pid != other && (!found.isAgent() || !isCanonical(t, p))
 	})
 	return found
 }

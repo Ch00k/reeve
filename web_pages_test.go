@@ -72,6 +72,11 @@ func expire(shared *snapshots) {
 	shared.last.readAt = time.Now().Add(-2 * snapshotAge)
 }
 
+// hold keeps the state that the pages show from being read again.
+func hold(shared *snapshots) {
+	shared.last.readAt = time.Now().Add(time.Hour)
+}
+
 // requireInOrder checks that a page has all texts, in this order.
 func requireInOrder(t *testing.T, page string, texts ...string) {
 	t.Helper()

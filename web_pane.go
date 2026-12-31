@@ -1,10 +1,14 @@
 package main
 
 import (
+	"cmp"
+	"errors"
 	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 // paneNumber is the id of a pane without the percent sign that tmux starts it
@@ -72,7 +76,7 @@ func (p panePart) title() string {
 	if p.Missing != "" {
 		return "Pane not found"
 	}
-	return p.Window
+	return cmp.Or(p.Window, "Pane")
 }
 
 func newPanePart(s snapshot, number string) panePart {
@@ -100,13 +104,13 @@ func newPanePart(s snapshot, number string) panePart {
 		return part
 	}
 	current, err := currentPane(pane)
-	if err == nil && current.foreground.isAgent() {
+	if err == nil && current.showsAgent() {
 		screen, captureErr := capturePane(pane.id)
 		if isPaneGone(captureErr) {
 			return missingPane(s)
 		}
 		agent := current.foreground.pid
-		if current, err = currentPane(pane); err == nil && current.foreground.pid == agent {
+		if current, err = currentPane(pane); err == nil && current.showsAgent() && current.foreground.pid == agent {
 			part.Screen, part.Error = strings.TrimRight(withoutBoxLines(screen), " \n"), captureErr
 			return part
 		}
@@ -115,7 +119,7 @@ func newPanePart(s snapshot, number string) panePart {
 
 	part.Error = err
 	switch {
-	case err == nil && len(current.processes) == 0:
+	case errors.Is(unix.Kill(pane.pid, 0), unix.ESRCH):
 		part.State = "Exited"
 	case current.foreground.name == "":
 		part.State = "Unknown command"

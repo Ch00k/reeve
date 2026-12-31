@@ -205,9 +205,12 @@ func defaultClaudeProfile(dir string) bool {
 	return err == nil && dir == filepath.Join(home, ".claude")
 }
 
-// claudeCommand scopes both session and daemon commands to the same config.
+// claudeCommand scopes both session and daemon commands to the same config. In
+// this app's session, they would look like Claude Code running in the app's own
+// terminal, so they get another one.
 func claudeCommand(ctx context.Context, configDir string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "claude", args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if current, _ := claudeConfigDir(); configDir == "" || configDir == current {
 		return cmd
 	}
@@ -225,9 +228,6 @@ func claudeCommand(ctx context.Context, configDir string, args ...string) *exec.
 func fetchSessions(ctx context.Context, configDir string) ([]Session, error) {
 	cmd := claudeCommand(ctx, configDir, "agents", "--json")
 	cmd.WaitDelay = time.Second
-	// In this app's session, the command would look like Claude Code running in
-	// the app's own terminal.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("claude agents --json: %w", ctx.Err())

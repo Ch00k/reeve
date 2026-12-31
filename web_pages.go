@@ -28,6 +28,11 @@ func webPages(shared *snapshots) http.Handler {
 	})
 	mux.HandleFunc("GET /panes/{id}/updates", func(w http.ResponseWriter, r *http.Request) {
 		part := newPanePart(shared.current(), r.PathValue("id"))
+		if part.Missing == "" && part.Error != nil {
+			// The browser keeps the part that it shows.
+			renderError(w, part.Error)
+			return
+		}
 		renderUpdate(w, r, part.title(), "pane", part)
 	})
 	mux.HandleFunc("GET /static/{name}", func(w http.ResponseWriter, r *http.Request) {

@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -126,7 +129,8 @@ func TestEndedAgent(t *testing.T) {
 
 	shared := &snapshots{}
 	requireInOrder(t, openPane(t, shared, pane), "<pre>")
-	runTmux(t, "send-keys", "-t", pane, "C-d")
+	hold(shared)
+	runTmux(t, "send-keys", "-t", pane, "C-c")
 	waitFor(t, "the prompt", func() bool {
 		p := findPane(t, pane)
 		return foregroundOf(t, p).pid == p.pid && !isCanonical(t, p)
@@ -136,6 +140,86 @@ func TestEndedAgent(t *testing.T) {
 	if strings.Contains(page, "<pre>") {
 		t.Errorf("the screen of the shell in %s", page)
 	}
+}
+
+// TestScriptPane shows no screen of a script: one that runs an agent behind its
+// own output, and one whose program handles each key itself, as a shell does at
+// its prompt.
+func TestScriptPane(t *testing.T) {
+	requireProgram(t, "bash")
+	claude := filepath.Join(installStandIns(t), "bin", "claude")
+	behind := startTmux(t, "bash", "-c", "'"+claude+"' sleep 1000 & cat")
+	reader := splitWindow(t, behind, "bash", "-c", "stty -icanon; cat; true")
+	waitFor(t, "the agent behind the script", func() bool {
+		return foregroundOf(t, findPane(t, behind)).name == "claude"
+	})
+	waitFor(t, "the program of the script", func() bool {
+		pane := findPane(t, reader)
+		return !isCanonical(t, pane) && slices.ContainsFunc(listProcesses(t), func(p process) bool {
+			return p.session == pane.pid && p.name == "cat"
+		})
+	})
+	installAgents(t)
+
+	shared := &snapshots{}
+	for id, state := range map[string]string{behind: "Running claude", reader: "Running bash"} {
+		page := openPane(t, shared, id)
+		requireInOrder(t, page, "<h2>"+state+"</h2>")
+		if strings.Contains(page, "<pre>") {
+			t.Errorf("the screen of a script in %s", page)
+		}
+	}
+}
+
+// TestIsShell knows the shells of the system, and not the other programs that
+// Debian lists with them.
+func TestIsShell(t *testing.T) {
+	for name, want := range map[string]bool{
+		"sh": true, "bash": true, "zsh": true, "fish": true, "tmux": false, "screen": false, "cat": false, "": false,
+	} {
+		if got := isShell(name); got != want {
+			t.Errorf("%q: %t, want %t", name, got, want)
+		}
+	}
+}
+
+// TestUnreadablePane shows a pane whose processes can't be read, as those of
+// another user can be. Process 1 always runs and has no terminal. The window has
+// no name, which leaves the page's title to the app.
+func TestUnreadablePane(t *testing.T) {
+	windows := []tmuxWindow{{panes: []tmuxPane{{id: "%0", pid: 1, directory: "/parts"}}}}
+	shared := &snapshots{last: snapshot{tmux: []tmuxSession{{windows: windows}}}}
+	hold(shared)
+	requireInOrder(
+		t, openPane(t, shared, "%0"), "<title>Pane</title>", "<h2>Unknown command</h2>", "<code>/parts</code>",
+	)
+}
+
+// TestFailedCapture says on the page of an agent why its screen can't be read.
+// An update fails, so that the browser keeps the last screen.
+func TestFailedCapture(t *testing.T) {
+	pane := startTmux(t, "env", filepath.Join(installStandIns(t), "bin", "claude"))
+	waitForAgent(t, pane, "claude", 0)
+	a := installAgents(t)
+	shared := &snapshots{}
+	openPane(t, shared, pane)
+	hold(shared)
+
+	tmux := filepath.Join(filepath.Dir(a.list), "tmux")
+	writeSessionFile(t, tmux, "#!/bin/sh\necho broken >&2\nexit 1\n")
+	if err := os.Chmod(tmux, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Dir(tmux)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	requireInOrder(t, openPane(t, shared, pane), `role="alert"`, "tmux capture-pane", "broken")
+	if w := get(shared, paneAddress(pane)+"/updates"); w.Code != http.StatusInternalServerError {
+		t.Errorf("update: status %d, %s", w.Code, w.Body)
+	}
+	requireInOrder(t, logged.String(), "tmux capture-pane", "broken")
 }
 
 // TestPaneUpdate answers with the changed part of a pane's page, and with
@@ -203,6 +287,7 @@ func TestMissingPane(t *testing.T) {
 	// The updates ask for the same pane as the page.
 	requireInOrder(t, get(shared, "/panes/%250").Body.String(), `hx-get="/panes/%250/updates"`, "This pane is closed.")
 	openPane(t, shared, pane)
+	hold(shared)
 	runTmux(t, "kill-pane", "-t", pane)
 	waitFor(t, "the end of the agent", func() bool {
 		return strings.Contains(openPane(t, shared, pane), "<h2>Exited</h2>")

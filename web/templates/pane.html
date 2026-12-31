@@ -12,7 +12,7 @@
 <body>
 <main class="app">
 <div class="live" data-every="1000" hx-get="{{.Updates}}" hx-trigger="update" hx-swap="innerMorph" hx-include="#shown" hx-sync="this:drop" hx-config="timeout:10s">{{.Part}}</div>
-<p class="note offline" role="status" hidden>Connection lost. Trying again.</p>
+<div role="status"><p class="note offline" hidden>Connection lost. Trying again.</p></div>
 </main>
 </body>
 </html>

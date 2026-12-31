@@ -61,9 +61,9 @@ In the messages window, which opens scrolled to the end:
 `reeve web` serves a page with the windows of your tmux sessions and their panes. For each pane that runs Claude Code or
 Codex, it shows the state, the title and the start of the last message.
 
-Open a pane to see the screen of its agent, updated every second while the page is visible. Without an agent, the pane
-shows only its directory and whether its shell is idle or which program runs. Tabs lead to the other panes of the
-window.
+Open a pane to see the screen of its agent, updated every second while the page is visible and no text on it is
+selected. Without an agent, the pane shows only its directory and whether its shell is idle or which program runs. Tabs
+lead to the other panes of the window.
 
 ```
 reeve web -local

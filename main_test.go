@@ -50,15 +50,20 @@ func shortTempDir() (string, error) {
 	return os.MkdirTemp("/tmp", "reeve")
 }
 
-// runStandIn runs the command in its arguments, if any, and otherwise waits
-// until its terminal closes.
+// runStandIn runs the command in its arguments, if any. Otherwise it handles
+// each key itself, as the interface of an agent does, and waits until its
+// terminal closes.
 func runStandIn() {
+	command := os.Args[1:]
+	if len(command) == 0 {
+		command = []string{"stty", "-icanon"}
+	}
+	cmd := exec.Command(command[0], command[1:]...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		os.Exit(1)
+	}
 	if len(os.Args) > 1 {
-		cmd := exec.Command(os.Args[1], os.Args[2:]...)
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-		if err := cmd.Run(); err != nil {
-			os.Exit(1)
-		}
 		return
 	}
 	_, _ = io.Copy(io.Discard, os.Stdin)

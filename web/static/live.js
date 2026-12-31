@@ -1,9 +1,12 @@
 // Asks for a new version of each part with a data-every attribute, in
-// milliseconds, but only while the page is visible. htmx can do this alone only
-// with a filter in hx-trigger, which needs eval.
+// milliseconds, but only while the page is visible and no text of the part is
+// selected, as a new version would clear the selection. htmx can do this alone
+// only with a filter in hx-trigger, which needs eval.
 for (const part of document.querySelectorAll('[data-every]')) {
   const update = () => {
-    if (!document.hidden) part.dispatchEvent(new Event('update'));
+    const selection = getSelection();
+    const selected = !selection.isCollapsed && selection.containsNode(part, true);
+    if (!document.hidden && !selected) part.dispatchEvent(new Event('update'));
   };
   setInterval(update, part.dataset.every);
   document.addEventListener('visibilitychange', update);
@@ -18,14 +21,23 @@ document.addEventListener('scroll', ({ target }) => {
   if (target === scrollBox()) atEnd = target.scrollTop + target.clientHeight > target.scrollHeight - 2;
 }, true);
 const keepAtEnd = () => {
+  const box = scrollBox();
+  if (box && box.scrollHeight <= box.clientHeight) atEnd = true;
   if (atEnd) scrollToEnd();
 };
 document.addEventListener('htmx:after:swap', keepAtEnd);
 addEventListener('resize', keepAtEnd);
 
 const offline = document.querySelector('.offline');
-document.addEventListener('htmx:error', () => { offline.hidden = false; });
-document.addEventListener('htmx:after:request', ({ detail }) => { offline.hidden = detail.ctx.response.status < 400; });
+const showOffline = (lost) => {
+  if (offline.hidden !== lost) return;
+  offline.hidden = !lost;
+  keepAtEnd();
+};
+document.addEventListener('htmx:error', () => showOffline(true));
+document.addEventListener('htmx:after:request', ({ detail }) => showOffline(detail.ctx.response.status >= 400));
 
-document.querySelector('.tabs [aria-current]')?.scrollIntoView({ inline: 'center' });
+const showCurrentTab = () => document.querySelector('.tabs [aria-current]')?.scrollIntoView({ inline: 'center' });
+addEventListener('resize', showCurrentTab);
+showCurrentTab();
 scrollToEnd();
