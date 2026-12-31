@@ -103,7 +103,7 @@ func TestCodexSessions(t *testing.T) {
 	if err := os.Symlink("missing", rollout+"empty.jsonl"); err != nil {
 		t.Fatal(err)
 	}
-	sessions, err = codexSessions(home, 2)
+	sessions, err = codexSessions(home, 2, nil)
 	if !errors.Is(err, os.ErrNotExist) || len(sessions) != 1 || sessions[0].SessionID != "active" {
 		t.Errorf("missing rollout: got %+v, %v", sessions, err)
 	}
@@ -114,7 +114,7 @@ func TestCodexSessions(t *testing.T) {
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	sessions, err = codexSessions(t.TempDir(), 2)
+	sessions, err = codexSessions(t.TempDir(), 2, nil)
 	if err != nil || len(sessions) != 0 {
 		t.Errorf("after close: got %+v, %v", sessions, err)
 	}
@@ -133,20 +133,21 @@ func TestCodexTurnState(t *testing.T) {
 		`{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","content":"answer"}}}`,
 	)
 
-	s, err := codexSession(path, 2, time.Time{})
+	s, err := codexSession(path, nil, 2, time.Time{})
 	if err != nil || s.Cwd != "/current" || s.Name != "23456789" || s.Activity() != "busy" || len(s.Messages) != 2 ||
 		s.Messages[0].Text != "question" || s.Messages[1].Text != "answer" {
 		t.Fatalf("got %+v, %v", s, err)
 	}
 }
 
-// TestCodexReadOnly shows Codex messages and keeps Claude actions unavailable.
+// TestCodexReadOnly shows Codex messages, leads to the tmux pane and offers no
+// way to stop the session.
 func TestCodexReadOnly(t *testing.T) {
 	t.Setenv("TMUX", "test")
 	s := Session{Codex: true, Name: "thread", Messages: []Message{{Role: "assistant", Text: "answer"}}}
 	m := sizedModel(t, s)
 	if m.cells(s)[sourceColumn] != "codex" || strings.Contains(m.renderHelp(), "stop") ||
-		strings.Contains(m.renderHelp(), "tmux") {
+		!strings.Contains(m.renderHelp(), "tmux") {
 		t.Errorf("Codex row %v, help %q", m.cells(s), m.renderHelp())
 	}
 
@@ -170,13 +171,13 @@ func TestCodexResume(t *testing.T) {
 		`{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"cwd":"/resume"}}}`,
 	)
 
-	s, err := codexSession(path, 1, time.Date(2026, 11, 4, 6, 0, 0, 0, time.UTC))
+	s, err := codexSession(path, nil, 1, time.Date(2026, 11, 4, 6, 0, 0, 0, time.UTC))
 	if err != nil || s.Kind != "client" || s.Cwd != "/resume" || s.Activity() != "idle" {
 		t.Errorf("resumed session %+v, %v", s, err)
 	}
 
 	path = writeTranscript(t, `{"type":"session_meta","payload":{"id":"child","source":{"subagent":"review"}}}`)
-	s, err = codexSession(path, 1, time.Time{})
+	s, err = codexSession(path, nil, 1, time.Time{})
 	if err != nil || s.SessionID != "" {
 		t.Errorf("subagent %+v, %v", s, err)
 	}
@@ -209,7 +210,7 @@ func TestCodexSessionsDirectoryError(t *testing.T) {
 	}
 
 	writeSessionFile(t, filepath.Join(dir, "sessions"), "")
-	if _, err := codexSessions(dir, 1); !errors.Is(err, syscall.ENOTDIR) {
+	if _, err := codexSessions(dir, 1, nil); !errors.Is(err, syscall.ENOTDIR) {
 		t.Errorf("expected directory error, got %v", err)
 	}
 }

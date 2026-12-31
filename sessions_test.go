@@ -394,6 +394,35 @@ func requireClaude(t *testing.T) {
 	}
 }
 
+// installClaude makes a shell script the only program in PATH, as claude.
+func installClaude(t *testing.T, script string) {
+	t.Helper()
+	dir := t.TempDir()
+	writeSessionFile(t, filepath.Join(dir, "claude"), "#!/bin/sh\n"+script+"\n")
+	if err := os.Chmod(filepath.Join(dir, "claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+}
+
+// TestMissingPrograms lists nothing and reports no error without claude and
+// tmux, also with a profile that Claude Code left behind.
+func TestMissingPrograms(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", "")
+	t.Setenv("PATH", t.TempDir())
+	if err := os.MkdirAll(filepath.Join(home, ".claude", "sessions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if result := loadSessions(1); result.err != nil || len(result.sessions) != 0 || len(result.failedProfiles) != 0 {
+		t.Errorf("got %+v", result)
+	}
+}
+
 // TestClaudeConfigDirs combines the default, named and explicit directories
 // and skips unrelated directories and aliases of an existing profile.
 func TestClaudeConfigDirs(t *testing.T) {
@@ -525,6 +554,7 @@ func TestUnavailableDirectory(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("CODEX_HOME", "")
+	installClaude(t, "exit 1")
 	missing := filepath.Join(home, "missing")
 	t.Setenv("CLAUDE_CONFIG_DIR", missing)
 	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", "")

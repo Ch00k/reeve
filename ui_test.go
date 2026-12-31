@@ -463,19 +463,24 @@ var inTmux = func() Session {
 }()
 
 // TestTmuxKeyGoesToTmuxPane starts switching to the selected session's pane
-// from inside tmux. The command is not run, as it would move the tmux client
-// running the tests.
+// from inside tmux, for both agents. The command is not run, as it would move
+// the tmux client running the tests.
 func TestTmuxKeyGoesToTmuxPane(t *testing.T) {
 	t.Setenv("TMUX", "/tmp/tmux-1000/default,1,0")
-	m := sizedModel(t, inTmux)
+	codex := inTmux
+	// A Codex session has the name of its client as its kind.
+	codex.Codex, codex.Kind = true, "background"
+	for _, s := range []Session{inTmux, codex} {
+		m := sizedModel(t, s)
 
-	next, cmd := m.Update(key("t"))
+		next, cmd := m.Update(key("t"))
 
-	if cmd == nil {
-		t.Error("no command to switch")
-	}
-	if next.(model).statusIsErr {
-		t.Errorf("status %q", next.(model).status)
+		if cmd == nil {
+			t.Errorf("no command to switch to %s", s.source())
+		}
+		if next.(model).statusIsErr {
+			t.Errorf("status %q", next.(model).status)
+		}
 	}
 }
 
@@ -492,12 +497,16 @@ func TestTmuxKeyOutsideTmux(t *testing.T) {
 }
 
 // TestTmuxKeyWithoutTmuxPane explains why there is nowhere to go: a background
-// session has no pane, and an interactive one may run outside tmux.
+// session has no pane, an interactive one may run outside tmux, and Codex may
+// not name its thread in the title.
 func TestTmuxKeyWithoutTmuxPane(t *testing.T) {
 	t.Setenv("TMUX", "/tmp/tmux-1000/default,1,0")
 	cases := map[string]Session{
-		"claude attach a372fa6d":               background,
-		"tmp-4f is not running in a tmux pane": interactive,
+		"claude attach a372fa6d":        background,
+		"No tmux pane found for tmp-4f": interactive,
+		"No tmux pane found for 0b1c2d3e. Codex needs thread-id in its terminal title.": {
+			Codex: true, Kind: "cli", Name: "0b1c2d3e",
+		},
 	}
 
 	for want, s := range cases {
@@ -506,7 +515,7 @@ func TestTmuxKeyWithoutTmuxPane(t *testing.T) {
 		next, cmd := m.Update(key("t"))
 		m = next.(model)
 
-		if cmd != nil || m.statusIsErr != (s.Kind == "interactive") || m.status != want {
+		if cmd != nil || m.statusIsErr != (s.Kind != "background") || m.status != want {
 			t.Errorf("command %v, status %q (error %v); want %q", cmd != nil, m.status, m.statusIsErr, want)
 		}
 	}
@@ -655,7 +664,7 @@ func TestFailedProfileRefresh(t *testing.T) {
 	t.Setenv("CODEX_HOME", "")
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", "")
-	t.Setenv("PATH", t.TempDir())
+	installClaude(t, "exit 1")
 	work := interactive
 	work.ConfigDir = filepath.Join(home, ".claude")
 	for _, dir := range []string{work.ConfigDir, filepath.Join(home, ".codex/thread-writer-locks")} {
@@ -678,7 +687,8 @@ func TestFailedProfileRefresh(t *testing.T) {
 }
 
 // TestUnavailableProfileActions waits for the selected profile to refresh
-// before acting on a saved row or a pending confirmation.
+// before stopping a session on a saved row or a pending confirmation. Its pane
+// stays reachable.
 func TestUnavailableProfileActions(t *testing.T) {
 	t.Setenv("TMUX", "test")
 	work := background
@@ -692,8 +702,15 @@ func TestUnavailableProfileActions(t *testing.T) {
 	m = update(t, m, key("n"))
 	m = update(t, m, key("s"))
 	if m.confirming != noAction || strings.Contains(m.renderHelp(), "stop") ||
-		strings.Contains(m.renderHelp(), "tmux") {
+		!strings.Contains(m.renderHelp(), "tmux") {
 		t.Errorf("stale session actions %q", m.renderHelp())
+	}
+
+	stale := inTmux
+	stale.ConfigDir = work.ConfigDir
+	m = update(t, sizedModel(t, stale), sessionsMsg{failedProfiles: []string{work.ConfigDir}, err: errors.New("down")})
+	if _, cmd := m.Update(key("t")); cmd == nil {
+		t.Error("no command to switch to the pane of a stale session")
 	}
 }
 

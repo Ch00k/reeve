@@ -278,11 +278,11 @@ func (m model) canControl(s Session) bool {
 // selected session. Outside tmux it does nothing.
 func (m *model) goToPane() tea.Cmd {
 	s, ok := m.selected()
-	if !ok || !m.canControl(s) || !insideTmux() {
+	if !ok || !insideTmux() {
 		return nil
 	}
 
-	if s.Kind == "background" {
+	if !s.Codex && s.Kind == "background" {
 		command := "claude attach " + s.ID
 		if s.ConfigDir != "" {
 			dir, _ := claudeConfigDir()
@@ -298,7 +298,11 @@ func (m *model) goToPane() tea.Cmd {
 		return nil
 	}
 	if s.TmuxPane == "" {
-		m.setStatus(fmt.Sprintf("%s is not running in a tmux pane", s.Name), true)
+		status := "No tmux pane found for " + s.Name
+		if s.Codex {
+			status += ". Codex needs thread-id in its terminal title."
+		}
+		m.setStatus(status, true)
 		return nil
 	}
 
@@ -586,10 +590,10 @@ func (m model) renderHelp() string {
 	}
 
 	hints := []keyHint{{"up/down", "select"}, {"o", "sort"}, {"O", "reverse"}, {"m", "messages"}}
+	if insideTmux() {
+		hints = append(hints, keyHint{"t", "go to tmux pane"})
+	}
 	if s, _ := m.selected(); m.canControl(s) {
-		if insideTmux() {
-			hints = append(hints, keyHint{"t", "go to tmux pane"})
-		}
 		hints = append(hints, keyHint{"s", "stop"})
 	}
 	hints = append(hints, keyHint{"r", "refresh"}, keyHint{"q", "quit"})

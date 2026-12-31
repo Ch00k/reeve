@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,8 +18,9 @@ import (
 )
 
 // Codex holds an exclusive writer lock for each loaded thread. A lock file
-// can outlive its writer, and opening a thread need not create a rollout.
-func codexSessions(home string, count int) ([]Session, error) {
+// can outlive its writer, and opening a thread need not create a rollout. Such
+// a thread is listed only if a pane shows it.
+func codexSessions(home string, count int, panes []terminalPane) ([]Session, error) {
 	dir := os.Getenv("CODEX_HOME")
 	if dir == "" {
 		dir = filepath.Join(home, ".codex")
@@ -71,39 +73,68 @@ func codexSessions(home string, count int) ([]Session, error) {
 		return []Session{}, errs
 	}
 
-	paths, err := codexRollouts(filepath.Join(dir, "sessions"))
-	errs = errors.Join(errs, err)
+	paths, rolloutErr := codexRollouts(filepath.Join(dir, "sessions"))
+	errs = errors.Join(errs, rolloutErr)
 	titles, err := codexTitles(dir)
 	errs = errors.Join(errs, err)
+	files, newest := indexRollouts(paths)
 	sessions := make([]Session, 0, len(active))
+	for _, id := range slices.Sorted(maps.Keys(active)) {
+		pane, shown := codexPane(panes, id)
+
+		var s Session
+		if path, ok := newest[id]; ok {
+			s, err = codexSession(path, files, count, active[id])
+			errs = errors.Join(errs, err)
+			if s.SessionID != id {
+				continue
+			}
+		} else if shown && rolloutErr == nil {
+			s = emptyCodexSession(id, pane.directory, active[id])
+		} else {
+			continue
+		}
+
+		s.ConfigDir = dir
+		s.Title = titles[id]
+		if shown {
+			s.TmuxPane, s.TmuxLocation = pane.id, pane.location
+		}
+		sessions = append(sessions, s)
+	}
+
+	return sessions, errs
+}
+
+// indexRollouts maps the id of each transcript file to its path, and each
+// thread to its newest file. The files are named
+// rollout-YYYY-MM-DDTHH-MM-SS-<thread id>.jsonl. Going back to an earlier
+// message continues the thread in rollout-<time>-<thread id>_<file id>.jsonl.
+// File ids increase with time.
+func indexRollouts(paths []string) (files, newest map[string]string) {
+	files, newest = make(map[string]string), make(map[string]string)
+	newestIDs := make(map[string]string)
 	for _, path := range paths {
-		// Rollouts are named rollout-YYYY-MM-DDTHH-MM-SS-<thread id>.jsonl.
 		const prefix = "rollout-2006-01-02T15-04-05-"
 		name := strings.TrimSuffix(filepath.Base(path), ".jsonl")
 		if len(name) <= len(prefix) {
 			continue
 		}
 
-		id := name[len(prefix):]
-		since, ok := active[id]
-		if !ok {
+		thread, file, continued := strings.Cut(name[len(prefix):], "_")
+		if continued && len(file) != len("01234567-89ab-cdef-0123-456789abcdef") {
+			// A copy that someone made of a transcript.
 			continue
 		}
-
-		s, err := codexSession(path, count, since)
-		if err != nil {
-			errs = errors.Join(errs, err)
-			continue
+		if _, ok := newest[thread]; !ok || file > newestIDs[thread] {
+			newest[thread], newestIDs[thread] = path, file
 		}
-		if s.SessionID == id {
-			s.ConfigDir = dir
-			s.Title = titles[id]
-			sessions = append(sessions, s)
-			delete(active, id)
+		if !continued {
+			file = thread
 		}
+		files[file] = path
 	}
-
-	return sessions, errs
+	return files, newest
 }
 
 // codexRollouts collects readable dated transcripts and reports directory errors.
@@ -365,48 +396,95 @@ func (e codexEvent) message() (Message, bool) {
 	return Message{Role: role, Text: text, Time: e.Timestamp}, text != ""
 }
 
-func codexSession(path string, count int, writerSince time.Time) (Session, error) {
+// codexMeta is the first record of a transcript file.
+type codexMeta struct {
+	ID        string          `json:"id"`
+	Cwd       string          `json:"cwd"`
+	Timestamp time.Time       `json:"timestamp"`
+	Source    json.RawMessage `json:"source"`
+	// HistoryBase names the file with the messages before this one, and the
+	// position up to which they belong to the conversation.
+	HistoryBase struct {
+		FileID string `json:"thread_id"`
+		End    int64  `json:"end_byte_offset"`
+	} `json:"history_base"`
+}
+
+// client is the program that started the thread, or "" for a subagent.
+func (m codexMeta) client() string {
+	var source string
+	if json.Unmarshal(m.Source, &source) == nil {
+		return source
+	}
+
+	var client struct {
+		Custom string `json:"custom"`
+	}
+	if json.Unmarshal(m.Source, &client) != nil {
+		return ""
+	}
+	return client.Custom
+}
+
+// readCodexMeta returns an empty record for a file that starts with another one.
+func readCodexMeta(path string) (codexMeta, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return Session{}, err
+		return codexMeta{}, err
 	}
 	defer func() { _ = f.Close() }()
 
-	var meta struct {
-		Type    string `json:"type"`
-		Payload struct {
-			ID        string          `json:"id"`
-			Cwd       string          `json:"cwd"`
-			Timestamp time.Time       `json:"timestamp"`
-			Source    json.RawMessage `json:"source"`
-		} `json:"payload"`
+	var record struct {
+		Type    string    `json:"type"`
+		Payload codexMeta `json:"payload"`
 	}
-	if json.NewDecoder(f).Decode(&meta) != nil || meta.Type != "session_meta" {
+	if json.NewDecoder(f).Decode(&record) != nil || record.Type != "session_meta" {
+		return codexMeta{}, nil
+	}
+	return record.Payload, nil
+}
+
+func codexName(id string) string {
+	return id[max(0, len(id)-8):]
+}
+
+// emptyCodexSession is a conversation without a message, which has no
+// transcript yet.
+func emptyCodexSession(id, directory string, started time.Time) Session {
+	return Session{
+		Codex:     true,
+		SessionID: id,
+		Name:      codexName(id),
+		Kind:      "cli",
+		Cwd:       directory,
+		Status:    "idle",
+		StartedAt: started.UnixMilli(),
+	}
+}
+
+// codexSession reads a conversation from its newest file and, for its messages
+// and start, from the files before it, which files maps from their ids. If one
+// of those can't be read, it returns the error with what it has.
+func codexSession(path string, files map[string]string, count int, writerSince time.Time) (Session, error) {
+	meta, err := readCodexMeta(path)
+	if err != nil {
+		return Session{}, err
+	}
+	client := meta.client()
+	if client == "" {
 		return Session{}, nil
 	}
 
-	p := meta.Payload
-	var source string
-	if json.Unmarshal(p.Source, &source) != nil {
-		var client struct {
-			Custom string `json:"custom"`
+	s := Session{Codex: true, SessionID: meta.ID, Name: codexName(meta.ID), Kind: client, Cwd: meta.Cwd}
+	setStart := func(t time.Time) {
+		if !t.IsZero() {
+			s.StartedAt = t.UnixMilli()
 		}
-		if json.Unmarshal(p.Source, &client) != nil || client.Custom == "" {
-			return Session{}, nil
-		}
-		source = client.Custom
 	}
-	if source == "" {
-		return Session{}, nil
-	}
-
-	s := Session{Codex: true, SessionID: p.ID, Name: p.ID[max(0, len(p.ID)-8):], Kind: source, Cwd: p.Cwd}
-	if !p.Timestamp.IsZero() {
-		s.StartedAt = p.Timestamp.UnixMilli()
-	}
+	setStart(meta.Timestamp)
 
 	var cwd string
-	err = scanTranscriptTail(path, func(line []byte) bool {
+	err = scanTranscriptTail(path, wholeFile, func(line []byte) bool {
 		var event codexEvent
 		if json.Unmarshal(line, &event) != nil {
 			return false
@@ -445,10 +523,52 @@ func codexSession(path string, count int, writerSince time.Time) (Session, error
 
 		return cwd != "" && s.Status != "" && len(s.Messages) == count
 	})
-
+	if err != nil {
+		return Session{}, err
+	}
 	if cwd != "" {
 		s.Cwd = cwd
 	}
+	if s.Status == "" {
+		s.Status = "idle"
+	}
+
+	// Counting the files ends the loop also if they name each other in a circle.
+	base := meta.HistoryBase
+	for range files {
+		// The first file has no base. That of a side chat can be deleted.
+		path, ok := files[base.FileID]
+		if !ok {
+			break
+		}
+
+		var earlier codexMeta
+		earlier, err = readCodexMeta(path)
+		if err != nil {
+			break
+		}
+		if earlier.ID == s.SessionID {
+			setStart(earlier.Timestamp)
+		}
+
+		if len(s.Messages) < count {
+			err = scanTranscriptTail(path, base.End, func(line []byte) bool {
+				var event codexEvent
+				if json.Unmarshal(line, &event) != nil || event.Type != "event_msg" {
+					return false
+				}
+				if msg, ok := event.message(); ok {
+					s.Messages = append(s.Messages, msg)
+				}
+				return len(s.Messages) == count
+			})
+			if err != nil {
+				break
+			}
+		}
+		base = earlier.HistoryBase
+	}
+
 	slices.Reverse(s.Messages)
 	return s, err
 }
