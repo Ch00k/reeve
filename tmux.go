@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,27 +67,29 @@ type tmuxPane struct {
 	synchronized bool
 }
 
-// paneFields describe a pane, its window and its session. A directory's name
-// can contain tabs and line breaks, so its length precedes it.
+// paneFields describe a pane, its window and its session. The directory comes
+// last, as its name can contain tabs and line breaks.
 var paneFields = []string{
 	"#{session_id}", "#{session_name}",
 	"#{window_id}", "#{window_index}", "#{window_name}", "#{window_activity}",
 	"#{pane_id}", "#{pane_index}", "#{pane_title}",
 	"#{pane_tty}", "#{?pane_dead,,#{pane_pid}}", "#{pane_in_mode}", "#{pane_synchronized}",
-	"#{n:pane_current_path}", "#{pane_current_path}",
+	"#{pane_current_path}",
 }
 
 // tmuxSessions lists the sessions of the tmux server with their windows and
 // panes, in tmux's order. It is empty when no tmux server runs.
 func tmuxSessions() ([]tmuxSession, error) {
-	out, err := tmuxOutput("list-panes", "-a", "-F", strings.Join(paneFields, "\t"))
+	// A random mark ends each pane, so that no directory's name can contain it.
+	end := rand.Text()
+	out, err := tmuxOutput("list-panes", "-a", "-F", strings.Join(paneFields, "\t")+end)
 	if noTmuxServer(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return parseTmuxSessions(out)
+	return parseTmuxSessions(out, end)
 }
 
 // noTmuxServer recognises the errors of tmux for a socket that is missing or
@@ -101,13 +104,17 @@ func noTmuxServer(err error) bool {
 		strings.HasPrefix(message, "error connecting to ") && strings.HasSuffix(message, "(No such file or directory)")
 }
 
-func parseTmuxSessions(out string) ([]tmuxSession, error) {
+// parseTmuxSessions reads panes described by paneFields, each followed by end
+// and a line break.
+func parseTmuxSessions(out, end string) ([]tmuxSession, error) {
 	var sessions []tmuxSession
 	for out != "" {
-		fields := strings.SplitN(out, "\t", len(paneFields))
-		if len(fields) < len(paneFields) {
+		line, rest, ended := strings.Cut(out, end+"\n")
+		fields := strings.SplitN(line, "\t", len(paneFields))
+		if !ended || len(fields) < len(paneFields) {
 			return nil, fmt.Errorf("unexpected pane from tmux: %q", out)
 		}
+		out = rest
 
 		var errs error
 		number := func(field string) int {
@@ -133,16 +140,11 @@ func parseTmuxSessions(out string) ([]tmuxSession, error) {
 			pid:          number(fields[10]),
 			inMode:       number(fields[11]) > 0,
 			synchronized: number(fields[12]) > 0,
+			directory:    fields[13],
 		}
-
-		length, rest := number(fields[13]), fields[14]
 		if errs != nil {
 			return nil, fmt.Errorf("unexpected pane from tmux: %w", errs)
 		}
-		if length < 0 || length >= len(rest) || rest[length] != '\n' {
-			return nil, fmt.Errorf("unexpected directory from tmux: %q", rest)
-		}
-		pane.directory, out = rest[:length], rest[length+1:]
 
 		if len(sessions) == 0 || sessions[len(sessions)-1].id != fields[0] {
 			sessions = append(sessions, tmuxSession{id: fields[0], name: fields[1]})

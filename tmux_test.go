@@ -34,7 +34,13 @@ func startTmux(t *testing.T, command ...string) string {
 		t.Fatal(err)
 	}
 	t.Setenv("TMUX_TMPDIR", dir)
+	t.Setenv("SHELL", "/bin/sh")
+	// The shells of the tests leave the user's history and settings alone.
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("HISTFILE", "")
+	for _, name := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"} {
+		t.Setenv(name, "")
+	}
 	t.Cleanup(func() {
 		_ = tmuxCommand("kill-server").Run()
 		_ = os.RemoveAll(dir)
@@ -96,7 +102,7 @@ func findPane(t *testing.T, id string) tmuxPane {
 // tmux's order, with spaces, accents, tabs and line breaks where tmux allows
 // them, in a UTF-8 locale and without one.
 func TestTmuxSessions(t *testing.T) {
-	for _, locale := range []string{"", "C"} {
+	for _, locale := range []string{"en_US.UTF-8", "C"} {
 		t.Run("LC_ALL="+locale, func(t *testing.T) {
 			t.Setenv("LC_ALL", locale)
 			root, err := filepath.EvalSymlinks(t.TempDir())
@@ -275,21 +281,20 @@ func TestNoTmuxServer(t *testing.T) {
 	}
 }
 
-// TestParseTmuxSessionsRejectsMalformedOutput reports lines that lack fields
-// or whose numbers or directory length are wrong.
+// TestParseTmuxSessionsRejectsMalformedOutput reports panes that lack fields
+// or their end, and wrong numbers.
 func TestParseTmuxSessionsRejectsMalformedOutput(t *testing.T) {
-	const pane = "$0\ts\t@0\t0\tw\t1700000000\t%0\t0\t\t/dev/tty\t1\t0\t0\t"
-	if sessions, err := parseTmuxSessions(pane + "4\t/tmp\n"); err != nil || len(sessions) != 1 {
+	const pane = "$0\ts\t@0\t0\tw\t1700000000\t%0\t0\t\t/dev/tty\t1\t0\t0\t/tmp"
+	if sessions, err := parseTmuxSessions(pane+"END\n", "END"); err != nil || len(sessions) != 1 {
 		t.Fatalf("well-formed pane: %v, %v", sessions, err)
 	}
 	for _, out := range []string{
-		"nonsense\n",
-		pane + "x\t/tmp\n",
-		pane + "3\t/tmp\n",
-		pane + "9\t/tmp\n",
-		pane + "-1\t/tmp\n",
+		"nonsenseEND\n",
+		pane + "\n",
+		pane + "END\n" + pane + "\n",
+		strings.Replace(pane, "@0\t0", "@0\tx", 1) + "END\n",
 	} {
-		if _, err := parseTmuxSessions(out); err == nil {
+		if _, err := parseTmuxSessions(out, "END"); err == nil {
 			t.Errorf("no error for %q", out)
 		}
 	}

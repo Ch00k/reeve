@@ -20,7 +20,7 @@ type process struct {
 	session int
 	// foreground is set for each process of the group that has the terminal.
 	foreground bool
-	// suspended is set for a process that is stopped, as after Ctrl-Z.
+	// suspended is set for a process that a signal stopped, as after Ctrl-Z.
 	suspended bool
 	// name is the program's name, "claude" and "codex" for the two agents.
 	name string
@@ -38,7 +38,7 @@ func programName(command, kernelName string) string {
 	if command == "" {
 		return kernelName
 	}
-	if strings.HasSuffix(filepath.Dir(command), "/claude/versions") {
+	if strings.HasSuffix("/"+filepath.Dir(command), "/claude/versions") {
 		return "claude"
 	}
 	// A login shell's name starts with a dash.

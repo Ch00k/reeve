@@ -77,10 +77,14 @@ func TestShellProcesses(t *testing.T) {
 
 			runTmux(t, "send-keys", "-t", id, "C-z")
 			waitFor(t, "the prompt after Ctrl-Z", atPrompt)
+			var suspended process
 			for _, p := range listProcesses(t) {
-				if p.pid == command.pid && (!p.suspended || p.foreground || p.session != pane.pid) {
-					t.Errorf("suspended command: %+v", p)
+				if p.pid == command.pid {
+					suspended = p
 				}
+			}
+			if !suspended.suspended || suspended.foreground || suspended.session != pane.pid {
+				t.Errorf("suspended command: %+v", suspended)
 			}
 
 			runTmux(t, "send-keys", "-t", id, "sh -c 'read answer'", "Enter")
