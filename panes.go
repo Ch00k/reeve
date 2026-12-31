@@ -16,11 +16,10 @@ type terminalPane struct {
 	foreground process
 }
 
-// terminalPanes lists the panes of the tmux server in which a program runs.
-func terminalPanes() ([]terminalPane, error) {
-	sessions, err := tmuxSessions()
-	if err != nil || len(sessions) == 0 {
-		return nil, err
+// terminalPanes lists the panes of the tmux sessions in which a program runs.
+func terminalPanes(sessions []tmuxSession) ([]terminalPane, error) {
+	if len(sessions) == 0 {
+		return nil, nil
 	}
 	processes, err := terminalProcesses()
 	if err != nil {
@@ -66,11 +65,26 @@ func claudePane(panes []terminalPane, pid int) (terminalPane, bool) {
 // codexPane finds the pane that shows a Codex thread.
 func codexPane(panes []terminalPane, thread string) (terminalPane, bool) {
 	for _, pane := range panes {
-		if prefix := pane.codexThread(); prefix != "" && strings.HasPrefix(thread, prefix) {
+		if pane.showsCodex(thread) {
 			return pane, true
 		}
 	}
 	return terminalPane{}, false
+}
+
+// showsCodex reports whether the agent in the foreground is Codex with this
+// thread.
+func (p terminalPane) showsCodex(thread string) bool {
+	prefix := p.codexThread()
+	return prefix != "" && strings.HasPrefix(thread, prefix)
+}
+
+// shows reports whether the agent in the foreground has this session.
+func (p terminalPane) shows(s Session) bool {
+	if s.Codex {
+		return p.showsCodex(s.SessionID)
+	}
+	return s.Kind == "interactive" && p.foreground.name == "claude" && p.foreground.pid == s.PID
 }
 
 // titleSeparator separates the items of Codex's terminal title. While Codex

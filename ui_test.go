@@ -563,10 +563,10 @@ func TestSwitchResultStatus(t *testing.T) {
 		m,
 		switchDoneMsg{
 			session: inTmux,
-			err:     errors.New("tmux switch-client -t %263: exit status 1: can't find pane: %263"),
+			err:     errors.New("tmux switch-client: exit status 1: can't find pane: %263"),
 		},
 	)
-	if failed.status != "tmux switch-client -t %263: exit status 1: can't find pane: %263" || !failed.statusIsErr {
+	if failed.status != "tmux switch-client: exit status 1: can't find pane: %263" || !failed.statusIsErr {
 		t.Errorf("status %q (error %v)", failed.status, failed.statusIsErr)
 	}
 }
@@ -711,6 +711,22 @@ func TestFailedProfileRefresh(t *testing.T) {
 	m = update(t, m, sessionsMsg{sessions: []Session{}})
 	if m.messages.open || len(m.sessions) != 0 || m.status != "" {
 		t.Errorf("after recovery: messages %t, sessions %+v, status %q", m.messages.open, m.sessions, m.status)
+	}
+}
+
+// TestFailedCodexList keeps the Codex sessions when they can't be listed, and
+// takes the others from their own list.
+func TestFailedCodexList(t *testing.T) {
+	thread := Session{Codex: true, SessionID: "thread", Status: "waiting", WaitingFor: "input needed"}
+	m := sizedModel(t, thread, interactive)
+	m = update(t, m, sessionsMsg{sessions: []Session{background}, codexFailed: true, err: errors.New("unreadable")})
+
+	states := make(map[string]string)
+	for _, s := range m.sessions {
+		states[s.SessionID] = s.Activity()
+	}
+	if len(states) != 2 || states["thread"] != "unknown" || states[background.SessionID] != background.Activity() {
+		t.Errorf("states %v", states)
 	}
 }
 

@@ -1,0 +1,86 @@
+package main
+
+import (
+	"errors"
+	"os/exec"
+	"slices"
+	"sync"
+	"time"
+)
+
+// snapshotAge is how long the pages use a snapshot before they need another.
+const snapshotAge = 3 * time.Second
+
+// snapshot is what the pages show of tmux and the agents, all read at once.
+type snapshot struct {
+	tmux []tmuxSession
+	// tmuxFailed is set when tmux could not list its sessions.
+	tmuxFailed bool
+	// panes has the panes in which a program runs, by their id, and shown the
+	// session of the agent in the foreground of a pane, if it is known.
+	panes    map[string]terminalPane
+	shown    map[string]Session
+	sessions []Session
+	err      error
+	// missing has the programs that are not installed: tmux, claude or codex.
+	missing map[string]bool
+	readAt  time.Time
+}
+
+// runsClaude reports whether Claude Code is in the foreground of a pane.
+func (s snapshot) runsClaude() bool {
+	for _, pane := range s.panes {
+		if pane.foreground.name == "claude" {
+			return true
+		}
+	}
+	return false
+}
+
+// readSnapshot reads the current state. The sessions of an agent whose list
+// fails are the previous ones.
+func readSnapshot(previous []Session) snapshot {
+	listed := loadSessions(1)
+	s := snapshot{
+		tmux:       listed.tmux,
+		tmuxFailed: listed.tmuxFailed,
+		panes:      make(map[string]terminalPane),
+		shown:      make(map[string]Session),
+		sessions:   listed.withLastKnown(previous),
+		err:        listed.err,
+		missing:    make(map[string]bool),
+	}
+
+	for _, pane := range listed.panes {
+		s.panes[pane.id] = pane
+		if i := slices.IndexFunc(s.sessions, pane.shows); i >= 0 {
+			s.shown[pane.id] = s.sessions[i]
+		}
+	}
+
+	for _, program := range []string{"tmux", "claude", "codex"} {
+		_, err := exec.LookPath(program)
+		s.missing[program] = errors.Is(err, exec.ErrNotFound)
+	}
+
+	s.readAt = time.Now()
+	return s
+}
+
+// snapshots gives all requests the same snapshot, read when one of them needs
+// it. Its age counts from the end of the reading, so requests that waited for
+// a slow one use its result.
+type snapshots struct {
+	mu   sync.Mutex
+	last snapshot
+}
+
+func (s *snapshots) current() snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if time.Since(s.last.readAt) > snapshotAge {
+		s.last = readSnapshot(s.last.sessions)
+	}
+	return s.last
+}

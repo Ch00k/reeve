@@ -59,7 +59,7 @@ func codexMetaLine(thread, source string) string {
 // listPanes returns the panes in which a program runs.
 func listPanes(t *testing.T) []terminalPane {
 	t.Helper()
-	panes, err := terminalPanes()
+	panes, err := terminalPanes(listSessions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,6 +189,35 @@ func TestCodexPane(t *testing.T) {
 	}
 }
 
+// TestPaneShows matches a session with the agent in the foreground only.
+// Another agent can have got the process id of a Claude Code session that
+// ended, and several panes can show the same Codex thread.
+func TestPaneShows(t *testing.T) {
+	claude := Session{Kind: "interactive", PID: 7, SessionID: "one"}
+	codex := Session{Codex: true, SessionID: talk}
+	pane := func(name, title string) terminalPane {
+		return terminalPane{tmuxPane: tmuxPane{title: title}, foreground: process{pid: 7, name: name}}
+	}
+
+	for _, test := range []struct {
+		pane    terminalPane
+		session Session
+		want    bool
+	}{
+		{pane("claude", ""), claude, true},
+		{pane("codex", ""), claude, false},
+		{pane("bash", ""), claude, false},
+		{pane("claude", ""), Session{Kind: "interactive", PID: 8}, false},
+		{pane("codex", shortID(talk)), codex, true},
+		{pane("codex", shortID(fresh)), codex, false},
+		{pane("claude", shortID(talk)), codex, false},
+	} {
+		if got := test.pane.shows(test.session); got != test.want {
+			t.Errorf("%+v shows %+v: %t", test.pane.foreground, test.session, got)
+		}
+	}
+}
+
 // TestCodexTitleLeftBehind ignores the title that another Codex left in the
 // pane: one that is suspended, and one that was killed.
 func TestCodexTitleLeftBehind(t *testing.T) {
@@ -278,7 +307,7 @@ func TestCodexWaitingState(t *testing.T) {
 	// The server exits with its last pane.
 	panes := listPanes(t)
 	runTmux(t, "kill-server")
-	waitFor(t, "the end of the server", func() bool { return tmuxCommand("list-sessions").Run() != nil })
+	waitFor(t, "the end of the server", func() bool { return tmuxCommand(t.Context(), "list-sessions").Run() != nil })
 	sessions, err := codexSessions("", 1, panes)
 	if err != nil || len(sessions) != 1 || sessions[0].Activity() != "busy" {
 		t.Errorf("after the pane closed: %+v, %v", sessions, err)

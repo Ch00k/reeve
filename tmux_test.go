@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net"
 	"os"
 	"os/exec"
@@ -43,7 +44,7 @@ func startTmux(t *testing.T, command ...string) string {
 		t.Setenv(name, "")
 	}
 	t.Cleanup(func() {
-		_ = tmuxCommand("kill-server").Run()
+		_ = tmuxCommand(context.Background(), "kill-server").Run()
 		_ = os.RemoveAll(dir)
 	})
 
@@ -55,7 +56,7 @@ func startTmux(t *testing.T, command ...string) string {
 // runTmux runs a tmux command and returns its output without the line break.
 func runTmux(t *testing.T, args ...string) string {
 	t.Helper()
-	out, err := tmuxCommand(args...).CombinedOutput()
+	out, err := tmuxCommand(t.Context(), args...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("tmux %q: %v: %s", args, err, out)
 	}
