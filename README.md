@@ -59,7 +59,7 @@ In the messages window, which opens scrolled to the end:
 ## Web page
 
 `reeve web` serves a page with the windows of your tmux sessions and their panes. For each pane that runs Claude Code or
-Codex, it shows the state, title and last message.
+Codex, it shows the state, the title and the start of the last message.
 
 ```
 reeve web -local
@@ -75,8 +75,8 @@ want:
   proxy marks them.
 - To open the page from another computer, forward the port over SSH: `ssh -L 127.0.0.1:7433:127.0.0.1:7433 <host>`.
 
-It needs tmux and at least one of the two agents in `PATH`. A service often has a shorter `PATH` than your shell, so
-Reeve logs at its start where it found each program. The oldest tmux version tested is 3.6.
+It needs tmux in `PATH`, and `claude` to list Claude Code sessions. Codex sessions are listed without `codex`. A service
+often has a shorter `PATH` than your shell, so Reeve logs at its start where it found each program. The oldest tmux version tested is 3.6.
 
 Reeve reads the sessions only when a page asks for them, at most once every 3 seconds.
 

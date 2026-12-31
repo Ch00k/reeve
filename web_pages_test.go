@@ -250,7 +250,7 @@ func TestMissingProgramsPage(t *testing.T) {
 	t.Run("not answering", func(t *testing.T) {
 		installClaude(t, "echo '[]'")
 		tmux := filepath.Join(os.Getenv("PATH"), "tmux")
-		writeSessionFile(t, tmux, "#!/bin/sh\nexec /bin/sleep 60\n")
+		writeSessionFile(t, tmux, "#!/bin/sh\n/bin/sleep 20\n")
 		if err := os.Chmod(tmux, 0o700); err != nil {
 			t.Fatal(err)
 		}

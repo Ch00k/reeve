@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // contentPolicy allows only the app's own files, without inline scripts, and
@@ -30,7 +31,12 @@ func serveWeb(args []string) error {
 
 	logPrograms()
 	log.Printf("listening on http://%s", listener.Addr())
-	return http.Serve(listener, localWeb(&snapshots{}))
+	server := http.Server{
+		Handler:           localWeb(&snapshots{}),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
+	return server.Serve(listener)
 }
 
 // webAddress returns the address that the arguments of the web mode ask for.
@@ -118,7 +124,7 @@ func isLoopbackHost(host string) bool {
 // isProxied reports whether a request has a header that a proxy adds.
 func isProxied(header http.Header) bool {
 	for name := range header {
-		if name == "Forwarded" || name == "Via" || strings.HasPrefix(name, "X-Forwarded-") {
+		if name == "Forwarded" || name == "Via" || name == "X-Real-Ip" || strings.HasPrefix(name, "X-Forwarded-") {
 			return true
 		}
 	}

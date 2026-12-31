@@ -714,19 +714,18 @@ func TestFailedProfileRefresh(t *testing.T) {
 	}
 }
 
-// TestFailedCodexList keeps the Codex sessions that an incomplete list leaves
-// out, and no other session.
+// TestFailedCodexList keeps the Codex sessions when they can't be listed, and
+// takes the others from their own list.
 func TestFailedCodexList(t *testing.T) {
-	first := Session{Codex: true, SessionID: "first", Status: "idle"}
-	second := Session{Codex: true, SessionID: "second", Status: "waiting", WaitingFor: "input needed"}
-	m := sizedModel(t, first, second, interactive)
-	m = update(t, m, sessionsMsg{sessions: []Session{first}, codexFailed: true, err: errors.New("unreadable")})
+	thread := Session{Codex: true, SessionID: "thread", Status: "waiting", WaitingFor: "input needed"}
+	m := sizedModel(t, thread, interactive)
+	m = update(t, m, sessionsMsg{sessions: []Session{background}, codexFailed: true, err: errors.New("unreadable")})
 
 	states := make(map[string]string)
 	for _, s := range m.sessions {
 		states[s.SessionID] = s.Activity()
 	}
-	if len(states) != 2 || states["first"] != "idle" || states["second"] != "unknown" {
+	if len(states) != 2 || states["thread"] != "unknown" || states[background.SessionID] != background.Activity() {
 		t.Errorf("states %v", states)
 	}
 }

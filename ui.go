@@ -42,15 +42,15 @@ type sessionsMsg struct {
 	tmux       []tmuxSession
 	tmuxFailed bool
 	panes      []terminalPane
-	// failedProfiles and codexFailed say whose sessions may be missing.
+	// failedProfiles and codexFailed say whose sessions could not be listed.
 	failedProfiles []string
 	codexFailed    bool
 	sessions       []Session
 	err            error
 }
 
-// withLastKnown returns the listed sessions and, if a list failed, the
-// previous ones that it leaves out, as unknown.
+// withLastKnown returns the listed sessions and, for each list that failed, the
+// previous sessions as unknown.
 func (msg sessionsMsg) withLastKnown(previous []Session) []Session {
 	sessions := msg.sessions
 	for _, s := range previous {
@@ -58,7 +58,7 @@ func (msg sessionsMsg) withLastKnown(previous []Session) []Session {
 		if s.Codex {
 			failed = msg.codexFailed
 		}
-		if failed && !slices.ContainsFunc(msg.sessions, s.sameSession) {
+		if failed {
 			s.Status, s.State = "unknown", "unknown"
 			sessions = append(sessions, s)
 		}

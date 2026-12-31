@@ -270,7 +270,7 @@ func loadSessions(messageCount int) sessionsMsg {
 	}
 	if home != "" || os.Getenv("CODEX_HOME") != "" {
 		result.sessions, result.err = codexSessions(home, messageCount, result.panes)
-		result.codexFailed = result.err != nil
+		result.codexFailed = result.err != nil && result.sessions == nil
 	} else if len(dirs) == 0 && dirErr == nil {
 		result.err = homeErr
 	}
@@ -318,8 +318,10 @@ func loadClaudeSessions(configDir string, messageCount int, panes []terminalPane
 	projectsDir := filepath.Join(configDir, "projects")
 
 	for i := range sessions {
-		if pane, ok := sessionPane(panes, sessions[i]); ok {
-			sessions[i].TmuxPane, sessions[i].TmuxLocation = pane.id, pane.location
+		if sessions[i].Kind == "interactive" {
+			if pane, ok := claudePane(panes, sessions[i].PID); ok {
+				sessions[i].TmuxPane, sessions[i].TmuxLocation = pane.id, pane.location
+			}
 		}
 
 		path, err := transcriptPath(projectsDir, sessions[i].SessionID)

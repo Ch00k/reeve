@@ -50,17 +50,6 @@ func terminalPanes(sessions []tmuxSession) ([]terminalPane, error) {
 	return panes, nil
 }
 
-// sessionPane finds the pane that shows a session.
-func sessionPane(panes []terminalPane, s Session) (terminalPane, bool) {
-	if s.Codex {
-		return codexPane(panes, s.SessionID)
-	}
-	if s.Kind == "interactive" {
-		return claudePane(panes, s.PID)
-	}
-	return terminalPane{}, false
-}
-
 // claudePane finds the pane whose terminal the Claude Code process has. A
 // suspended session has none while another agent has the terminal.
 func claudePane(panes []terminalPane, pid int) (terminalPane, bool) {
@@ -76,11 +65,26 @@ func claudePane(panes []terminalPane, pid int) (terminalPane, bool) {
 // codexPane finds the pane that shows a Codex thread.
 func codexPane(panes []terminalPane, thread string) (terminalPane, bool) {
 	for _, pane := range panes {
-		if prefix := pane.codexThread(); prefix != "" && strings.HasPrefix(thread, prefix) {
+		if pane.showsCodex(thread) {
 			return pane, true
 		}
 	}
 	return terminalPane{}, false
+}
+
+// showsCodex reports whether the agent in the foreground is Codex with this
+// thread.
+func (p terminalPane) showsCodex(thread string) bool {
+	prefix := p.codexThread()
+	return prefix != "" && strings.HasPrefix(thread, prefix)
+}
+
+// shows reports whether the agent in the foreground has this session.
+func (p terminalPane) shows(s Session) bool {
+	if s.Codex {
+		return p.showsCodex(s.SessionID)
+	}
+	return s.Kind == "interactive" && p.foreground.name == "claude" && p.foreground.pid == s.PID
 }
 
 // titleSeparator separates the items of Codex's terminal title. While Codex

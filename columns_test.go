@@ -28,7 +28,9 @@ func resized(t *testing.T, m model, width int) model {
 // TestRows shows each session's kind, state, name, directory with the home
 // directory shortened, title and age.
 func TestRows(t *testing.T) {
-	m := sizedModel(t, interactive, background)
+	recent := interactive
+	recent.StartedAt = time.Now().Add(-(3*time.Hour + 12*time.Minute + 30*time.Second)).UnixMilli()
+	m := sizedModel(t, recent, background)
 
 	rows := m.rows(m.columnWidths())
 

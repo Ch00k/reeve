@@ -18,7 +18,9 @@ const tmuxTimeout = 3 * time.Second
 // tmuxCommand prepares a tmux command. Without -u and without a UTF-8 locale,
 // tmux replaces tabs and accented letters in its output.
 func tmuxCommand(ctx context.Context, args ...string) *exec.Cmd {
-	return exec.CommandContext(ctx, "tmux", append([]string{"-u"}, args...)...)
+	cmd := exec.CommandContext(ctx, "tmux", append([]string{"-u"}, args...)...)
+	cmd.WaitDelay = time.Second
+	return cmd
 }
 
 // tmuxOutput runs a tmux command and returns its output. An error includes

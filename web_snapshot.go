@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"os/exec"
+	"slices"
 	"sync"
 	"time"
 )
@@ -16,7 +17,7 @@ type snapshot struct {
 	// tmuxFailed is set when tmux could not list its sessions.
 	tmuxFailed bool
 	// panes has the panes in which a program runs, by their id, and shown the
-	// session of each pane whose foreground process is its agent.
+	// session of the agent in the foreground of a pane, if it is known.
 	panes    map[string]terminalPane
 	shown    map[string]Session
 	sessions []Session
@@ -42,12 +43,11 @@ func readSnapshot(previous []Session) snapshot {
 
 	for _, pane := range listed.panes {
 		s.panes[pane.id] = pane
-	}
-	for _, session := range s.sessions {
-		if pane, ok := sessionPane(listed.panes, session); ok && pane.foreground.isAgent() {
-			s.shown[pane.id] = session
+		if i := slices.IndexFunc(s.sessions, pane.shows); i >= 0 {
+			s.shown[pane.id] = s.sessions[i]
 		}
 	}
+
 	for _, program := range []string{"tmux", "claude", "codex"} {
 		_, err := exec.LookPath(program)
 		s.missing[program] = errors.Is(err, exec.ErrNotFound)

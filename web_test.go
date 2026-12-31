@@ -87,7 +87,7 @@ func TestWebHost(t *testing.T) {
 
 // TestWebProxy refuses a request that a proxy has passed on.
 func TestWebProxy(t *testing.T) {
-	for _, name := range []string{"Forwarded", "Via", "X-Forwarded-For", "X-Forwarded-Host", "x-forwarded-proto"} {
+	for _, name := range []string{"Forwarded", "Via", "X-Forwarded-For", "X-Forwarded-Host", "x-forwarded-proto", "X-Real-IP"} {
 		w := request(t, "GET", styles, func(r *http.Request) { r.Header.Set(name, "") })
 		if w.Code != http.StatusForbidden {
 			t.Errorf("%s: status %d", name, w.Code)

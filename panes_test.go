@@ -189,6 +189,35 @@ func TestCodexPane(t *testing.T) {
 	}
 }
 
+// TestPaneShows matches a session with the agent in the foreground only.
+// Another agent can have got the process id of a Claude Code session that
+// ended, and several panes can show the same Codex thread.
+func TestPaneShows(t *testing.T) {
+	claude := Session{Kind: "interactive", PID: 7, SessionID: "one"}
+	codex := Session{Codex: true, SessionID: talk}
+	pane := func(name, title string) terminalPane {
+		return terminalPane{tmuxPane: tmuxPane{title: title}, foreground: process{pid: 7, name: name}}
+	}
+
+	for _, test := range []struct {
+		pane    terminalPane
+		session Session
+		want    bool
+	}{
+		{pane("claude", ""), claude, true},
+		{pane("codex", ""), claude, false},
+		{pane("bash", ""), claude, false},
+		{pane("claude", ""), Session{Kind: "interactive", PID: 8}, false},
+		{pane("codex", shortID(talk)), codex, true},
+		{pane("codex", shortID(fresh)), codex, false},
+		{pane("claude", shortID(talk)), codex, false},
+	} {
+		if got := test.pane.shows(test.session); got != test.want {
+			t.Errorf("%+v shows %+v: %t", test.pane.foreground, test.session, got)
+		}
+	}
+}
+
 // TestCodexTitleLeftBehind ignores the title that another Codex left in the
 // pane: one that is suspended, and one that was killed.
 func TestCodexTitleLeftBehind(t *testing.T) {

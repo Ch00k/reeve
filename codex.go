@@ -19,7 +19,8 @@ import (
 
 // Codex holds an exclusive writer lock for each loaded thread. A lock file
 // can outlive its writer, and opening a thread need not create a rollout. Such
-// a thread is listed only if a pane shows it.
+// a thread is listed only if a pane shows it. If the threads can't be listed at
+// all, the sessions are nil.
 func codexSessions(home string, count int, panes []terminalPane) ([]Session, error) {
 	dir := os.Getenv("CODEX_HOME")
 	if dir == "" {
@@ -75,6 +76,9 @@ func codexSessions(home string, count int, panes []terminalPane) ([]Session, err
 
 	paths, rolloutErr := codexRollouts(filepath.Join(dir, "sessions"))
 	errs = errors.Join(errs, rolloutErr)
+	if rolloutErr != nil && len(paths) == 0 {
+		return nil, errs
+	}
 	titles, err := codexTitles(dir)
 	errs = errors.Join(errs, err)
 	files, newest := indexRollouts(paths)
