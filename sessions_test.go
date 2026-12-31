@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -339,16 +342,16 @@ func TestStopInteractiveSessionNoLongerListed(t *testing.T) {
 // output when it fails. Changes nothing.
 func TestBackgroundActionsReportClaudeOutput(t *testing.T) {
 	requireClaude(t)
-	s := Session{Kind: "background", ID: "zzzz0000", Name: "missing"}
+	s := Session{Kind: "background", ConfigDir: t.TempDir(), ID: "zzzz0000", Name: "missing"}
 
 	err := stopSession(s, nil)
 	if err == nil ||
-		!strings.HasPrefix(err.Error(), "claude stop zzzz0000: exit status 1: No job matching 'zzzz0000'") {
+		!strings.HasPrefix(err.Error(), "claude stop zzzz0000: exit status 1: No session matching 'zzzz0000'") {
 		t.Errorf("stop: got %v", err)
 	}
 
 	err = removeSession(s)
-	if err == nil || err.Error() != "claude rm zzzz0000: exit status 1: No job matching 'zzzz0000'" {
+	if err == nil || err.Error() != "claude rm zzzz0000: exit status 1: No session matching 'zzzz0000'" {
 		t.Errorf("rm: got %v", err)
 	}
 }
@@ -358,11 +361,12 @@ func TestBackgroundActionsReportClaudeOutput(t *testing.T) {
 // again when it was down before, still running when another client had it up.
 func TestWithBackgroundService(t *testing.T) {
 	requireClaude(t)
-	before := backgroundServicePID()
+	configDir := t.TempDir()
+	before := backgroundServicePID(configDir)
 
 	var during int
-	err := withBackgroundService(func() error {
-		during = backgroundServicePID()
+	err := withBackgroundService(configDir, func() error {
+		during = backgroundServicePID(configDir)
 		return errors.New("action failed")
 	})
 
@@ -376,7 +380,7 @@ func TestWithBackgroundService(t *testing.T) {
 		t.Errorf("service pid %d during the action, want the running %d", during, before)
 	}
 
-	if after := backgroundServicePID(); (after != 0) != (before != 0) {
+	if after := backgroundServicePID(configDir); (after != 0) != (before != 0) {
 		t.Errorf("service pid %d after the action, %d before", after, before)
 	}
 }
@@ -387,5 +391,188 @@ func requireClaude(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("claude"); err != nil {
 		t.Skip("claude is not on PATH")
+	}
+}
+
+// TestClaudeConfigDirs combines the default, named and explicit directories
+// and skips unrelated directories and aliases of an existing profile.
+func TestClaudeConfigDirs(t *testing.T) {
+	home := t.TempDir()
+	for _, path := range []string{".claude", ".claude-work/sessions", ".claude-other/jobs", ".claude-cache", "active", "extra"} {
+		if err := os.MkdirAll(filepath.Join(home, path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := os.Symlink(filepath.Join(home, ".claude-work"), filepath.Join(home, ".claude-alias")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "active"))
+	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", filepath.Join(home, "extra")+":"+filepath.Join(home, ".claude"))
+
+	var names []string
+	dirs, _, err := claudeConfigDirs(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range dirs {
+		names = append(names, filepath.Base(dir))
+	}
+
+	if got := strings.Join(names, ","); got != "active,.claude,extra,.claude-other,.claude-work" {
+		t.Errorf("config directories %q", got)
+	}
+}
+
+// TestClaudeProfiles runs the real CLI against two session registries with
+// the same conversation id and different transcripts.
+func TestClaudeProfiles(t *testing.T) {
+	requireClaude(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-work"))
+	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", "")
+	t.Setenv("CODEX_HOME", "")
+
+	const id = "cbda20af-72d0-4686-bf64-4373966987be"
+	for _, profile := range []string{"claude", "claude-work"} {
+		process, _ := startProcess(t)
+		pid := process.Process.Pid
+		dir := filepath.Join(home, "."+profile)
+		writeSessionFile(t, filepath.Join(dir, "sessions", strconv.Itoa(pid)+".json"), record(t, map[string]any{
+			"kind": "interactive", "pid": pid, "sessionId": id, "cwd": home, "startedAt": time.Now().UnixMilli(),
+			"name": profile, "status": "idle",
+		}))
+		writeSessionFile(t, filepath.Join(dir, "projects", "test", id+".jsonl"),
+			record(t, userText(profile, "2026-11-04T05:00:00Z")))
+	}
+
+	result := loadSessions(1)
+	sessions, err := result.sessions, result.err
+	if err != nil || len(sessions) != 2 {
+		t.Fatalf("got %+v, %v", sessions, err)
+	}
+	if sessions[0].sameSession(sessions[1]) || sessions[0].source() != "claude-work" ||
+		sessions[1].source() != "claude" {
+		t.Errorf("profiles %+v", sessions)
+	}
+
+	for _, s := range sessions {
+		if s.Name != s.source() || len(s.Messages) != 1 || s.Messages[0].Text != s.source() {
+			t.Errorf("session %+v", s)
+		}
+	}
+}
+
+// TestDefaultProfileEnv keeps Claude's global settings in the default home.
+func TestDefaultProfileEnv(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".claude")
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-work"))
+
+	for _, v := range claudeCommand(t.Context(), dir, "agents").Environ() {
+		if strings.HasPrefix(v, "CLAUDE_CONFIG_DIR=") {
+			t.Fatalf("default profile inherited %q", v)
+		}
+	}
+
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	if !slices.Contains(claudeCommand(t.Context(), dir, "agents").Environ(), "CLAUDE_CONFIG_DIR="+dir) {
+		t.Error("lost explicitly selected config")
+	}
+}
+
+// TestLinkedProfile keeps the configured name and reports a missing explicit profile.
+func TestLinkedProfile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	work := filepath.Join(home, ".claude-work")
+	if err := os.Symlink(t.TempDir(), work); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", work+"/")
+	missing := filepath.Join(home, "missing")
+	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", missing)
+	dirs, _, err := claudeConfigDirs(home)
+	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), missing) {
+		t.Errorf("missing profile: %v", err)
+	}
+	if len(dirs) != 1 || dirs[0] != work {
+		t.Errorf("profiles %v", dirs)
+	}
+}
+
+// TestActiveProfileAlias keeps the explicit environment when the default is an alias.
+func TestActiveProfileAlias(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	current := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", current)
+	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", "")
+	if err := os.Symlink(current, filepath.Join(home, ".claude")); err != nil {
+		t.Fatal(err)
+	}
+
+	dirs, _, err := claudeConfigDirs(home)
+	if err != nil || len(dirs) != 1 || dirs[0] != current {
+		t.Errorf("profiles %v, %v", dirs, err)
+	}
+}
+
+// TestUnavailableDirectory tracks a missing explicit profile for a partial refresh.
+func TestUnavailableDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", "")
+	missing := filepath.Join(home, "missing")
+	t.Setenv("CLAUDE_CONFIG_DIR", missing)
+	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", "")
+	result := loadSessions(1)
+	if !errors.Is(result.err, os.ErrNotExist) || !slices.Equal(result.failedProfiles, []string{missing}) {
+		t.Errorf("profiles %v, error %v", result.failedProfiles, result.err)
+	}
+
+	work := interactive
+	work.ConfigDir = missing
+	m := update(t, sizedModel(t, work), result)
+	if len(m.sessions) != 1 || m.sessions[0].Activity() != "unknown" || m.canControl(work) {
+		t.Errorf("missing profile: %+v", m.sessions)
+	}
+}
+
+// TestClaudeCommandCancellation prevents a timed out profile from running a command.
+func TestClaudeCommandCancellation(t *testing.T) {
+	requireClaude(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := claudeCommand(ctx, t.TempDir(), "agents", "--json").Run()
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled profile: %v", err)
+	}
+}
+
+// TestProfileDiscoveryEntries accepts jobs when sessions is inaccessible and skips linked files.
+func TestProfileDiscoveryEntries(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", "")
+	work := filepath.Join(home, ".claude-work")
+	if err := os.MkdirAll(filepath.Join(work, "jobs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeSessionFile(t, filepath.Join(home, "file"), "")
+	for path, target := range map[string]string{
+		".claude-statusline":    "file",
+		".claude-work/sessions": "sessions",
+	} {
+		if err := os.Symlink(target, filepath.Join(home, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	dirs, failed, err := claudeConfigDirs(home)
+	if err != nil || len(failed) != 0 || !slices.Equal(dirs, []string{work}) {
+		t.Errorf("profiles %v, failed %v, error %v", dirs, failed, err)
 	}
 }

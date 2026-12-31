@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ type column int
 const (
 	kindColumn column = iota
 	stateColumn
+	sourceColumn
 	nameColumn
 	dirColumn
 	titleColumn
@@ -24,12 +26,12 @@ const (
 	columnCount
 )
 
-var columnTitles = [columnCount]string{"KIND", "STATE", "NAME", "DIRECTORY", "TITLE", "AGE"}
+var columnTitles = [columnCount]string{"KIND", "STATE", "SOURCE", "NAME", "DIRECTORY", "TITLE", "AGE"}
 
 // shrinkOrder lists the columns that give up width when the table is wider
 // than the screen, the first of the widest giving first. The title column
 // also takes any width left over.
-var shrinkOrder = []column{titleColumn, dirColumn, nameColumn}
+var shrinkOrder = []column{titleColumn, dirColumn, nameColumn, sourceColumn}
 
 const (
 	// minShrunkWidth is the narrowest a shrinking column gets.
@@ -41,13 +43,19 @@ const (
 // cells are a session's values in column order, before fitting them to
 // their columns.
 func (m model) cells(s Session) [columnCount]string {
+	source := s.source()
+	if dir, ok := m.profileDirs[source]; ok && dir == "" {
+		source = filepath.Base(s.ConfigDir) + " " + m.shortenHome(filepath.Dir(s.ConfigDir))
+	}
+
 	return [columnCount]string{
-		kindColumn:  s.Kind,
-		stateColumn: s.Activity(),
-		nameColumn:  s.Name,
-		dirColumn:   m.shortenHome(s.Cwd),
-		titleColumn: s.Title,
-		ageColumn:   formatAge(s.Started(), time.Now()),
+		kindColumn:   s.Kind,
+		stateColumn:  s.Activity(),
+		sourceColumn: source,
+		nameColumn:   s.Name,
+		dirColumn:    m.shortenHome(s.Cwd),
+		titleColumn:  s.Title,
+		ageColumn:    formatAge(s.Started(), time.Now()),
 	}
 }
 
@@ -85,8 +93,19 @@ func (m model) columnWidths() [columnCount]int {
 		}
 		widths[widest]--
 	}
+	// Hide columns once the remaining values would be too short to read.
+	fill := titleColumn
+	for _, c := range []column{titleColumn, dirColumn, ageColumn, kindColumn, stateColumn} {
+		if excess <= 0 {
+			break
+		}
+
+		excess -= widths[c] + cellPadding
+		widths[c] = 0
+		fill = nameColumn
+	}
 	if excess < 0 {
-		widths[titleColumn] -= excess
+		widths[fill] -= excess
 	}
 
 	return widths
@@ -101,7 +120,7 @@ func (m *model) layoutTable() {
 
 	m.table.SetColumns(columns)
 	m.table.SetWidth(m.tableWidth())
-	m.table.SetHeight(max(3, m.height-frameHeight-footerHeight))
+	m.fitTable()
 	m.table.SetRows(m.rows(widths))
 }
 
@@ -112,7 +131,10 @@ func (m model) rows(widths [columnCount]int) []table.Row {
 	rows := make([]table.Row, 0, len(m.sessions))
 	for _, s := range m.sessions {
 		cells := m.cells(s)
-		cells[dirColumn] = truncateLeft(cells[dirColumn], widths[dirColumn])
+		cells[sourceColumn] = truncateLeft(cells[sourceColumn], widths[sourceColumn])
+		if widths[dirColumn] > 0 {
+			cells[dirColumn] = truncateLeft(cells[dirColumn], widths[dirColumn])
+		}
 		rows = append(rows, cells[:])
 	}
 	return rows
@@ -127,11 +149,17 @@ func (m model) shortenHome(path string) string {
 
 // truncateLeft keeps the end of s, which is the informative part of a path.
 func truncateLeft(s string, width int) string {
-	runes := []rune(s)
-	if len(runes) <= width {
+	excess := ansi.StringWidth(s) - width
+	if excess <= 0 {
 		return s
 	}
-	return "..." + string(runes[max(0, len(runes)-width+3):])
+
+	for excess += 3; excess > 0 && s != ""; {
+		cluster, cells := ansi.FirstGraphemeCluster(s, ansi.GraphemeWidth)
+		s = s[len(cluster):]
+		excess -= cells
+	}
+	return "..." + s
 }
 
 // sortSessions orders the sessions by the sort column, the youngest first
@@ -142,7 +170,12 @@ func (m *model) sortSessions() {
 		if m.sortDescending {
 			order = -order
 		}
-		return cmp.Or(order, cmp.Compare(b.StartedAt, a.StartedAt), cmp.Compare(a.SessionID, b.SessionID))
+		return cmp.Or(
+			order,
+			cmp.Compare(b.StartedAt, a.StartedAt),
+			cmp.Compare(a.SessionID, b.SessionID),
+			cmp.Compare(a.ConfigDir, b.ConfigDir),
+		)
 	})
 }
 

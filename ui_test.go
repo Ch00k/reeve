@@ -2,6 +2,10 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -315,7 +319,7 @@ func TestFrameTopEdge(t *testing.T) {
 
 	line := renderedLines(m)[0]
 
-	start := frameBorder.TopLeft + frameBorder.Top + " Claude Code sessions: 2 " + frameBorder.Top
+	start := frameBorder.TopLeft + frameBorder.Top + " Claude Code and Codex sessions: 2 " + frameBorder.Top
 	if !strings.HasPrefix(line, start) || !strings.Contains(line, " sorted by age ascending, refreshed ") ||
 		!strings.HasSuffix(line, frameBorder.Top+frameBorder.TopRight) {
 		t.Errorf("top edge is %q", line)
@@ -492,8 +496,8 @@ func TestTmuxKeyOutsideTmux(t *testing.T) {
 func TestTmuxKeyWithoutTmuxPane(t *testing.T) {
 	t.Setenv("TMUX", "/tmp/tmux-1000/default,1,0")
 	cases := map[string]Session{
-		"Clarify item runs in the background; open it with claude attach a372fa6d": background,
-		"tmp-4f is not running in a tmux pane":                                     interactive,
+		"claude attach a372fa6d":               background,
+		"tmp-4f is not running in a tmux pane": interactive,
 	}
 
 	for want, s := range cases {
@@ -502,7 +506,7 @@ func TestTmuxKeyWithoutTmuxPane(t *testing.T) {
 		next, cmd := m.Update(key("t"))
 		m = next.(model)
 
-		if cmd != nil || !m.statusIsErr || m.status != want {
+		if cmd != nil || m.statusIsErr != (s.Kind == "interactive") || m.status != want {
 			t.Errorf("command %v, status %q (error %v); want %q", cmd != nil, m.status, m.statusIsErr, want)
 		}
 	}
@@ -555,9 +559,243 @@ func TestLongStatusWraps(t *testing.T) {
 	if len(lines) != 30 {
 		t.Fatalf("rendered %d lines, want 30", len(lines))
 	}
-	status := lines[len(lines)-footerHeight : len(lines)-1]
+	status := lines[len(lines)-statusLines-1 : len(lines)-1]
 	joined := strings.Join(strings.Fields(strings.Join(status, " ")), " ")
 	if joined != errText {
 		t.Errorf("status lines %q, want the whole error", status)
+	}
+}
+
+// TestProfileSelection keeps a selected conversation and its messages tied to
+// the same profile when a second profile has the same id.
+func TestProfileSelection(t *testing.T) {
+	work := interactive
+	work.ConfigDir = "/home/u/.claude-work"
+	work.Name = "work"
+	m := sizedModel(t, interactive, work)
+	m = update(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+	m.sortBy(sourceColumn, true)
+	if s, _ := m.selected(); !s.sameSession(work) {
+		t.Fatalf("selected %+v after sorting", s)
+	}
+
+	m = update(t, m, key("m"))
+	m = update(t, m, sessionsMsg{sessions: []Session{interactive}})
+	if m.messages.open {
+		t.Error("messages switched to another profile")
+	}
+
+	m = update(t, m, sessionsMsg{sessions: []Session{interactive, work}})
+	m = update(t, m, key("s"))
+	if m.confirming != stopAction || !m.target.sameSession(interactive) {
+		t.Fatalf("confirmation on %+v", m.target)
+	}
+	m = update(t, m, sessionsMsg{sessions: []Session{work}})
+	if m.confirming != noAction {
+		t.Error("confirmation still open for the missing profile")
+	}
+}
+
+// TestPartialRefresh shows the available sessions and the failed source.
+func TestPartialRefresh(t *testing.T) {
+	m := sizedModel(t, interactive)
+	err := errors.New("profile: claude agents --json: exit status 1")
+	m = update(t, m, sessionsMsg{sessions: []Session{background}, err: err})
+
+	if len(m.sessions) != 1 || !m.sessions[0].sameSession(background) || !m.statusIsErr || m.status != err.Error() {
+		t.Errorf("sessions %+v, status %q", m.sessions, m.status)
+	}
+}
+
+// TestAttachProfile includes the selected config in the attach command.
+func TestAttachProfile(t *testing.T) {
+	t.Setenv("TMUX", "test")
+	t.Setenv("CLAUDE_CONFIG_DIR", "/home/u/.claude")
+	s := background
+	s.ConfigDir = "/home/u/.claude-work"
+	m := update(t, sizedModel(t, s), key("t"))
+
+	if !strings.Contains(m.status, "CLAUDE_CONFIG_DIR='/home/u/.claude-work' claude attach "+s.ID) {
+		t.Errorf("attach hint %q", m.status)
+	}
+}
+
+// TestAttachDefaultProfile unsets a named profile for a default session.
+func TestAttachDefaultProfile(t *testing.T) {
+	t.Setenv("TMUX", "test")
+	t.Setenv("HOME", "/home/u")
+	t.Setenv("CLAUDE_CONFIG_DIR", "/home/u/.claude-work")
+	s := background
+	s.ConfigDir = "/home/u/.claude"
+	m := update(t, sizedModel(t, s), key("t"))
+
+	if !strings.Contains(m.status, "env -u CLAUDE_CONFIG_DIR claude attach "+s.ID) {
+		t.Errorf("attach hint %q", m.status)
+	}
+}
+
+// TestRepeatedRefreshError keeps an action result visible through a failed reload.
+func TestRepeatedRefreshError(t *testing.T) {
+	m := sizedModel(t, background)
+	msg := sessionsMsg{sessions: []Session{background}, err: errors.New("profile unavailable")}
+	m = update(t, m, msg)
+	m = update(t, m, stopFailed)
+	m = update(t, m, msg)
+
+	if m.status != stopFailed.err.Error() || m.confirming != removeAction {
+		t.Errorf("status %q, action %v", m.status, m.confirming)
+	}
+}
+
+// TestFailedProfileRefresh keeps the selected profile's messages until the
+// CLI can report which sessions are still running.
+func TestFailedProfileRefresh(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("REEVE_CLAUDE_CONFIG_DIRS", "")
+	t.Setenv("PATH", t.TempDir())
+	work := interactive
+	work.ConfigDir = filepath.Join(home, ".claude")
+	for _, dir := range []string{work.ConfigDir, filepath.Join(home, ".codex/thread-writer-locks")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	m := update(t, sizedModel(t, work, background), key("m"))
+	m = update(t, m, m.loadCmd())
+	if !m.statusIsErr || !strings.Contains(m.status, work.ConfigDir+": claude agents --json:") ||
+		!m.messages.open || len(m.sessions) != 1 || !m.sessions[0].sameSession(work) || m.sessions[0].Activity() != "unknown" {
+		t.Fatalf("status %q, messages %t, sessions %+v", m.status, m.messages.open, m.sessions)
+	}
+
+	m = update(t, m, sessionsMsg{sessions: []Session{}})
+	if m.messages.open || len(m.sessions) != 0 || m.status != "" {
+		t.Errorf("after recovery: messages %t, sessions %+v, status %q", m.messages.open, m.sessions, m.status)
+	}
+}
+
+// TestUnavailableProfileActions waits for the selected profile to refresh
+// before acting on a saved row or a pending confirmation.
+func TestUnavailableProfileActions(t *testing.T) {
+	t.Setenv("TMUX", "test")
+	work := background
+	work.ConfigDir = "/home/u/.claude-work"
+	m := update(t, sizedModel(t, work), key("s"))
+	m = update(t, m, sessionsMsg{failedProfiles: []string{work.ConfigDir}, err: errors.New("profile unavailable")})
+	if _, cmd := m.Update(key("y")); cmd != nil {
+		t.Error("ran a command on a stale session")
+	}
+
+	m = update(t, m, key("n"))
+	m = update(t, m, key("s"))
+	if m.confirming != noAction || strings.Contains(m.renderHelp(), "stop") ||
+		strings.Contains(m.renderHelp(), "tmux") {
+		t.Errorf("stale session actions %q", m.renderHelp())
+	}
+}
+
+// TestRefreshInFlight coalesces requests while loading and reloads after an action.
+func TestRefreshInFlight(t *testing.T) {
+	m := sizedModel(t, interactive)
+	next, cmd := m.Update(key("r"))
+	if cmd == nil {
+		t.Fatal("manual refresh did not start")
+	}
+
+	m = next.(model)
+	if _, cmd := m.Update(key("r")); cmd != nil {
+		t.Error("overlapping refresh")
+	}
+
+	next, cmd = m.Update(actionDoneMsg{session: interactive, action: stopAction})
+	if cmd != nil {
+		t.Error("action started an overlapping load")
+	}
+	next, cmd = next.Update(sessionsMsg{sessions: []Session{interactive}})
+	if cmd == nil {
+		t.Error("missing reload after action")
+	}
+	if _, cmd = next.Update(sessionsMsg{}); cmd != nil {
+		t.Error("redundant reload")
+	}
+}
+
+// TestNarrowConfirmation identifies the full profile while the table label is shortened.
+func TestNarrowConfirmation(t *testing.T) {
+	work := interactive
+	work.ConfigDir = "/team/.claude-work-production"
+	m := resized(t, sizedModel(t, work), 40)
+	m = update(t, m, key("s"))
+	if !strings.Contains(ansi.Strip(m.render()), work.ConfigDir) {
+		t.Error("profile missing from confirmation")
+	}
+
+	m = update(t, m, sessionsMsg{failedProfiles: []string{work.ConfigDir}, err: errors.New("profile unavailable")})
+	if strings.Contains(m.renderHelp(), "yes") || !strings.Contains(m.renderHelp(), "paused") {
+		t.Errorf("paused prompt %q", m.renderHelp())
+	}
+}
+
+// TestStatusHeight shows every failing profile without moving the help line off screen.
+func TestStatusHeight(t *testing.T) {
+	m := resized(t, sizedModel(t, interactive), 80)
+	m = update(t, m, sessionsMsg{sessions: []Session{interactive}, err: errors.New("one\ntwo\nthree\nfour")})
+
+	lines := renderedLines(m)
+	if len(lines) != 30 || !strings.Contains(lines[0], "sessions: 1") || !strings.Contains(lines[28], "four") {
+		t.Errorf("screen height %d, header %q, status %q", len(lines), lines[0], lines[28])
+	}
+}
+
+// TestCurrentProfileAttach keeps the command usable outside Reeve's environment.
+func TestCurrentProfileAttach(t *testing.T) {
+	t.Setenv("TMUX", "test")
+	work := background
+	work.ConfigDir = "/home/team/long/configuration/path/.claude-work"
+	t.Setenv("CLAUDE_CONFIG_DIR", work.ConfigDir)
+	m := update(t, resized(t, sizedModel(t, work), 40), key("t"))
+	footer := strings.Join(renderedLines(m)[20:], "")
+	if !strings.Contains(footer, work.ID) || !strings.Contains(m.status, "CLAUDE_CONFIG_DIR='"+work.ConfigDir+"'") {
+		t.Errorf("incomplete command %q", m.status)
+	}
+}
+
+// TestBackgroundStopWithoutListing reaches the stop operation even when Claude is unavailable.
+func TestBackgroundStopWithoutListing(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	result := stopCmd(background)().(actionDoneMsg)
+	if !errors.Is(result.err, exec.ErrNotFound) ||
+		!strings.Contains(result.err.Error(), "start the background service") {
+		t.Errorf("background stop error %v", result.err)
+	}
+}
+
+// TestStatusKeepsCursor keeps the selected row visible when the footer grows.
+func TestStatusKeepsCursor(t *testing.T) {
+	var sessions []Session
+	for i := range 40 {
+		sessions = append(sessions, Session{Name: fmt.Sprintf("row%02d", i), SessionID: fmt.Sprint(100 + i)})
+	}
+	m := sizedModel(t, sessions...)
+	m.table.MoveDown(19)
+	m.setStatus(strings.Repeat("failed\n", 12), true)
+	if !strings.Contains(ansi.Strip(m.render()), "row19") {
+		t.Error("selected session scrolled out of view")
+	}
+}
+
+// TestShortConfirmation keeps the end of the profile in a short pane.
+func TestShortConfirmation(t *testing.T) {
+	work := interactive
+	work.ConfigDir = "/personal/" + strings.Repeat("long/", 25) + "work-profile"
+	m := update(t, sizedModel(t, work), tea.WindowSizeMsg{Width: 40, Height: 9})
+	m.setStatus("failed", true)
+	m = update(t, m, key("s"))
+	screen := ansi.Strip(m.render())
+	if !strings.Contains(screen, "personal") || !strings.Contains(screen, "work-profile") {
+		t.Errorf("incomplete profile %q", m.renderStatus())
 	}
 }

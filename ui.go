@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"slices"
@@ -10,16 +11,15 @@ import (
 	"charm.land/bubbles/v2/table"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 const (
 	refreshInterval = 3 * time.Second
 	timeLayout      = "2006-01-02 15:04"
 
-	// footerHeight is the status (statusLines, wrapped) and help lines below
-	// the session list.
-	statusLines  = 3
-	footerHeight = statusLines + 1
+	// The status area expands to fit wrapped commands and refresh errors.
+	statusLines = 3
 
 	// headerSeparatorRow is the screen row of the line under the column
 	// headers: below the frame's top edge and the headers.
@@ -37,8 +37,9 @@ var (
 )
 
 type sessionsMsg struct {
-	sessions []Session
-	err      error
+	failedProfiles []string
+	sessions       []Session
+	err            error
 }
 
 type tickMsg struct{}
@@ -64,20 +65,25 @@ type switchDoneMsg struct {
 }
 
 type model struct {
-	table    table.Model
-	sessions []Session
-	width    int
-	height   int
+	profileDirs map[string]string
+	table       table.Model
+	sessions    []Session
+	width       int
+	height      int
 	// sortColumn and sortDescending order the sessions.
 	sortColumn     column
 	sortDescending bool
 	// confirming is the action awaiting confirmation, on target.
-	confirming  action
-	target      Session
-	status      string
-	statusIsErr bool
-	refreshedAt time.Time
-	home        string
+	confirming     action
+	target         Session
+	status         string
+	statusIsErr    bool
+	loading        bool
+	reload         bool
+	refreshError   string
+	failedProfiles []string
+	refreshedAt    time.Time
+	home           string
 	// messageCount is how many last messages are loaded per session for the
 	// messages window.
 	messageCount int
@@ -97,12 +103,18 @@ func newModel(messageCount int) model {
 	styles.Selected = styles.Selected.Foreground(lipgloss.Color("3"))
 	t.SetStyles(styles)
 
-	return model{table: t, home: home, sortColumn: ageColumn, messageCount: messageCount, darkBackground: true}
+	return model{
+		loading:        true,
+		table:          t,
+		home:           home,
+		sortColumn:     ageColumn,
+		messageCount:   messageCount,
+		darkBackground: true,
+	}
 }
 
 func (m model) loadCmd() tea.Msg {
-	sessions, err := loadSessions(m.messageCount)
-	return sessionsMsg{sessions: sessions, err: err}
+	return loadSessions(m.messageCount)
 }
 
 func tickCmd() tea.Cmd {
@@ -111,9 +123,16 @@ func tickCmd() tea.Cmd {
 
 func stopCmd(s Session) tea.Cmd {
 	return func() tea.Msg {
-		running, err := fetchSessions()
-		if err != nil {
-			return actionDoneMsg{action: stopAction, session: s, err: err}
+		var running []Session
+		if s.Kind == "interactive" {
+			ctx, cancel := context.WithTimeout(context.Background(), serviceStartTimeout)
+			defer cancel()
+
+			var err error
+			running, err = fetchSessions(ctx, s.ConfigDir)
+			if err != nil {
+				return actionDoneMsg{action: stopAction, session: s, err: err}
+			}
 		}
 		return actionDoneMsg{action: stopAction, session: s, err: stopSession(s, running)}
 	}
@@ -143,14 +162,27 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tickMsg:
+		if m.loading {
+			return m, tickCmd()
+		}
+		m.loading = true
 		return m, tea.Batch(m.loadCmd, tickCmd())
 
 	case sessionsMsg:
 		m.applySessions(msg)
+		m.loading, m.reload = m.reload, false
+		if m.loading {
+			return m, m.loadCmd
+		}
 		return m, nil
 
 	case actionDoneMsg:
 		m.applyActionResult(msg)
+		if m.loading {
+			m.reload = true
+			return m, nil
+		}
+		m.loading = true
 		return m, m.loadCmd
 
 	case switchDoneMsg:
@@ -175,6 +207,7 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m.confirmAction()
 		case "n", "esc":
 			m.confirming = noAction
+			m.fitTable()
 		}
 		return m, nil
 	}
@@ -187,6 +220,10 @@ func (m model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "q":
 		return m, tea.Quit
 	case "r":
+		if m.loading {
+			return m, nil
+		}
+		m.loading = true
 		return m, m.loadCmd
 	case "s":
 		m.askToStop()
@@ -220,7 +257,7 @@ func (m *model) sortBy(c column, descending bool) {
 	m.layoutTable()
 
 	if ok {
-		m.selectSession(selected.SessionID)
+		m.selectSession(selected)
 	}
 }
 
@@ -233,16 +270,31 @@ func (m model) selected() (Session, bool) {
 	return m.sessions[cursor], true
 }
 
+func (m model) canControl(s Session) bool {
+	return !s.Codex && !slices.Contains(m.failedProfiles, s.ConfigDir)
+}
+
 // goToPane moves the tmux client this program runs in to the tmux pane of the
 // selected session. Outside tmux it does nothing.
 func (m *model) goToPane() tea.Cmd {
 	s, ok := m.selected()
-	if !ok || !insideTmux() {
+	if !ok || !m.canControl(s) || !insideTmux() {
 		return nil
 	}
 
 	if s.Kind == "background" {
-		m.setStatus(fmt.Sprintf("%s runs in the background; open it with claude attach %s", s.Name, s.ID), true)
+		command := "claude attach " + s.ID
+		if s.ConfigDir != "" {
+			dir, _ := claudeConfigDir()
+			isDefault := defaultClaudeProfile(s.ConfigDir)
+			if isDefault && dir != s.ConfigDir {
+				command = "env -u CLAUDE_CONFIG_DIR " + command
+			} else if !isDefault || os.Getenv("CLAUDE_CONFIG_DIR") != "" {
+				quoted := strings.ReplaceAll(s.ConfigDir, "'", `'\''`)
+				command = fmt.Sprintf("CLAUDE_CONFIG_DIR='%s' %s", quoted, command)
+			}
+		}
+		m.setStatus(command, false)
 		return nil
 	}
 	if s.TmuxPane == "" {
@@ -263,7 +315,14 @@ func (m *model) applySwitchResult(msg switchDoneMsg) {
 
 func (m *model) askToStop() {
 	if s, ok := m.selected(); ok {
-		m.confirming, m.target = stopAction, s
+		if s.Codex {
+			m.setStatus("Codex sessions are read-only", true)
+			return
+		}
+		if m.canControl(s) {
+			m.confirming, m.target = stopAction, s
+			m.fitTable()
+		}
 	}
 }
 
@@ -272,11 +331,17 @@ func (m *model) askToStop() {
 // table shows it.
 func (m *model) askToRemove(s Session) {
 	m.confirming, m.target = removeAction, s
+	m.fitTable()
 	m.messages = messagesWindow{}
-	m.selectSession(s.SessionID)
+	m.selectSession(s)
 }
 
 func (m model) confirmAction() (tea.Model, tea.Cmd) {
+	if !m.canControl(m.target) {
+		m.setStatus(m.refreshError, true)
+		return m, nil
+	}
+
 	confirmed, s := m.confirming, m.target
 	m.confirming = noAction
 
@@ -290,38 +355,71 @@ func (m model) confirmAction() (tea.Model, tea.Cmd) {
 
 func (m *model) setStatus(text string, isErr bool) {
 	m.status, m.statusIsErr = text, isErr
+	m.fitTable()
 }
 
 // applySessions shows a fresh session list in the sort order, keeping the
 // cursor on the session it was on.
 func (m *model) applySessions(msg sessionsMsg) {
 	if msg.err != nil {
-		m.setStatus(msg.err.Error(), true)
-		return
+		if text := msg.err.Error(); text != m.refreshError {
+			m.refreshError = text
+			m.setStatus(text, true)
+		}
+		for _, s := range m.sessions {
+			if !s.Codex && slices.Contains(msg.failedProfiles, s.ConfigDir) {
+				s.Status, s.State = "unknown", "unknown"
+				msg.sessions = append(msg.sessions, s)
+			}
+		}
+		if msg.sessions == nil {
+			return
+		}
+	} else if m.refreshError != "" {
+		if m.status == m.refreshError {
+			m.setStatus("", false)
+		}
+		m.refreshError = ""
 	}
 
+	m.failedProfiles = msg.failedProfiles
 	previous, hadSelection := m.selected()
 	m.sessions = msg.sessions
+	// A shared label needs the profile path in the source column.
+	m.profileDirs = make(map[string]string)
+	for _, s := range m.sessions {
+		if s.Codex || s.ConfigDir == "" {
+			continue
+		}
+
+		source := s.source()
+		if dir, ok := m.profileDirs[source]; ok && dir != s.ConfigDir {
+			m.profileDirs[source] = ""
+		} else {
+			m.profileDirs[source] = s.ConfigDir
+		}
+	}
 	m.refreshedAt = time.Now()
 	m.sortSessions()
 	m.layoutTable()
 
-	if !hadSelection || !m.selectSession(previous.SessionID) {
+	if !hadSelection || !m.selectSession(previous) {
 		// The table's cursor is -1 while it has no rows and stays there when rows arrive.
 		m.table.SetCursor(max(0, m.table.Cursor()))
 	}
 
 	m.refreshMessages()
-	if m.confirming != noAction && !m.listed(m.target.SessionID) {
+	if m.confirming != noAction && !m.listed(m.target) {
 		m.confirming = noAction
+		m.fitTable()
 	}
 }
 
-// selectSession moves the cursor to the session with sessionID, reporting
+// selectSession moves the cursor to the target session, reporting
 // whether it is listed.
-func (m *model) selectSession(sessionID string) bool {
+func (m *model) selectSession(target Session) bool {
 	for i, s := range m.sessions {
-		if s.SessionID == sessionID {
+		if s.sameSession(target) {
 			m.table.SetCursor(i)
 			return true
 		}
@@ -329,8 +427,8 @@ func (m *model) selectSession(sessionID string) bool {
 	return false
 }
 
-func (m model) listed(sessionID string) bool {
-	return slices.ContainsFunc(m.sessions, func(s Session) bool { return s.SessionID == sessionID })
+func (m model) listed(target Session) bool {
+	return slices.ContainsFunc(m.sessions, func(s Session) bool { return s.sameSession(target) })
 }
 
 // applyActionResult reports how an action went. A background session that
@@ -357,8 +455,11 @@ func (m *model) applyActionResult(msg actionDoneMsg) {
 	m.setStatus(fmt.Sprintf("Sent SIGTERM to %s (pid %d)", msg.session.Name, msg.session.PID), false)
 }
 
-func roleLabel(role string) string {
+func (s Session) roleLabel(role string) string {
 	if role == "assistant" {
+		if s.Codex {
+			return "codex"
+		}
 		return "claude"
 	}
 	return "you"
@@ -374,16 +475,22 @@ func formatTime(t time.Time) string {
 func (m model) View() tea.View {
 	v := tea.NewView(m.render())
 	v.AltScreen = true
-	v.WindowTitle = "Claude Code sessions"
+	v.WindowTitle = "Claude Code and Codex sessions"
 	return v
 }
 
 // render draws the whole screen, with the messages window over it when open.
 func (m model) render() string {
-	label := titleStyle.Render(fmt.Sprintf("Claude Code sessions: %d", len(m.sessions)))
+	label := titleStyle.Render(fmt.Sprintf("Claude Code and Codex sessions: %d", len(m.sessions)))
 	info := m.sortDescription()
 	if !m.refreshedAt.IsZero() {
 		info += ", refreshed " + m.refreshedAt.Format("15:04:05")
+	}
+	if lipgloss.Width(label)+lipgloss.Width(info)+8 > m.width {
+		label = titleStyle.Render(fmt.Sprintf("sessions: %d", len(m.sessions)))
+		if lipgloss.Width(label)+lipgloss.Width(info)+8 > m.width {
+			info = m.sortDescription()
+		}
 	}
 	list := renderFrame(m.table.View(), m.width, 0, listBorderColor, label, dimStyle.Render(info), "")
 
@@ -412,17 +519,45 @@ func (m model) render() string {
 	return lipgloss.NewCompositor(lipgloss.NewLayer(screen), lipgloss.NewLayer(window).X(x).Y(y).Z(1)).Render()
 }
 
-// renderStatus draws the status wrapped to the screen width in exactly
-// statusLines lines.
+// fitTable keeps the help line and at least one session row on screen.
+func (m *model) fitTable() {
+	height := m.table.Height()
+	m.table.SetHeight(max(3, m.height-frameHeight-len(m.renderStatus())-1))
+	if cursor := m.table.Cursor(); m.table.Height() != height && cursor >= 0 {
+		m.table.GotoTop()
+		m.table.MoveDown(cursor)
+	}
+}
+
+// renderStatus shows the profile before a destructive action, keeping both ends of long paths.
 func (m model) renderStatus() []string {
-	style := lipgloss.NewStyle()
-	if m.statusIsErr {
-		style = errorStyle
+	style := lipgloss.NewStyle().Width(max(1, m.width))
+	limit := max(statusLines, m.height-frameHeight-4)
+	var lines []string
+	if m.confirming != noAction && m.target.ConfigDir != "" {
+		path := m.shortenHome(m.target.ConfigDir)
+		lines = strings.Split(style.Render(path), "\n")
+		available := limit
+		if m.status != "" {
+			available--
+		}
+		if len(lines) > available {
+			lines = []string{ansi.Truncate(path, m.width, "..."), truncateLeft(path, m.width)}
+		}
+	}
+	if m.status != "" {
+		if m.statusIsErr {
+			style = errorStyle.Width(max(1, m.width))
+		}
+		lines = append(lines, strings.Split(style.Render(m.status), "\n")...)
 	}
 
-	lines := make([]string, statusLines)
-	if m.status != "" {
-		copy(lines, strings.Split(style.Width(max(1, m.width)).Render(m.status), "\n"))
+	if len(lines) > limit {
+		lines[limit-1] = fmt.Sprintf("... %d more lines", len(lines)-limit+1)
+		lines = lines[:limit]
+	}
+	for len(lines) < statusLines {
+		lines = append(lines, "")
 	}
 	return lines
 }
@@ -430,6 +565,11 @@ func (m model) renderStatus() []string {
 // renderHelp draws the bottom line: the keys that apply, or the pending
 // action's question with the keys that answer it.
 func (m model) renderHelp() string {
+	if m.confirming != noAction && !m.canControl(m.target) {
+		paused := promptStyle.Render("Action paused until profile refreshes")
+		return paused + "  " + renderKeyHints(keyHint{"n/esc", "cancel"})
+	}
+
 	answers := renderKeyHints(keyHint{"y/enter", "yes"}, keyHint{"n/esc", "cancel"})
 	switch m.confirming {
 	case stopAction:
@@ -446,10 +586,13 @@ func (m model) renderHelp() string {
 	}
 
 	hints := []keyHint{{"up/down", "select"}, {"o", "sort"}, {"O", "reverse"}, {"m", "messages"}}
-	if insideTmux() {
-		hints = append(hints, keyHint{"t", "go to tmux pane"})
+	if s, _ := m.selected(); m.canControl(s) {
+		if insideTmux() {
+			hints = append(hints, keyHint{"t", "go to tmux pane"})
+		}
+		hints = append(hints, keyHint{"s", "stop"})
 	}
-	hints = append(hints, keyHint{"s", "stop"}, keyHint{"r", "refresh"}, keyHint{"q", "quit"})
+	hints = append(hints, keyHint{"r", "refresh"}, keyHint{"q", "quit"})
 	return renderKeyHints(hints...)
 }
 

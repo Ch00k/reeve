@@ -88,7 +88,8 @@ func TestMessagesWindowScrolls(t *testing.T) {
 	if len(lines) != 30 {
 		t.Errorf("rendered %d lines, want 30", len(lines))
 	}
-	if !strings.Contains(lines[0], "Claude Code sessions") || !strings.HasPrefix(lines[29], "up/down scroll") {
+	if !strings.Contains(lines[0], "Claude Code and Codex sessions") ||
+		!strings.HasPrefix(lines[29], "up/down scroll") {
 		t.Errorf("window covers the title or help line: %q, %q", lines[0], lines[29])
 	}
 

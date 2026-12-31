@@ -1,5 +1,5 @@
-// reeve shows the Claude Code sessions running on this machine and stops
-// them on request.
+// reeve lists running Claude Code and Codex sessions and stops Claude Code
+// sessions on request.
 package main
 
 import (
