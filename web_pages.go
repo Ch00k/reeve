@@ -2,8 +2,11 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"fmt"
 	"html/template"
+	"io"
 	"io/fs"
 	"log"
 	"net/http"
@@ -19,7 +22,13 @@ var webTemplates = template.Must(template.ParseFS(webFiles, "web/templates/*.htm
 func webPages(shared *snapshots) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-		renderPage(w, "sessions.html", newSessionsPage(shared.current()))
+		renderPage(w, http.StatusOK, "sessions.html", newSessionsPage(shared.current()))
+	})
+	mux.HandleFunc("GET /panes/{id}", func(w http.ResponseWriter, r *http.Request) {
+		servePane(w, shared.current(), r.PathValue("id"))
+	})
+	mux.HandleFunc("GET /panes/{id}/updates", func(w http.ResponseWriter, r *http.Request) {
+		renderUpdate(w, r, "pane", newPanePart(shared.current(), r.PathValue("id")))
 	})
 	mux.HandleFunc("GET /static/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := "web/static/" + r.PathValue("name")
@@ -33,15 +42,50 @@ func webPages(shared *snapshots) http.Handler {
 	return mux
 }
 
-func renderPage(w http.ResponseWriter, name string, data any) {
+// renderPage answers with a whole page.
+func renderPage(w http.ResponseWriter, status int, name string, data any) {
 	var page bytes.Buffer
 	if err := webTemplates.ExecuteTemplate(&page, name, data); err != nil {
-		log.Print(err)
-		http.Error(w, "This page could not be made.", http.StatusInternalServerError)
+		renderError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
 	_, _ = page.WriteTo(w)
+}
+
+func renderError(w http.ResponseWriter, err error) {
+	log.Print(err)
+	http.Error(w, "This page could not be made.", http.StatusInternalServerError)
+}
+
+// renderPart makes the part of a page that the browser replaces while the page
+// is open. It holds its own digest, which the browser sends along when it asks
+// for the next version.
+func renderPart(name string, data any) (part template.HTML, digest string, err error) {
+	var content bytes.Buffer
+	if err := webTemplates.ExecuteTemplate(&content, name, data); err != nil {
+		return "", "", err
+	}
+	digest = fmt.Sprintf("%x", sha256.Sum256(content.Bytes()))
+	fmt.Fprintf(&content, `<input type="hidden" id="shown" name="shown" value="%s">`, digest)
+	return template.HTML(content.String()), digest, nil //nolint:gosec // the template has escaped it
+}
+
+// renderUpdate answers with a part of a page, or with 204 if the browser shows
+// the same already.
+func renderUpdate(w http.ResponseWriter, r *http.Request, name string, data any) {
+	part, digest, err := renderPart(name, data)
+	if err != nil {
+		renderError(w, err)
+		return
+	}
+	if r.FormValue("shown") == digest {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = io.WriteString(w, string(part))
 }
 
 // sessionsPage lists the windows of each tmux session with their panes, in
@@ -68,6 +112,7 @@ type windowView struct {
 // foreground can't be read.
 type paneView struct {
 	Index     int
+	Address   string
 	Directory string
 	Command   string
 	Exited    bool
@@ -82,11 +127,8 @@ type paneView struct {
 
 func newSessionsPage(s snapshot) sessionsPage {
 	page := sessionsPage{Error: s.err}
-	switch {
-	case s.missing["tmux"]:
-		page.Notices = append(page.Notices, "tmux was not found in the PATH of this server.")
-	case len(s.tmux) == 0 && !s.tmuxFailed:
-		page.Notices = append(page.Notices, "No tmux session is running.")
+	if notice := s.tmuxNotice(); notice != "" {
+		page.Notices = append(page.Notices, notice)
 	}
 	switch {
 	case s.missing["claude"] && s.missing["codex"]:
@@ -110,7 +152,12 @@ func newSessionsPage(s snapshot) sessionsPage {
 }
 
 func newPaneView(s snapshot, pane tmuxPane) paneView {
-	view := paneView{Index: pane.index, Directory: pane.directory, Exited: pane.pid == 0}
+	view := paneView{
+		Index:     pane.index,
+		Address:   paneAddress(pane.id),
+		Directory: pane.directory,
+		Exited:    pane.pid == 0,
+	}
 	foreground := s.panes[pane.id].foreground
 	if !foreground.isAgent() {
 		view.Command = foreground.name

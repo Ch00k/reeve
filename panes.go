@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -48,6 +50,31 @@ func terminalPanes(sessions []tmuxSession) ([]terminalPane, error) {
 		}
 	}
 	return panes, nil
+}
+
+// isIdleShell reports whether the pane's own shell is at its prompt. A script
+// or a shell started inside it is another process.
+func (p terminalPane) isIdleShell() bool {
+	if p.foreground.pid != p.pid || !isShell(p.foreground.name) {
+		return false
+	}
+	canonical, err := canonicalMode(p.terminal)
+	return err == nil && !canonical
+}
+
+// isShell reports whether a program is a shell of this system. bash, zsh and
+// fish count also if /etc/shells doesn't have them, as with Homebrew.
+func isShell(name string) bool {
+	if name == "bash" || name == "zsh" || name == "fish" {
+		return true
+	}
+	shells, _ := os.ReadFile("/etc/shells") // a system can be without the file
+	for line := range strings.Lines(string(shells)) {
+		if path := strings.TrimSpace(line); strings.HasPrefix(path, "/") && filepath.Base(path) == name {
+			return true
+		}
+	}
+	return false
 }
 
 // claudePane finds the pane whose terminal the Claude Code process has. A

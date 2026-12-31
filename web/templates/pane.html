@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/htmx.min.js" defer></script>
+<script src="/static/live.js" defer></script>
+</head>
+<body>
+<main class="app">
+<div class="live" data-every="1000" hx-get="{{.Updates}}" hx-trigger="update" hx-swap="innerMorph" hx-include="#shown" hx-sync="this:drop" hx-config="timeout:10s">{{.Part}}</div>
+<p class="note offline" role="status" hidden>Connection lost. Trying again.</p>
+</main>
+</body>
+</html>
+
+{{define "pane"}}
+{{- if .Missing}}<div class="shell"><h2>{{.Missing}}</h2>
+{{with .Error}}<p class="error" role="alert">{{.}}</p>
+{{end}}<p><a href="/">All sessions</a></p></div>
+{{else}}<header class="bar"><a class="back" href="/" aria-label="All sessions"></a><div><b>{{.Window}}</b><small>{{.Session}}</small></div></header>
+<nav class="tabs" aria-label="Panes">
+{{- range .Tabs}}<a href="{{.Address}}"{{if .Current}} aria-current="page"{{end}}>
+{{- if .Waiting}}<span class="waiting" role="img" aria-label="Waiting"></span>
+{{- else if .Working}}<span class="working" role="img" aria-label="Working"></span>{{end}}{{.Index}} {{.Label}}</a>{{end}}</nav>
+{{with .Error}}<p class="note error" role="alert">{{.}}</p>
+{{end}}<div class="scroll">
+{{- if .State}}<div class="shell"><h2>{{.State}}</h2><code>{{.Directory}}</code></div>
+{{- else}}<pre>
+{{.Screen}}</pre>{{end}}</div>
+{{end}}{{end}}

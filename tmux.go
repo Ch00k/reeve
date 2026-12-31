@@ -178,6 +178,12 @@ func capturePane(pane string) (string, error) {
 	return tmuxOutput("capture-pane", "-p", "-J", "-t", pane)
 }
 
+// isPaneGone recognises the errors of tmux for a pane that has closed, which the
+// server ends with if it was the last one.
+func isPaneGone(err error) bool {
+	return noTmuxSessions(err) || err != nil && strings.Contains(err.Error(), "can't find pane")
+}
+
 // withoutBoxLines removes the lines of a screen that hold only box-drawing
 // characters, such as the edges of a box.
 func withoutBoxLines(screen string) string {

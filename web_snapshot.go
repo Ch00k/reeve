@@ -18,13 +18,41 @@ type snapshot struct {
 	tmuxFailed bool
 	// panes has the panes in which a program runs, by their id, and shown the
 	// session of the agent in the foreground of a pane, if it is known.
-	panes    map[string]terminalPane
-	shown    map[string]Session
+	panes map[string]terminalPane
+	shown map[string]Session
+	// idle has the panes whose shell is at its prompt.
+	idle     map[string]bool
 	sessions []Session
 	err      error
 	// missing has the programs that are not installed: tmux, claude or codex.
 	missing map[string]bool
 	readAt  time.Time
+}
+
+// tmuxNotice says why there are no panes, or "" if there are some or tmux
+// failed.
+func (s snapshot) tmuxNotice() string {
+	switch {
+	case s.missing["tmux"]:
+		return "tmux was not found in the PATH of this server."
+	case len(s.tmux) == 0 && !s.tmuxFailed:
+		return "No tmux session is running."
+	}
+	return ""
+}
+
+// findPane finds a pane by its id, with the session and window it is in.
+func (s snapshot) findPane(id string) (session tmuxSession, window tmuxWindow, pane tmuxPane, found bool) {
+	for _, session := range s.tmux {
+		for _, window := range session.windows {
+			for _, pane := range window.panes {
+				if pane.id == id {
+					return session, window, pane, true
+				}
+			}
+		}
+	}
+	return
 }
 
 // runsClaude reports whether Claude Code is in the foreground of a pane.
@@ -46,6 +74,7 @@ func readSnapshot(previous []Session) snapshot {
 		tmuxFailed: listed.tmuxFailed,
 		panes:      make(map[string]terminalPane),
 		shown:      make(map[string]Session),
+		idle:       make(map[string]bool),
 		sessions:   listed.withLastKnown(previous),
 		err:        listed.err,
 		missing:    make(map[string]bool),
@@ -53,6 +82,7 @@ func readSnapshot(previous []Session) snapshot {
 
 	for _, pane := range listed.panes {
 		s.panes[pane.id] = pane
+		s.idle[pane.id] = pane.isIdleShell()
 		if i := slices.IndexFunc(s.sessions, pane.shows); i >= 0 {
 			s.shown[pane.id] = s.sessions[i]
 		}
