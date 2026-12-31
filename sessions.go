@@ -225,6 +225,9 @@ func claudeCommand(ctx context.Context, configDir string, args ...string) *exec.
 func fetchSessions(ctx context.Context, configDir string) ([]Session, error) {
 	cmd := claudeCommand(ctx, configDir, "agents", "--json")
 	cmd.WaitDelay = time.Second
+	// In this app's session, the command would look like Claude Code running in
+	// the app's own terminal.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("claude agents --json: %w", ctx.Err())

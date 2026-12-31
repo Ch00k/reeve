@@ -6,7 +6,6 @@ import (
 	"embed"
 	"fmt"
 	"html/template"
-	"io"
 	"io/fs"
 	"log"
 	"net/http"
@@ -28,7 +27,8 @@ func webPages(shared *snapshots) http.Handler {
 		servePane(w, shared.current(), r.PathValue("id"))
 	})
 	mux.HandleFunc("GET /panes/{id}/updates", func(w http.ResponseWriter, r *http.Request) {
-		renderUpdate(w, r, "pane", newPanePart(shared.current(), r.PathValue("id")))
+		part := newPanePart(shared.current(), r.PathValue("id"))
+		renderUpdate(w, r, part.title(), "pane", part)
 	})
 	mux.HandleFunc("GET /static/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := "web/static/" + r.PathValue("name")
@@ -72,9 +72,9 @@ func renderPart(name string, data any) (part template.HTML, digest string, err e
 	return template.HTML(content.String()), digest, nil //nolint:gosec // the template has escaped it
 }
 
-// renderUpdate answers with a part of a page, or with 204 if the browser shows
-// the same already.
-func renderUpdate(w http.ResponseWriter, r *http.Request, name string, data any) {
+// renderUpdate answers with a part of a page and the page's title, or with 204
+// if the browser shows the same part already.
+func renderUpdate(w http.ResponseWriter, r *http.Request, title, name string, data any) {
 	part, digest, err := renderPart(name, data)
 	if err != nil {
 		renderError(w, err)
@@ -85,7 +85,7 @@ func renderUpdate(w http.ResponseWriter, r *http.Request, name string, data any)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = io.WriteString(w, string(part))
+	_, _ = fmt.Fprintf(w, "<title>%s</title>%s", template.HTMLEscapeString(title), part)
 }
 
 // sessionsPage lists the windows of each tmux session with their panes, in

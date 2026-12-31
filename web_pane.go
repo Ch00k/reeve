@@ -3,13 +3,19 @@ package main
 import (
 	"html/template"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
-// paneAddress is the path of a pane's page. tmux starts the id of a pane with
-// a percent sign, which an address would have to escape.
+// paneNumber is the id of a pane without the percent sign that tmux starts it
+// with, which an address would have to escape.
+func paneNumber(id string) string {
+	return strings.TrimPrefix(id, "%")
+}
+
+// paneAddress is the path of a pane's page.
 func paneAddress(id string) string {
-	return "/panes/" + strings.TrimPrefix(id, "%")
+	return "/panes/" + paneNumber(id)
 }
 
 // panePage is the page of a pane. The browser replaces its Part with what it
@@ -36,6 +42,7 @@ type panePart struct {
 
 // paneTab leads to a pane of the same window.
 type paneTab struct {
+	Number  string
 	Address string
 	Index   int
 	Label   string
@@ -53,12 +60,19 @@ func servePane(w http.ResponseWriter, s snapshot, number string) {
 		return
 	}
 
-	page := panePage{Title: content.Window, Updates: paneAddress(number) + "/updates", Part: part}
+	page := panePage{Title: content.title(), Updates: "/panes/" + url.PathEscape(number) + "/updates", Part: part}
 	status := http.StatusOK
 	if content.Missing != "" {
-		page.Title, status = "Pane not found", http.StatusNotFound
+		status = http.StatusNotFound
 	}
 	renderPage(w, status, "pane.html", page)
+}
+
+func (p panePart) title() string {
+	if p.Missing != "" {
+		return "Pane not found"
+	}
+	return p.Window
 }
 
 func newPanePart(s snapshot, number string) panePart {
@@ -71,6 +85,7 @@ func newPanePart(s snapshot, number string) panePart {
 	for _, other := range window.panes {
 		status := s.shown[other.id].Status
 		part.Tabs = append(part.Tabs, paneTab{
+			Number:  paneNumber(other.id),
 			Address: paneAddress(other.id),
 			Index:   other.index,
 			Label:   paneLabel(other, s.panes[other.id].foreground),
@@ -80,22 +95,34 @@ func newPanePart(s snapshot, number string) panePart {
 		})
 	}
 
-	foreground := s.panes[pane.id].foreground
-	switch {
-	case pane.pid == 0:
+	if pane.pid == 0 {
 		part.State = "Exited"
-	case foreground.isAgent():
-		screen, err := capturePane(pane.id)
-		if isPaneGone(err) {
+		return part
+	}
+	current, err := currentPane(pane)
+	if err == nil && current.foreground.isAgent() {
+		screen, captureErr := capturePane(pane.id)
+		if isPaneGone(captureErr) {
 			return missingPane(s)
 		}
-		part.Screen, part.Error = strings.TrimRight(withoutBoxLines(screen), " \n"), err
-	case s.idle[pane.id]:
-		part.State = "Idle shell"
-	case foreground.name == "":
+		agent := current.foreground.pid
+		if current, err = currentPane(pane); err == nil && current.foreground.pid == agent {
+			part.Screen, part.Error = strings.TrimRight(withoutBoxLines(screen), " \n"), captureErr
+			return part
+		}
+		// The agent has ended meanwhile, so the screen can be that of its shell.
+	}
+
+	part.Error = err
+	switch {
+	case err == nil && len(current.processes) == 0:
+		part.State = "Exited"
+	case current.foreground.name == "":
 		part.State = "Unknown command"
+	case current.isIdleShell():
+		part.State = "Idle shell"
 	default:
-		part.State = "Running " + foreground.name
+		part.State = "Running " + current.foreground.name
 	}
 	return part
 }

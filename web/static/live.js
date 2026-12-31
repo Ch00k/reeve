@@ -12,20 +12,20 @@ for (const part of document.querySelectorAll('[data-every]')) {
 const scrollBox = () => document.querySelector('.scroll');
 const scrollToEnd = () => scrollBox()?.scrollTo(0, scrollBox().scrollHeight);
 
-// An update leaves the page scrolled where it was, or to the end if it was
-// there.
-let wasAtEnd;
-document.addEventListener('htmx:before:swap', () => {
-  const box = scrollBox();
-  wasAtEnd = !box || box.scrollTop + box.clientHeight > box.scrollHeight - 2;
-});
-document.addEventListener('htmx:after:swap', () => {
-  if (wasAtEnd) scrollToEnd();
-});
+// The page stays scrolled where it is, or at the end once the reader is there.
+let atEnd = true;
+document.addEventListener('scroll', ({ target }) => {
+  if (target === scrollBox()) atEnd = target.scrollTop + target.clientHeight > target.scrollHeight - 2;
+}, true);
+const keepAtEnd = () => {
+  if (atEnd) scrollToEnd();
+};
+document.addEventListener('htmx:after:swap', keepAtEnd);
+addEventListener('resize', keepAtEnd);
 
 const offline = document.querySelector('.offline');
 document.addEventListener('htmx:error', () => { offline.hidden = false; });
-document.addEventListener('htmx:after:request', () => { offline.hidden = true; });
+document.addEventListener('htmx:after:request', ({ detail }) => { offline.hidden = detail.ctx.response.status < 400; });
 
 document.querySelector('.tabs [aria-current]')?.scrollIntoView({ inline: 'center' });
 scrollToEnd();

@@ -52,6 +52,15 @@ func terminalPanes(sessions []tmuxSession) ([]terminalPane, error) {
 	return panes, nil
 }
 
+// currentPane reads the processes of a pane, which has none once its program
+// has ended.
+func currentPane(pane tmuxPane) (terminalPane, error) {
+	all, err := terminalProcesses()
+	processes := slices.DeleteFunc(all, func(p process) bool { return p.session != pane.pid })
+	foreground, _ := foregroundProcess(processes, pane.pid)
+	return terminalPane{tmuxPane: pane, processes: processes, foreground: foreground}, err
+}
+
 // isIdleShell reports whether the pane's own shell is at its prompt. A script
 // or a shell started inside it is another process.
 func (p terminalPane) isIdleShell() bool {

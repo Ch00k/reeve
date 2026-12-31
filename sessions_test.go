@@ -394,6 +394,19 @@ func requireClaude(t *testing.T) {
 	}
 }
 
+// TestListingSession runs claude agents in a session of its own. In the app's,
+// it would count as an agent in the app's own pane.
+func TestListingSession(t *testing.T) {
+	installClaude(t, `echo "[{\"pid\":$$,\"name\":\"$(/bin/ps -o pgid= -p $$)\"}]"`)
+	sessions, err := fetchSessions(t.Context(), "")
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("sessions %v, error %v", sessions, err)
+	}
+	if group := strings.TrimSpace(sessions[0].Name); group != strconv.Itoa(sessions[0].PID) {
+		t.Errorf("process %d is in group %s", sessions[0].PID, group)
+	}
+}
+
 // installClaude makes a shell script the only program in PATH, as claude.
 func installClaude(t *testing.T, script string) {
 	t.Helper()

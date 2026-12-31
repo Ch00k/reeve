@@ -81,11 +81,11 @@ func TestPanePage(t *testing.T) {
 		`hx-get="/panes/0/updates"`,
 		`href="/"`,
 		"<b>&lt;b&gt;api&lt;/b&gt;</b><small>work</small>",
-		`<a href="/panes/0" aria-current="page"><span class="waiting" role="img" aria-label="Waiting"></span>0 Claude</a>`,
+		`<a id="tab-0" href="/panes/0" aria-current="page"><span class="waiting" role="img" aria-label="Waiting"></span>0 Claude</a>`,
 		"<pre>\nRun &lt;make&gt;?\n 1. Yes\n 2. No</pre>",
 	)
 	for id, label := range map[string]string{shell: "bash", busy: "cat", ended: "exited"} {
-		link := regexp.MustCompile(fmt.Sprintf(`<a href="%s">[1-3] %s</a>`, paneAddress(id), label))
+		link := regexp.MustCompile(fmt.Sprintf(`href="%s">[1-3] %s</a>`, paneAddress(id), label))
 		if !link.MatchString(page) {
 			t.Errorf("no link %s in %s", link, page)
 		}
@@ -100,10 +100,10 @@ func TestPanePage(t *testing.T) {
 		}
 	}
 
-	// A command that runs in the shell itself, and a shell started in it.
+	// A command that runs in the shell itself, and a shell started in it. The
+	// page of a pane does not wait for the next snapshot.
 	runTmux(t, "send-keys", "-t", shell, "read", "Enter")
 	waitFor(t, "read in the shell", func() bool { return isCanonical(t, findPane(t, shell)) })
-	expire(shared)
 	requireInOrder(t, openPane(t, shared, shell), "<h2>Running bash</h2>")
 
 	runTmux(t, "send-keys", "-t", shell, "Enter", "bash --noprofile --norc", "Enter")
@@ -112,15 +112,37 @@ func TestPanePage(t *testing.T) {
 		foreground := foregroundOf(t, pane)
 		return foreground.name == "bash" && foreground.pid != pane.pid && !isCanonical(t, pane)
 	})
-	expire(shared)
 	requireInOrder(t, openPane(t, shared, shell), "<h2>Running bash</h2>")
+}
+
+// TestEndedAgent shows no screen once the agent has ended, also while the
+// snapshot still has it.
+func TestEndedAgent(t *testing.T) {
+	requireProgram(t, "bash")
+	bin := filepath.Join(installStandIns(t), "bin")
+	pane := startTmux(t, "env", "bash", "--noprofile", "--norc")
+	startAgent(t, pane, filepath.Join(bin, "claude"), 0)
+	installAgents(t)
+
+	shared := &snapshots{}
+	requireInOrder(t, openPane(t, shared, pane), "<pre>")
+	runTmux(t, "send-keys", "-t", pane, "C-d")
+	waitFor(t, "the prompt", func() bool {
+		p := findPane(t, pane)
+		return foregroundOf(t, p).pid == p.pid && !isCanonical(t, p)
+	})
+	page := openPane(t, shared, pane)
+	requireInOrder(t, page, "0 Claude</a>", "<h2>Idle shell</h2>")
+	if strings.Contains(page, "<pre>") {
+		t.Errorf("the screen of the shell in %s", page)
+	}
 }
 
 // TestPaneUpdate answers with the changed part of a pane's page, and with
 // nothing while the browser shows the current one.
 func TestPaneUpdate(t *testing.T) {
 	bin := filepath.Join(installStandIns(t), "bin")
-	pane := startTmux(t, "env", filepath.Join(bin, "codex"))
+	pane := startTmux(t, "-n", "<parts>", "env", filepath.Join(bin, "codex"))
 	waitForAgent(t, pane, "codex", 0)
 	installAgents(t)
 
@@ -144,15 +166,16 @@ func TestPaneUpdate(t *testing.T) {
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "<html") {
 		t.Errorf("changed: status %d, %s", w.Code, w.Body)
 	}
-	requireInOrder(t, w.Body.String(), "Codex</a>", "Sorting the parts")
+	requireInOrder(t, w.Body.String(), "<title>&lt;parts&gt;</title>", "Codex</a>", "Sorting the parts")
 	if w := get(shared, updates+shown(w.Body.String())); w.Code != http.StatusNoContent {
 		t.Errorf("unchanged again: status %d, %s", w.Code, w.Body)
 	}
 }
 
 // TestMissingPane says why there is no pane to show, on its page and in an
-// update of a page that is open: it has closed, also since the last snapshot,
-// or tmux ended, does not answer or is not installed.
+// update of a page that is open: it has closed, or tmux ended, does not answer
+// or is not installed. A pane that has closed since the last snapshot shows that
+// its program ended.
 func TestMissingPane(t *testing.T) {
 	bin := filepath.Join(installStandIns(t), "bin")
 	pane := startTmux(t, "env", filepath.Join(bin, "claude"))
@@ -177,8 +200,14 @@ func TestMissingPane(t *testing.T) {
 
 	requireMissing("%99", "This pane is closed.")
 	requireMissing("<b>", "This pane is closed.")
+	// The updates ask for the same pane as the page.
+	requireInOrder(t, get(shared, "/panes/%250").Body.String(), `hx-get="/panes/%250/updates"`, "This pane is closed.")
 	openPane(t, shared, pane)
 	runTmux(t, "kill-pane", "-t", pane)
+	waitFor(t, "the end of the agent", func() bool {
+		return strings.Contains(openPane(t, shared, pane), "<h2>Exited</h2>")
+	})
+	expire(shared)
 	requireMissing(pane, "This pane is closed.")
 	runTmux(t, "kill-pane", "-t", other)
 	expire(shared)

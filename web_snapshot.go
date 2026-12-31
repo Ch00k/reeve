@@ -18,10 +18,8 @@ type snapshot struct {
 	tmuxFailed bool
 	// panes has the panes in which a program runs, by their id, and shown the
 	// session of the agent in the foreground of a pane, if it is known.
-	panes map[string]terminalPane
-	shown map[string]Session
-	// idle has the panes whose shell is at its prompt.
-	idle     map[string]bool
+	panes    map[string]terminalPane
+	shown    map[string]Session
 	sessions []Session
 	err      error
 	// missing has the programs that are not installed: tmux, claude or codex.
@@ -74,7 +72,6 @@ func readSnapshot(previous []Session) snapshot {
 		tmuxFailed: listed.tmuxFailed,
 		panes:      make(map[string]terminalPane),
 		shown:      make(map[string]Session),
-		idle:       make(map[string]bool),
 		sessions:   listed.withLastKnown(previous),
 		err:        listed.err,
 		missing:    make(map[string]bool),
@@ -82,7 +79,6 @@ func readSnapshot(previous []Session) snapshot {
 
 	for _, pane := range listed.panes {
 		s.panes[pane.id] = pane
-		s.idle[pane.id] = pane.isIdleShell()
 		if i := slices.IndexFunc(s.sessions, pane.shows); i >= 0 {
 			s.shown[pane.id] = s.sessions[i]
 		}
