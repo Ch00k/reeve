@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -538,12 +537,12 @@ func contentText(content json.RawMessage) string {
 	return strings.Join(parts, "\n")
 }
 
-var leadingBlankLines = regexp.MustCompile(`^\s*\n`)
-
 // trimMessage removes the blank lines around a message. The first line keeps its
 // indentation, which can make it code.
 func trimMessage(text string) string {
-	return strings.TrimRightFunc(leadingBlankLines.ReplaceAllString(text, ""), unicode.IsSpace)
+	text = strings.TrimRightFunc(text, unicode.IsSpace)
+	space := len(text) - len(strings.TrimLeftFunc(text, unicode.IsSpace))
+	return text[strings.LastIndex(text[:space], "\n")+1:]
 }
 
 // stopSession ends a session gracefully. A background session is stopped

@@ -169,7 +169,7 @@ func TestTranscriptTailTitleAndMessages(t *testing.T) {
 // trims the blank lines around them, but not the indentation of the first line.
 func TestTranscriptTailJoinsTextBlocks(t *testing.T) {
 	path := writeTranscript(t, record(t, assistantBlocks("2026-11-04T05:01:00Z",
-		map[string]any{"type": "text", "text": "\n \n  part one"},
+		map[string]any{"type": "text", "text": "\n\u00a0\n  part one"},
 		map[string]any{"type": "tool_use", "name": "Bash"},
 		map[string]any{"type": "text", "text": "part two \n\n"},
 	)))

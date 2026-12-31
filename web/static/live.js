@@ -18,18 +18,22 @@ const scrollBox = () => document.querySelector('.scroll');
 const scrollToEnd = () => scrollBox()?.scrollTo(0, scrollBox().scrollHeight);
 
 // The page stays scrolled where it is, or at the end once the reader is there.
-// In a conversation, the first block of text in sight that is still there stays
-// in place while messages come and go above it, or the text gets another width.
-// Another view starts at its end, and takes over the focus.
+// In a conversation, the text at the upper edge stays in place while messages
+// come and go above it, or the page gets another width. If it is gone, the first
+// text below that is still there does. Another view starts at its end, and takes
+// over a focus that would be lost.
 let atEnd = true;
 let place = {};
 const markPlace = () => {
   const box = scrollBox();
   const edge = box?.getBoundingClientRect().top;
-  const inSight = [...document.querySelectorAll('.me, .ai > :not(ul, ol), .ai li')]
-    .map((block) => ({ block, rect: block.getBoundingClientRect() }))
+  const inSight = [...document.querySelectorAll('.me, .ai, .ai *')]
+    .map((text) => ({ text, rect: text.getBoundingClientRect() }))
     .filter(({ rect }) => rect.bottom > edge);
-  place = { box, inSight, focused: Boolean(box?.contains(document.activeElement)) };
+  // The last one that starts above the edge is the innermost.
+  const atEdge = inSight.filter(({ rect }) => rect.top <= edge).reverse();
+  const anchors = [...atEdge, ...inSight.filter(({ rect }) => rect.top > edge)];
+  place = { box, anchors, focused: Boolean(box?.contains(document.activeElement)) };
 };
 document.addEventListener('scroll', ({ target }) => {
   if (target !== scrollBox()) return;
@@ -38,12 +42,14 @@ document.addEventListener('scroll', ({ target }) => {
 }, true);
 const keepPlace = () => {
   const box = scrollBox();
-  if (box !== place.box && place.focused) box?.focus({ preventScroll: true });
+  if (box !== place.box && place.focused && document.activeElement === document.body) {
+    box?.focus({ preventScroll: true });
+  }
   if (box && (box !== place.box || box.scrollHeight <= box.clientHeight)) atEnd = true;
   if (atEnd) scrollToEnd();
   else {
-    const kept = place.inSight.find(({ block }) => block.isConnected);
-    const moved = kept ? kept.block.getBoundingClientRect().top - kept.rect.top : 0;
+    const kept = place.anchors.find(({ text }) => text.isConnected);
+    const moved = kept ? kept.text.getBoundingClientRect().top - kept.rect.top : 0;
     // Without a move, this would still stop a smooth scroll.
     if (moved) box.scrollBy(0, moved);
   }
