@@ -121,8 +121,9 @@ Cross-compile for a Mac with `GOOS=darwin GOARCH=arm64 make build`. `pre-commit 
 `.pre-commit-config.yaml`.
 
 CI (`.github/workflows/ci.yml`) lints and runs the tests on Linux and macOS for every push to `main` and every pull
-request. The tests that run the real `claude` CLI use temporary configs and skip where it is not installed,
-CI included.
+request. The tests of tmux and processes run against tmux servers of their own, with bash, zsh and fish. They skip a
+program that is not installed, but fail in CI. The tests that run the real `claude` CLI use temporary configs and skip
+where it is not installed, CI included.
 
 ## Releasing
 

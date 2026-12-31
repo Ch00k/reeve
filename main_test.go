@@ -1,0 +1,65 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"testing"
+)
+
+// standInVariable makes this test binary run as a stand-in for another
+// program instead of running the tests.
+const standInVariable = "REEVE_TEST_STAND_IN"
+
+// TestMain keeps the tests away from the tmux server they may run in: they
+// see no server unless they start their own with startTmux.
+func TestMain(m *testing.M) {
+	if os.Getenv(standInVariable) != "" {
+		runStandIn()
+		return
+	}
+
+	os.Exit(runTests(m))
+}
+
+func runTests(m *testing.M) int {
+	dir, err := shortTempDir()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	for _, err := range []error{
+		os.Unsetenv("TMUX"),
+		os.Unsetenv("TMUX_PANE"),
+		os.Setenv("TMUX_TMPDIR", dir),
+	} {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	}
+	return m.Run()
+}
+
+// shortTempDir creates a directory for a tmux socket, whose path is limited
+// to about 100 characters. The default directory of macOS is too long.
+func shortTempDir() (string, error) {
+	return os.MkdirTemp("/tmp", "reeve")
+}
+
+// runStandIn runs the command in its arguments, if any, and otherwise waits
+// until its terminal closes.
+func runStandIn() {
+	if len(os.Args) > 1 {
+		cmd := exec.Command(os.Args[1], os.Args[2:]...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	_, _ = io.Copy(io.Discard, os.Stdin)
+}

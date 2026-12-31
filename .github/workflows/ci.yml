@@ -58,6 +58,16 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Install tmux and shells
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            brew install tmux zsh fish
+          else
+            sudo apt-get update
+            sudo apt-get install -y tmux zsh fish
+          fi
+          tmux -V
+
       - name: Run tests
         run: make test
 
