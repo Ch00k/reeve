@@ -67,7 +67,8 @@ func awaitPromptPane(t *testing.T, name, pane, record string) promptPane {
 	agent := waitForAgent(t, pane, name, 0)
 	waitFor(t, "the screen of the agent", func() bool {
 		screen, err := capturePane(pane)
-		return err == nil && (strings.Contains(screen, "? for shortcuts") || strings.Contains(screen, "1. Yes"))
+		return err == nil && (strings.Contains(screen, "? for shortcuts") || strings.Contains(screen, "1. Yes") ||
+			strings.Contains(screen, "Which size?"))
 	})
 	return promptPane{shownAgent{pane: pane, process: agent.pid, pending: &pendingKey{}}, record}
 }
@@ -680,6 +681,196 @@ func TestAnswerDialog(t *testing.T) {
 	})
 }
 
+// TestInsertAnswer puts a text into the row for an own answer in each of its forms,
+// and leaves Enter to the user, which then needs the digest of the question with the
+// text. Nothing is pasted once another row or another question shows, or the agent can
+// still act on an earlier key.
+func TestInsertAnswer(t *testing.T) {
+	changeAtDesk := func(keys ...string) func(*testing.T, *promptPane, string) {
+		return func(t *testing.T, p *promptPane, agent string) {
+			before := p.digest(t, agent)
+			runTmux(t, append([]string{"send-keys", "-t", p.pane}, keys...)...)
+			waitFor(t, "another question", func() bool { return p.digest(t, agent) != before })
+		}
+	}
+	answer := []string{`row "1"`, `paste "Medium,\nor large "`, `answer "size: 2 Medium,\nor large"`}
+	for title, test := range map[string]struct {
+		agent  string
+		flags  []string
+		change func(*testing.T, *promptPane, string)
+		want   error
+		events []string
+	}{
+		"Claude":              {"claude", []string{"-asks=choices", "-streams"}, nil, nil, answer},
+		"Codex":               {"codex", []string{"-asks=choices", "-streams"}, nil, nil, answer},
+		"a blocking question": {"codex", []string{"-asks=blocking"}, nil, nil, answer},
+		"no choices":          {"codex", []string{"-asks=free"}, nil, nil, answer[1:]},
+		"another row": {
+			"claude", []string{"-asks=choices"}, changeAtDesk("Up"), questionChanged, []string{`row "1"`, `row "0"`},
+		},
+		"another question": {
+			"codex", []string{"-asks=choices"}, changeAtDesk("Enter", "Down"), questionChanged,
+			[]string{`row "1"`, `answer "size: 2 "`, `row "1"`},
+		},
+		"another question without choices": {
+			"codex", []string{"-asks=free"}, changeAtDesk("Enter"), questionChanged, []string{`answer "size: 1 "`},
+		},
+		"another process": {"codex", []string{"-asks=free"}, func(_ *testing.T, p *promptPane, _ string) {
+			p.process++
+		}, otherAgent, nil},
+		"a key that is pending": {"codex", []string{"-asks=free"}, func(_ *testing.T, p *promptPane, _ string) {
+			p.pending.untilAnywhere = time.Now().Add(time.Minute)
+		}, keyPendingFirst, nil},
+	} {
+		t.Run(title, func(t *testing.T) {
+			waitLongForPrompt(t)
+			p := startPrompt(t, test.agent, test.flags...)
+			captureLog(t)
+			if !slices.Contains(test.flags, "-asks=free") {
+				if err := p.pressOther("Down"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			digest, shown := p.digest(t, test.agent), p
+			if test.change != nil {
+				test.change(t, &shown, test.agent)
+			}
+			logged := captureLog(t)
+
+			arrived, err := shown.insertAnswer("Medium,\nor large", digest)
+			if arrived != (test.want == nil) || !errors.Is(err, test.want) {
+				t.Errorf("arrived %t, error %v, want %v", arrived, err, test.want)
+			}
+			if test.want == nil {
+				if got, want := logged.String(), "pasted an answer into pane %0 without Enter\n"; !strings.HasSuffix(
+					got,
+					want,
+				) {
+					t.Errorf("logged %q, want %q", got, want)
+				}
+				if err := p.pressEnter(digest, true); !errors.Is(err, screenChanged) {
+					t.Errorf("Enter without the text: error %v", err)
+				}
+				if err := p.pressEnter(p.digest(t, test.agent), true); err != nil {
+					t.Errorf("Enter: error %v", err)
+				}
+			} else if logged.Len() > 0 {
+				t.Errorf("logged %q, want nothing", logged)
+			}
+			events := slices.Clone(test.events)
+			if slices.Contains(test.flags, "-asks=free") && test.want == nil {
+				events[len(events)-1] = `answer "size: 1 Medium,\nor large"`
+			}
+			p.requireEvents(t, events...)
+		})
+	}
+
+	t.Run("a question that closes before the paste", func(t *testing.T) {
+		limit := promptLimit
+		t.Cleanup(func() { promptLimit = limit })
+		promptLimit = 50 * time.Millisecond
+		p := startPrompt(t, "codex", "-asks=free", "-on-paste=close")
+		captureLog(t)
+		if arrived, err := p.insertAnswer(
+			" \n\tMedium",
+			p.digest(t, "codex"),
+		); arrived ||
+			!errors.Is(err, pastedUnseen) {
+			t.Errorf("arrived %t, error %v", arrived, err)
+		}
+		p.requireEvents(t, `paste "\tMedium "`)
+	})
+
+	t.Run("another conversation after the paste", func(t *testing.T) {
+		waitLongForPrompt(t)
+		holdKeys(t)
+		p := startPrompt(t, "claude", "-asks=choices")
+		a := installAgents(t)
+		p.showConversation(t, a, false)
+		captureLog(t)
+		if err := p.pressOther("Down"); err != nil {
+			t.Fatal(err)
+		}
+		a.changeOnCall(t, 3, "sed -i.old s/"+talk+"/"+helper+"/ '"+a.list+"'")
+		if arrived, err := p.insertAnswer("Medium", p.digest(t, "claude")); arrived || !errors.Is(err, agentChanged) {
+			t.Errorf("arrived %t, error %v", arrived, err)
+		}
+		waitFor(t, "the answer", func() bool {
+			screen, err := capturePane(p.pane)
+			return err == nil && strings.Contains(screen, "Medium")
+		})
+		p.session.SessionID = helper
+		if err := p.pressEnter(p.digest(t, "claude"), true); !errors.Is(err, noReaction) {
+			t.Errorf("Enter: error %v", err)
+		}
+		p.requireEvents(t, `row "1"`, `paste "Medium "`)
+	})
+
+	t.Run("a text that does not show", func(t *testing.T) {
+		limit := promptLimit
+		t.Cleanup(func() { promptLimit = limit })
+		promptLimit = 50 * time.Millisecond
+		p := startPrompt(t, "codex", "-asks=free", "-on-paste=swallow")
+		captureLog(t)
+		digest := p.digest(t, "codex")
+		if arrived, err := p.insertAnswer("Medium", digest); arrived || !errors.Is(err, pastedUnseen) {
+			t.Errorf("arrived %t, error %v", arrived, err)
+		}
+		if err := p.pressEnter(digest, true); !errors.Is(err, noReaction) {
+			t.Errorf("Enter: error %v", err)
+		}
+		if arrived, err := p.insertAnswer(" \n", digest); arrived || !errors.Is(err, emptyPrompt) {
+			t.Errorf("an empty text: arrived %t, error %v", arrived, err)
+		}
+		p.requireEvents(t, `paste "Medium "`)
+	})
+}
+
+// TestOpenQuestion presses the key for a collapsed question of Codex only while one
+// is on the screen, as it would otherwise fetch a queued message.
+func TestOpenQuestion(t *testing.T) {
+	line := strings.Repeat("─", 100)
+	prompt := line + "\n› Ask Codex to do anything\n" + line + "\n  ? for shortcuts"
+	for title, test := range map[string]struct {
+		agent  string
+		flags  []string
+		shows  string
+		want   error
+		events []string
+	}{
+		"a collapsed question": {
+			"codex", []string{"-asks=choices", "-collapsed", "-streams"}, "", nil, []string{`open ""`},
+		},
+		"an open question":                 {"codex", []string{"-asks=choices"}, "", notCollapsed, nil},
+		"no question":                      {"codex", nil, "", notCollapsed, nil},
+		"a question of a Codex that ended": {"codex", nil, collapsedQuestion + prompt + "\n\n" + prompt, notCollapsed, nil},
+		"a question quoted in Claude":      {"claude", nil, collapsedQuestion + prompt, notCollapsed, nil},
+	} {
+		t.Run(title, func(t *testing.T) {
+			waitLongForPrompt(t)
+			p := startPrompt(t, test.agent, test.flags...)
+			if test.shows != "" {
+				writeScreen(t, p.pane, "\x1b[H\x1b[2J"+strings.ReplaceAll(test.shows, "\n", "\r\n"))
+			}
+			logged := captureLog(t)
+			if err := p.pressOther(openQuestionKey); !errors.Is(err, test.want) {
+				t.Errorf("error %v, want %v", err, test.want)
+			}
+			want := ""
+			if test.want == nil {
+				want = "pressed S-Left in pane %0\n"
+				if err := p.pressOther(openQuestionKey); !errors.Is(err, notCollapsed) {
+					t.Errorf("a second time: error %v", err)
+				}
+			}
+			if !strings.HasSuffix(logged.String(), want) || want == "" && logged.Len() > 0 {
+				t.Errorf("logged %q, want %q", logged, want)
+			}
+			p.requireEvents(t, test.events...)
+		})
+	}
+}
+
 // TestEnterBeforeReaction refuses Enter while the agent has not reacted to the last
 // key, as it would act on what shows afterwards. After a while, Enter goes through.
 func TestEnterBeforeReaction(t *testing.T) {
@@ -1048,7 +1239,7 @@ func TestActionsPage(t *testing.T) {
 	})
 	require("prompt", "", "Now the rest", `<p class="note" data-arrived hidden></p>`)
 	require("prompt", fresh, "Sort", `<p class="note">`+string(otherConversation)+`</p>`)
-	for _, action := range []string{"stop", "up", "down", "enter"} {
+	for _, action := range []string{"stop", "up", "down", "enter", "open"} {
 		require(action, fresh, "", `<p class="note">`+string(otherConversation)+`</p>`)
 	}
 	require("prompt", talk, " ", `<p class="note">`+string(emptyPrompt)+`</p>`)
@@ -1138,7 +1329,7 @@ func TestEnterPage(t *testing.T) {
 		t,
 		page,
 		"&gt; Sort",
-		`id="digest" name="digest" value="`+p.digest(t, "claude")+`" data-lacks-prompt>`,
+		`id="digest" form="send" name="digest" value="`+p.digest(t, "claude")+`" data-lacks-prompt>`,
 		`hx-post="/panes/0/enter" hx-include="#process, #conversation, #digest, #waits input"`,
 	)
 	changed := note(" data-shows-screen", screenChanged)
@@ -1157,6 +1348,45 @@ func TestEnterPage(t *testing.T) {
 	p.requireEvents(t, `paste "Sort "`, `enter "Sort"`)
 }
 
+// TestAnswerPage has the box for an own answer while its row is selected, and puts
+// the text that the page sends into the question.
+func TestAnswerPage(t *testing.T) {
+	waitLongForPrompt(t)
+	p := startPrompt(t, "codex", "-asks=choices", "-collapsed")
+	p.showConversation(t, installAgents(t), true)
+	captureLog(t)
+	shared := &snapshots{}
+	web := localWeb(shared, nil)
+	act := func(action string, form url.Values, want string) {
+		t.Helper()
+		form.Set("process", strconv.Itoa(p.process))
+		w := post(web, "/panes/0/"+action, form)
+		if want = `<p class="note"` + want + ` hidden></p>`; w.Code != http.StatusOK || w.Body.String() != want {
+			t.Errorf("%s: status %d, %s", action, w.Code, w.Body)
+		}
+	}
+	page := func() string { return get(shared, "/panes/0?view=screen").Body.String() }
+
+	requireInOrder(t, page(), `hx-post="/panes/0/open"`)
+	requireInOrder(t, page(), `id="waits" data-collapsed>`)
+	act("open", url.Values{}, " data-shows-screen")
+	const box = `id="own-answer" form="send" name="question" value="`
+	if got := page(); strings.Contains(got, "data-collapsed") || strings.Contains(got, box) {
+		t.Errorf("a collapsed question or a box for an answer in %s", got)
+	}
+	act("down", url.Values{}, " data-shows-screen")
+	requireInOrder(t, page(), `form="send" name="insert" value="true">Insert</button>`)
+	requireInOrder(t, page(), `id="waits">`, box)
+
+	act(
+		"prompt",
+		url.Values{"insert": {"true"}, "text": {"Medium"}, "digest": {p.digest(t, "codex")}},
+		" data-arrived data-shows-screen",
+	)
+	requireInOrder(t, page(), "› 2. Medium", box)
+	p.requireEvents(t, `open ""`, `row "1"`, `paste "Medium "`)
+}
+
 // TestDraftPage has a digest for Enter while the prompt has a text, and none while
 // it is empty.
 func TestDraftPage(t *testing.T) {
@@ -1167,7 +1397,7 @@ func TestDraftPage(t *testing.T) {
 	shared := &snapshots{}
 
 	page := get(shared, "/panes/0?view=screen").Body.String()
-	requireInOrder(t, page, `id="digest" name="digest" value="`+p.digest(t, "claude")+`">`)
+	requireInOrder(t, page, `id="digest" form="send" name="digest" value="`+p.digest(t, "claude")+`">`)
 	if err := p.pressEnter(p.digest(t, "claude"), false); err != nil {
 		t.Errorf("error %v", err)
 	}

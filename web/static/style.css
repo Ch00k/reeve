@@ -454,16 +454,19 @@ pre {
   unicode-bidi: bidi-override;
 }
 
-/* The keys for the screen of an agent, and the prompt box. Stop is beside the keys
-   while the agent waits, as there is no box then. */
+/* The keys for the screen of an agent, and the prompt box. While the agent waits, the
+   box is there only for an answer of the user's own, and Stop is beside the keys. */
 
 .app:not(:has(#process)) .send,
-.app:has(#waits) .send,
+.app:has(#waits):not(:has(#own-answer)) .send,
+.app:has(#own-answer) .send .button:not([name="insert"]),
+.app:not(:has(#own-answer)) .send [name="insert"],
 .app:not(:has([data-pastes-anyway])) .anyway,
 .app:not(:has([data-lacks-prompt])) .anyway,
 .app:not(:has(#screen)) #keys,
 .app:not(:has(#waits)) #keys [hx-post$="/stop"],
-.app:has(#collapsed) #keys :is(.move, .enter),
+.app:has([data-collapsed]) #keys :is(.move, .enter),
+.app:not(:has([data-collapsed])) .open,
 .app:not(:has(#waits, #digest)) .enter {
   display: none;
 }
@@ -481,7 +484,7 @@ pre {
   border-top: 1px solid var(--rule);
 }
 
-.app:has(#waits) .keys {
+.app:has(#waits):not(:has(#own-answer)) .keys {
   padding-bottom: 12px;
 }
 
@@ -492,6 +495,10 @@ pre {
 
 .app:not(:has(#waits)) .enter {
   flex: 2;
+}
+
+.keys .open {
+  flex: 3;
 }
 
 .app:has(#screen) .send {

@@ -69,17 +69,20 @@ func agentActions(mux *http.ServeMux, shared *snapshots, commands startCommands)
 	}
 
 	route("prompt", func(agent shownAgent, r *http.Request) actionAnswer {
-		send := agent.sendPrompt
-		if r.FormValue("anyway") != "" {
+		send, inserts := agent.sendPrompt, r.FormValue("insert") != ""
+		switch {
+		case r.FormValue("anyway") != "":
 			send = agent.pasteAnyway
+		case inserts:
+			send = func(text string) (bool, error) { return agent.insertAnswer(text, r.FormValue("digest")) }
 		}
 		arrived, err := send(r.FormValue("text"))
-		// The conversation says enough about these.
+		// The conversation says enough about these, but an answer shows only on the screen.
 		plain := slices.Contains([]error{nil, emptyPrompt, otherAgent, otherConversation, synchronizedPane}, err)
 		answer := actionAnswer{
 			Note:        actionNote(err),
 			Arrived:     arrived,
-			ShowsScreen: !plain,
+			ShowsScreen: !plain || inserts,
 		}
 		if errors.Is(err, noPrompt) {
 			canPaste, err := canPasteBracketed(agent.pane)
@@ -98,7 +101,7 @@ func agentActions(mux *http.ServeMux, shared *snapshots, commands startCommands)
 			ShowsScreen: true,
 		}
 	})
-	for name, key := range map[string]string{"up": "Up", "down": "Down", "stop": "Escape"} {
+	for name, key := range map[string]string{"up": "Up", "down": "Down", "stop": "Escape", "open": openQuestionKey} {
 		route(name, func(agent shownAgent, _ *http.Request) actionAnswer {
 			err := agent.pressOther(key)
 			return actionAnswer{Note: actionNote(err), ShowsScreen: err == nil}

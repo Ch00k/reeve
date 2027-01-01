@@ -280,7 +280,7 @@ const (
 // from its first line to its last. It is "" for an empty prompt.
 func enterDigest(agent string, screen paneScreen) (digest string, target enterTarget) {
 	box, hasPrompt := findPrompt(agent, screen)
-	dialog, hasDialog := findDialog(agent, screen)
+	_, dialog, hasDialog := findDialog(agent, screen)
 	var shown string
 	switch {
 	case hasPrompt && box.empty:

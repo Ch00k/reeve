@@ -118,8 +118,11 @@ Below the conversation or the screen, you can write a prompt to the agent:
 - **Paste anyway** appears if Send didn't recognise the prompt on the screen, for example while a subagent is open. It
   puts your text where the cursor is. Check the screen, then press Enter. It needs tmux 3.7 or later.
 - **Answer** replaces all of these below the conversation while the agent waits for an answer. It leads to the screen.
-  The prompt box is hidden until you have answered. To write an answer of your own, or to open a question that Codex has
-  collapsed, use the terminal.
+  The prompt box is hidden until you have answered.
+- **Insert** takes the place of Send when you select the row for an answer of your own: `Type something else` in Claude
+  Code, and `Other` or `None of the above` in Codex. A question of Codex without choices has it right away. Insert puts
+  your text into the question. Check it, then press Enter.
+- **Open the question** appears if Codex shows its question only as a line above the prompt.
 
 **Send** puts nothing into the pane, and says why, in these cases:
 
@@ -129,7 +132,7 @@ Below the conversation or the screen, you can write a prompt to the agent:
   sends the text to the one on the screen.
 - The pane passes its input on to others (`synchronize-panes`).
 
-It presses Enter by itself only if the prompt was empty and shows your text within half a second. Otherwise the page
+Send presses Enter by itself only if the prompt was empty and shows your text within half a second. Otherwise the page
 shows the screen and tells you what to do.
 
 The Enter button acts only on what the page shows:
@@ -148,8 +151,13 @@ A question that is longer than the pane is cut off on the page too, so you may s
 In one case Enter can go wrong: if a dialog appears in the few hundredths of a second between Reeve's last look and
 Enter, Enter confirms the answer that the dialog has preselected.
 
-Your browser keeps an unsent text for each conversation, also after you close the page. Reeve logs which pane got a
-prompt or a key, never the text.
+Insert puts nothing into the pane if another question or another row is selected by now. If Reeve doesn't recognise the
+row, for example in a very narrow pane, there is no box. Stop then cancels the question, and you can send your answer as a
+prompt. A question of Codex can need a second Stop, as the first one only clears open notes or collapses the question.
+
+Your browser keeps an unsent prompt for each conversation, also after you close the page. An answer that you have not
+inserted stays with its question, and moves to the prompt box once the agent no longer waits. Reeve logs which pane got a
+text or a key, never the text.
 
 ### Start and close agents
 

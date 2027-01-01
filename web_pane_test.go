@@ -193,12 +193,19 @@ func TestConversationPage(t *testing.T) {
 	say("And <i>now</i>?")
 	requireInOrder(t, get(shared, "/panes/0/updates").Body.String(), talk, "And &lt;i&gt;now&lt;/i&gt;?")
 
+	const mayWait = " data-may-wait>"
+	if page := get(shared, "/panes/0").Body.String(); strings.Contains(page, mayWait) {
+		t.Errorf("an idle agent that may wait in %s", page)
+	}
+
 	// The state is unknown while the list fails.
 	if err := os.Remove(a.list); err != nil {
 		t.Fatal(err)
 	}
 	expire(shared)
 	requireView("/panes/0", "/panes/0/updates", "/panes/0?view=conversation", screen)
+	requireInOrder(t, get(shared, "/panes/0?view=conversation").Body.String(), mayWait)
+	requireInOrder(t, get(shared, "/panes/0?view=screen").Body.String(), mayWait)
 
 	list("waiting")
 	expire(shared)
@@ -315,29 +322,20 @@ func TestCodexConversationPage(t *testing.T) {
 	}
 }
 
-// TestQuestionPage says what has to be answered in the terminal: a question with a
-// row for another text, and one that is collapsed, but not an approval. All of them
-// hide the prompt box. Another question of Claude Code keeps it.
+// TestQuestionPage hides the prompt box for an approval and for a question, also if it
+// is collapsed. Another question of Claude Code keeps it.
 func TestQuestionPage(t *testing.T) {
-	const own, collapsed = "To write your own answer, use the terminal.", "The agent has a question. Open it in the terminal"
 	line := strings.Repeat("─", 100)
 	for title, test := range map[string]struct {
 		agent  string
 		screen string
 		waits  bool
-		note   string
 	}{
-		"an approval": {"codex", permissionPrompt("codex", "make test", 0, 100, false), true, ""},
-		"a question": {
-			"codex", "• Queued follow-up inputs\n\n  Which size?\n\n  › 1. Small\n    2. Other\n\n" +
-				"  enter submit   ^] skip   shift+→ main prompt", true, own,
-		},
-		"a collapsed question": {
-			"codex", "• Queued follow-up inputs\n  ? 1 question\n    shift+← to answer\n" +
-				line + "\n› Ask Codex to do anything\n" + line, true, collapsed,
-		},
-		"a dialog without a session":  {"claude", permissionPrompt("claude", "make test", 0, 100, false), true, ""},
-		"a dialog in another wording": {"claude", permissionPrompt("claude", "make test", 0, 100, true), false, ""},
+		"an approval":                 {"codex", permissionPrompt("codex", "make test", 0, 100, false), true},
+		"a question":                  {"codex", question("codex", "choices", "size", "", 0, 100), true},
+		"a collapsed question":        {"codex", collapsedQuestion + line + "\n› Ask Codex to do anything\n" + line, true},
+		"a dialog without a session":  {"claude", permissionPrompt("claude", "make test", 0, 100, false), true},
+		"a dialog in another wording": {"claude", permissionPrompt("claude", "make test", 0, 100, true), false},
 	} {
 		t.Run(title, func(t *testing.T) {
 			pane := startTmux(t, "env", filepath.Join(installStandIns(t), "bin", test.agent))
@@ -346,16 +344,8 @@ func TestQuestionPage(t *testing.T) {
 			writeScreen(t, pane, strings.ReplaceAll(test.screen, "\n", "\r\n"))
 
 			page := openPane(t, &snapshots{}, pane)
-			if got := strings.Contains(
-				page,
-				`id="waits"><input type="hidden" name="waits" value="true">`,
-			); got != test.waits {
+			if got := strings.Contains(page, `<input type="hidden" name="waits" value="true">`); got != test.waits {
 				t.Errorf("waits: %t, want %t", got, test.waits)
-			}
-			for _, note := range []string{own, collapsed} {
-				if got := strings.Contains(page, note); got != (note == test.note) {
-					t.Errorf("says %q: %t", note, got)
-				}
 			}
 		})
 	}

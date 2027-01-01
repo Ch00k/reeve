@@ -98,11 +98,14 @@ type panePart struct {
 	Process   int
 	SessionID string
 	Waits     bool
+	// MayWait is set if Waits is not, but nothing told whether the agent waits.
+	MayWait bool
 	// IsCollapsed is set while a question of Codex shows only as a line above the
 	// prompt.
 	IsCollapsed bool
-	// Asks is set if the agent waits for an answer that can be a text.
-	Asks bool
+	// Question identifies the question whose selected row takes an answer of the
+	// user's own, if it is one of those.
+	Question string
 	// Digest identifies what Enter acts on in the Screen. It is "" if that has an
 	// empty prompt, and LacksPrompt is set if it has none that is recognised.
 	Digest      string
@@ -212,6 +215,7 @@ func newPanePart(s snapshot, number, view string) panePart {
 		if matched && (view == conversationView || view == "" && !waits) {
 			part.View, part.OtherView = conversationView, paneViewAddress(pane.id, screenView)
 			part.Process, part.Closing = agent, newCloseQuestion(current, session)
+			part.MayWait = waits && !part.Waits
 			part.Messages, part.Error = conversation(session)
 			return part
 		}
@@ -223,17 +227,14 @@ func newPanePart(s snapshot, number, view string) panePart {
 		if current, err = currentPane(pane); err == nil && current.showsAgent() && current.foreground.pid == agent {
 			part.View, part.Process = screenView, agent
 			part.Screen, part.Error = shownScreen(screen), captureErr
-			waitsFor := session.WaitingFor
-			if current.foreground.name == "codex" {
-				waitsFor = codexWaitsFor(screen.joined)
-				part.IsCollapsed = codexCollapsedQuestion.MatchString(screen.joined)
-			}
-			part.Asks = waitsFor == "input needed"
+			part.IsCollapsed = current.foreground.name == "codex" && hasCollapsedQuestion(screen.joined)
 			if captureErr == nil {
+				part.Question, _ = findOwnAnswer(current.foreground.name, screen)
 				digest, target := enterDigest(current.foreground.name, screen)
 				part.Digest, part.LacksPrompt = digest, target != promptTarget
 				part.Waits = part.Waits || screen.asks(current.foreground.name)
 			}
+			part.MayWait = !part.Waits && (captureErr != nil || waits && part.LacksPrompt)
 			if part.Waits {
 				session.Status = "waiting"
 			}

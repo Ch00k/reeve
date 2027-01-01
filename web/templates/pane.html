@@ -18,6 +18,7 @@
 <button class="button move" type="button" aria-label="Up" hx-post="{{.Address}}/up" hx-include="#process, #conversation" hx-target="#answer" hx-sync="closest .keys:queue all">&uarr;</button>
 <button class="button move" type="button" aria-label="Down" hx-post="{{.Address}}/down" hx-include="#process, #conversation" hx-target="#answer" hx-sync="closest .keys:queue all">&darr;</button>
 {{template "stop" .}}
+<button class="button main open" type="button" hx-post="{{.Address}}/open" hx-include="#process, #conversation" hx-target="#answer" hx-sync="closest .keys:drop">Open the question</button>
 <button class="button main enter" type="button" hx-post="{{.Address}}/enter" hx-include="#process, #conversation, #digest, #waits input" hx-target="#answer" hx-sync="closest .keys:drop">Enter</button>
 </div>
 <div class="send">
@@ -27,6 +28,7 @@
 </form>
 {{template "stop" .}}
 <button class="button main" type="submit" form="send">Send</button>
+<button class="button main" type="submit" form="send" name="insert" value="true">Insert</button>
 </div>
 {{with .Starts}}<div class="start">
 {{range .}}<button class="button main" type="button" hx-post="{{$.Address}}/start/{{.Agent}}" hx-include="#shell, #directory" hx-target="#answer" hx-sync="closest .start:drop">Start {{.Label}}</button>
@@ -69,13 +71,12 @@
 {{- else if eq .View "screen"}}<pre>
 {{.Screen}}</pre>
 {{- else}}<div class="shell"><h2>{{.State}}</h2><code>{{.Directory}}</code></div>{{end}}</div>
-{{if .Process}}<input type="hidden" id="process" form="send" name="process" value="{{.Process}}">
+{{if .Process}}<input type="hidden" id="process" form="send" name="process" value="{{.Process}}"{{if .MayWait}} data-may-wait{{end}}>
 <input type="hidden" id="conversation" form="send" name="conversation" value="{{.SessionID}}">
-{{with .Digest}}<input type="hidden" id="digest" name="digest" value="{{.}}"{{if $.LacksPrompt}} data-lacks-prompt{{end}}>
-{{end}}{{if .Waits}}<div id="waits"><input type="hidden" name="waits" value="true">
+{{with .Digest}}<input type="hidden" id="digest" form="send" name="digest" value="{{.}}"{{if $.LacksPrompt}} data-lacks-prompt{{end}}>
+{{end}}{{if .Waits}}<div id="waits"{{if .IsCollapsed}} data-collapsed{{end}}><input type="hidden" name="waits" value="true">
 {{- if eq .View "conversation"}}<div class="keys"><a class="button main" href="{{.OtherView}}">Answer</a></div>
-{{- else if .IsCollapsed}}<p class="note" id="collapsed">The agent has a question. Open it in the terminal to answer it.</p>
-{{- else if .Asks}}<p class="note">To write your own answer, use the terminal.</p>{{end}}</div>
+{{- else if .Question}}<input type="hidden" id="own-answer" form="send" name="question" value="{{.Question}}">{{end}}</div>
 {{end}}<div id="question" hidden>
 <input type="hidden" name="process" value="{{.Process}}">
 <input type="hidden" name="conversation" value="{{.SessionID}}">

@@ -48,6 +48,55 @@ func permissionPrompt(agent, command string, selected, width int, unknown bool) 
 	return fmt.Sprintf(prompt, strings.Repeat("─", width), command, markers[0], markers[1])
 }
 
+// The questions of the agents with a row for an own answer, as question draws them: the
+// one of Claude Code, and those of Codex that are blocking, asynchronous, and
+// asynchronous without choices.
+const (
+	claudeQuestion = "\x1b[34m%s\n  \x1b[1mAsk\x1b[0m · Size\n\n  Which %s?\n\n" +
+		"  %s1. Small\n  %s2. %s\n\n  ↑/↓ to navigate · enter to submit · esc to cancel"
+	blockingQuestion = "%.0s  Question 1/1 (1 unanswered)\n  Which %s?\n\n" +
+		"  %s1. Small              Compact\n  %s2. None of the above  Optionally, add details%s"
+	asyncQuestion = "%.0s• Queued follow-up inputs\n\n  Which %s?\n\n" +
+		"  %s1. Small\n  %s2. %s\n\n  enter submit   ^] skip   shift+→ main prompt"
+	freeQuestion = "%.0s• Queued follow-up inputs\n\n  Which %s?\n\n" +
+		"%.0s%.0s  %s\n\n  enter submit   ^] skip   shift+→ main prompt"
+	collapsedQuestion = "• Queued follow-up inputs\n  ? 1 question\n    shift+← to answer\n"
+)
+
+// question returns the lines of a question of an agent, which Codex asks in a kind,
+// with one of two rows selected and a text for an own answer. The place of the cursor
+// is at a mark, or there is none if the agent hides it.
+func question(agent, kind, asksFor, text string, selected, width int) string {
+	marker, format, hint := "› ", asyncQuestion, "Other"
+	switch {
+	case agent == "claude":
+		marker, format, hint = "▮❯ ", claudeQuestion, "Type something else"
+	case kind == "blocking":
+		format = blockingQuestion
+	case kind == "free":
+		format, selected, hint = freeQuestion, 1, "Type your answer"
+	}
+	markers := []string{"  ", "  "}
+	markers[selected] = marker
+	row := "\x1b[2m" + hint + "\x1b[0m"
+	if selected == 1 {
+		markers[1] = strings.TrimPrefix(marker, "▮")
+		row = "▮" + row
+	}
+	if text != "" {
+		row = strings.ReplaceAll(text, "\n", "\n     ") + "▮"
+	}
+	if kind == "blocking" {
+		row = "\n\n  tab to add notes | enter to submit answer | esc to interrupt"
+		if text != "" {
+			edge := "\n  " + strings.Repeat("─", 20)
+			row = edge + "\n  › " + strings.ReplaceAll(text, "\n", "\n    ") + "▮" + edge +
+				"\n  tab or esc to clear notes | enter to submit answer"
+		}
+	}
+	return fmt.Sprintf(format, strings.Repeat("─", width), asksFor, markers[0], markers[1], row)
+}
+
 // runPrompt stands in for the interface of an agent with a prompt: it draws the
 // box and the cursor of the agent it is named after, and records each event. Its
 // flags change how it behaves.
@@ -68,13 +117,19 @@ func runPrompt(args []string) {
 			return nil
 		},
 	)
+	asks := flags.String("asks", "", "ask for a size and a colour in this `kind`: choices, blocking or free")
+	collapsed := flags.Bool("collapsed", false, "show only a line for the question above the prompt")
 	unknown := flags.Bool("unknown", false, "ask in another way than the agents")
 	slow := flags.Duration("slow", 0, "how long to wait before the agent acts on a key")
-	onPaste := flags.String("on-paste", "", "swallow, hide, late, dialog or exit")
+	onPaste := flags.String("on-paste", "", "swallow, hide, late, dialog, close or exit")
 	then := flags.String("then", "", "a shell `command` to run before a paste shows")
 	directory := flags.String("directory", ".", "where to run it")
 	stays := flags.Bool("stays", false, "ignore the signal to end")
 	_ = flags.Parse(args)
+	var asksAbout []string
+	if *asks != "" {
+		asksAbout = []string{"size", "colour"}
+	}
 
 	if *stays {
 		signal.Ignore(syscall.SIGTERM)
@@ -99,11 +154,22 @@ func runPrompt(args []string) {
 	draw := func() {
 		mu.Lock()
 		defer mu.Unlock()
+		var output strings.Builder
+		for i := max(1, lines-5); i <= lines; i++ {
+			fmt.Fprintf(&output, "Sorted %d parts\n", i)
+		}
 		asksFor := ""
 		if len(commands) > 0 {
 			asksFor = commands[0]
 		}
-		drawPrompt(text, *after, asksFor, selected, *unknown, *form, lines)
+		switch {
+		case *collapsed:
+			output.WriteString(collapsedQuestion)
+		case len(asksAbout) > 0:
+			drawQuestion(output.String(), *asks, asksAbout[0], text, selected)
+			return
+		}
+		drawPrompt(text, *after, asksFor, selected, *unknown, *form, output.String())
 	}
 	change := func(to string) {
 		mu.Lock()
@@ -130,6 +196,9 @@ func runPrompt(args []string) {
 
 	paste := func(pasted string) {
 		log("paste", pasted)
+		if len(asksAbout) > 0 && !*collapsed && *asks != "free" && selected == 0 {
+			return
+		}
 		switch *onPaste {
 		case "swallow":
 			return
@@ -142,6 +211,10 @@ func runPrompt(args []string) {
 		case "dialog":
 			mu.Lock()
 			commands = []string{"make test"}
+			mu.Unlock()
+		case "close":
+			mu.Lock()
+			asksAbout = nil
 			mu.Unlock()
 		}
 		if *then != "" {
@@ -179,6 +252,16 @@ func runPrompt(args []string) {
 				continue
 			}
 
+			if rest, isOpen := bytes.CutPrefix(input, []byte("\x1b[1;2D")); isOpen {
+				input = rest
+				log("open", "")
+				mu.Lock()
+				*collapsed = false
+				mu.Unlock()
+				draw()
+				continue
+			}
+
 			rest, isUp := bytes.CutPrefix(input, []byte("\x1b[A"))
 			if !isUp {
 				rest, _ = bytes.CutPrefix(input, []byte("\x1b[B"))
@@ -212,6 +295,12 @@ func runPrompt(args []string) {
 				commands, selected = commands[1:], 0
 				mu.Unlock()
 				draw()
+			case keys == "\r" && len(asksAbout) > 0 && !*collapsed:
+				log("answer", fmt.Sprintf("%s: %d %s", asksAbout[0], selected+1, text))
+				mu.Lock()
+				asksAbout, selected, text = asksAbout[1:], 0, ""
+				mu.Unlock()
+				draw()
 			case keys == "\r":
 				time.Sleep(*slow)
 				log("enter", text)
@@ -238,7 +327,7 @@ func runPrompt(args []string) {
 
 // drawPrompt draws the screen of an agent in one go: its output, and the box with
 // the prompt, or a form, or the question if a command may run.
-func drawPrompt(text, after, command string, selected int, unknown, form bool, lines int) {
+func drawPrompt(text, after, command string, selected int, unknown, form bool, output string) {
 	size, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ)
 	if err != nil {
 		panic(err)
@@ -249,10 +338,7 @@ func drawPrompt(text, after, command string, selected int, unknown, form bool, l
 	}
 
 	var screen strings.Builder
-	screen.WriteString("\x1b[H\x1b[2J")
-	for i := max(1, lines-5); i <= lines; i++ {
-		fmt.Fprintf(&screen, "Sorted %d parts\n", i)
-	}
+	screen.WriteString("\x1b[H\x1b[2J" + output)
 	switch {
 	case command != "":
 		screen.WriteString("\n" + permissionPrompt(agent, command, selected, int(size.Col), unknown))
@@ -276,4 +362,19 @@ func drawPrompt(text, after, command string, selected int, unknown, form bool, l
 		)
 	}
 	fmt.Print(strings.ReplaceAll(screen.String(), "\n", "\r\n"))
+}
+
+// drawQuestion draws the screen of an agent with a question.
+func drawQuestion(output, kind, asksFor, text string, selected int) {
+	size, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ)
+	if err != nil {
+		panic(err)
+	}
+	lines := question(filepath.Base(os.Args[0]), kind, asksFor, text, selected, int(size.Col))
+	cursor := "\x1b[?25l"
+	if strings.Contains(lines, "▮") {
+		lines = strings.Replace(lines, "▮", "\x1b7", 1)
+		cursor = "\x1b[?25h\x1b8"
+	}
+	fmt.Print(strings.ReplaceAll("\x1b[H\x1b[2J"+output+"\n"+lines+cursor, "\n", "\r\n"))
 }
