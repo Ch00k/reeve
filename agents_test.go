@@ -34,7 +34,8 @@ func awaitShell(t *testing.T, id string) shownShell {
 	waitFor(t, "the prompt of the shell", func() bool {
 		var err error
 		pane, err = livePane(id)
-		return err == nil && pane.isIdleShell()
+		// fish looks idle before its first prompt, but still runs commands for it.
+		return err == nil && pane.isIdleShell() && strings.TrimSpace(screenText(t, id)) != ""
 	})
 	return shownShell{id, pane.pid, pane.directory}
 }
@@ -104,6 +105,47 @@ func TestStartAgent(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestStartAfterUnfinishedKey drops a half-typed line also where the first Ctrl-C
+// only ends what the shell does with it: a completion menu, a quoted key or a
+// command of vi keys.
+func TestStartAfterUnfinishedKey(t *testing.T) {
+	for title, test := range map[string]struct {
+		shell   []string
+		setting string
+		keys    []string
+		shows   string
+	}{
+		"menu in zsh": {
+			[]string{"zsh", "-f"},
+			"autoload -U compinit; compinit -D -u; zstyle ':completion:*' menu select; touch part-a part-b",
+			[]string{"Tab", "Tab"}, "echo half part-a",
+		},
+		"quoted key in bash": {[]string{"bash", "--noprofile", "--norc"}, "true", []string{"C-v"}, ""},
+		"vi keys in bash":    {[]string{"bash", "--noprofile", "--norc"}, "set -o vi", []string{"Escape"}, ""},
+	} {
+		t.Run(title, func(t *testing.T) {
+			limitWaits(t, 10*time.Second)
+			shell := startShell(t, test.shell...)
+			shell.directory = t.TempDir()
+			runTmux(
+				t, "send-keys", "-t", shell.pane,
+				"cd "+shell.directory+"; "+test.setting+"; clear; echo ready", "Enter",
+			)
+			waitFor(t, "the setting", func() bool { return strings.HasPrefix(screenText(t, shell.pane), "ready\n") })
+			shell = awaitShell(t, shell.pane)
+			typeText(t, shell.pane, "echo half part-")
+			runTmux(t, append([]string{"send-keys", "-t", shell.pane}, test.keys...)...)
+			waitFor(t, test.shows, func() bool { return strings.Contains(screenText(t, shell.pane), test.shows) })
+			captureLog(t)
+
+			if err := shell.start("claude", "claude"); err != nil {
+				t.Errorf("error %v", err)
+			}
+			waitForAgent(t, shell.pane, "claude", 0)
+		})
 	}
 }
 
@@ -289,6 +331,18 @@ func TestCloseAgent(t *testing.T) {
 			requireClosed(t, p.shownAgent, want)
 		})
 	}
+
+	t.Run("Codex with a lock that goes a moment later", func(t *testing.T) {
+		p := startPrompt(t, "codex")
+		a := installAgents(t)
+		p.showConversation(t, a, true)
+		p.session.ConfigDir = a.codex
+		limit := lockLimit
+		lockLimit = 10 * time.Second
+		t.Cleanup(func() { lockLimit = limit })
+		time.AfterFunc(500*time.Millisecond, lockThread(t, a.codex, talk))
+		requireClosed(t, p.shownAgent, nil)
+	})
 
 	t.Run("an agent that stays", func(t *testing.T) {
 		p := startPrompt(t, "claude", "-stays")

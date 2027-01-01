@@ -13,8 +13,12 @@ import (
 )
 
 // The limits of the waits for a shell, for an agent that starts and for one that
-// ends.
-var shellLimit, startLimit, closeLimit = 3 * time.Second, 5 * time.Second, 5 * time.Second
+// ends, and for the lock of its conversation, which the system can release a
+// moment later.
+var (
+	shellLimit, startLimit = 3 * time.Second, 5 * time.Second
+	closeLimit, lockLimit  = 5 * time.Second, 500 * time.Millisecond
+)
 
 const (
 	shellBusy refusal = "Nothing was started: this shell is not idle any more. " +
@@ -88,9 +92,8 @@ func (s shownShell) check() error {
 	return nil
 }
 
-// clearLine presses Ctrl-C, which drops a half-typed line, and waits until the
-// shell has its prompt back.
-func (s shownShell) clearLine() error {
+// interrupt presses Ctrl-C and waits until the shell has its prompt back.
+func (s shownShell) interrupt() error {
 	before, err := readScreen(s.pane)
 	if err != nil {
 		return err
@@ -128,8 +131,12 @@ func (s shownShell) start(agent, command string) error {
 	if err := s.check(); err != nil {
 		return err
 	}
-	if err := s.clearLine(); err != nil {
-		return err
+	// Ctrl-C drops a half-typed line, but the first one can end only what the
+	// shell does with it, such as a completion menu.
+	for range 2 {
+		if err := s.interrupt(); err != nil {
+			return err
+		}
 	}
 	if err := typeLine(s.pane, command); err != nil {
 		return err
@@ -145,10 +152,10 @@ func (s shownShell) start(agent, command string) error {
 	return notStarted
 }
 
-// close ends the agent with SIGTERM, on which both agents clean up and exit. A
-// launcher that started it ends with it. It reports whether the agent is gone,
-// also if it returns an error. It also works while the sessions of Claude Code
-// can't be listed.
+// close ends the agent with SIGTERM. Claude Code cleans up on it, while it just
+// kills Codex, whose conversation is saved by then. A launcher that started the
+// agent ends with it. It reports whether the agent is gone, also if it returns an
+// error. It also works while the sessions of Claude Code can't be listed.
 func (a shownAgent) close() (closed bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
 	defer cancel()
@@ -184,9 +191,13 @@ func (a shownAgent) close() (closed bool, err error) {
 	if a.session.SessionID == "" || !a.session.Codex {
 		return true, nil
 	}
-	isLoaded, err := codexThreadLoaded(a.session.ConfigDir, a.session.SessionID)
-	if err == nil && isLoaded {
-		return true, daemonRuns
+	for deadline := time.Now().Add(lockLimit); ; time.Sleep(50 * time.Millisecond) {
+		isLoaded, err := codexThreadLoaded(a.session.ConfigDir, a.session.SessionID)
+		if err != nil || !isLoaded {
+			return true, err
+		}
+		if time.Now().After(deadline) {
+			return true, daemonRuns
+		}
 	}
-	return true, err
 }

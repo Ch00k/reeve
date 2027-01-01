@@ -108,12 +108,14 @@ const dropDraft = (sent) => {
   elements.text.value = localStorage.getItem(shown.draft) ?? '';
 };
 
+// A note from the page itself keeps the offer to press Enter, as the text that it
+// is for can still be there.
 const showNote = (text) => {
   const note = document.createElement('p');
   note.className = 'note';
   note.textContent = text;
+  note.toggleAttribute('data-enters', Boolean(answer.querySelector('[data-enters]')));
   answer.replaceChildren(note);
-  return note;
 };
 
 const fitText = () => {
@@ -210,8 +212,7 @@ document.addEventListener('htmx:after:swap', ({ target, detail }) => {
 const showFailure = ({ target }, failed) => {
   if (target === live) showOffline(failed);
   else if (failed) {
-    const canEnter = Boolean(answer.querySelector('[data-enters]'));
-    showNote('No answer from the server. Check the screen before you try again.').toggleAttribute('data-enters', canEnter);
+    showNote('No answer from the server. Check the screen before you try again.');
     keepPlace();
   }
 };

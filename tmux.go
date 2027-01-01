@@ -247,13 +247,18 @@ func pressKey(pane, key string) error {
 	return err
 }
 
-// typeLine types a text into the program in a pane and presses Enter. At the end
-// of an argument, tmux takes a semicolon for the end of its own command.
+// typeLine types a text into the program in a pane and presses Enter, after it has
+// ended any tmux mode. At the end of an argument, tmux takes a semicolon for the
+// end of its own command.
 func typeLine(pane, text string) error {
 	if line, ends := strings.CutSuffix(text, ";"); ends {
 		text = line + `\;`
 	}
-	_, err := tmuxOutput("send-keys", "-t", pane, "-l", "--", text, ";", "send-keys", "-t", pane, "Enter")
+	_, err := tmuxOutput(
+		"copy-mode", "-q", "-t", pane, ";",
+		"send-keys", "-t", pane, "-l", "--", text, ";",
+		"send-keys", "-t", pane, "Enter",
+	)
 	return err
 }
 

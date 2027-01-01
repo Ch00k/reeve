@@ -124,7 +124,7 @@ codex --no-daemon -c 'tui.terminal_title=["activity","thread-name","project-name
 its button is missing unless you set its command.
 
 **Close** asks first, then ends the agent with SIGTERM. The shell is back, and you can resume the conversation later. An
-agent that was started without a shell takes its pane with it. Closing Codex can also stop other conversations in it, such as
+agent started without a shell can take its pane with it. Closing Codex can also stop other conversations in it, such as
 one that you left with `/new`. If its daemon keeps the conversation, Codex may go on working in the background, and the page
 says so. The browser drops the unsent text of a closed agent.
 
