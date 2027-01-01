@@ -126,12 +126,20 @@ pre {
   margin: 0;
 }
 
+.lim .unset {
+  display: block;
+  grid-column: 2 / -1;
+}
+
 .lim :is(.meter, small) {
   grid-column: 1 / -1;
 }
 
-.lim small {
+.lim :is(small, .unset) {
   color: var(--soft);
+}
+
+.lim small {
   font-size: 13px;
 }
 

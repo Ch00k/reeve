@@ -2,7 +2,7 @@
 
 A terminal UI for running Claude Code and Codex sessions on this machine. It refreshes every 3 seconds. There is also a
 [web page](#web-page) that lists the sessions by their tmux windows, sends prompts to them, and starts and closes agents.
-It also shows how full an agent's context is and how much of your Codex limits is used.
+It also shows how full an agent's context is and how much of your limits is used.
 
 The table shows each session's kind, state, source, name, working directory, title and age. Sort by any column, youngest
 first by default. In narrow terminals, the table keeps the source and name visible. Open a session's last messages to
@@ -29,6 +29,7 @@ go install github.com/Ch00k/reeve@latest
 ```
 reeve [-messages N]
 reeve web -local [-listen ADDRESS] [-claude COMMAND] [-codex COMMAND]
+reeve statusline [COMMAND...]
 ```
 
 `-messages` sets how many of a session's last messages the messages window shows (3 by default). `-version` prints the
@@ -61,7 +62,7 @@ In the messages window, which opens scrolled to the end:
 
 `reeve web` serves a page with the windows of your tmux sessions and their panes. For each pane that runs Claude Code or
 Codex, it shows the state, the title and the start of the last message. On top, it shows how much of the 5-hour and the
-weekly limit of Codex is used.
+weekly limit of each agent is used.
 
 Open a pane to read the last 30 messages of its agent's conversation, or switch to the agent's screen. The screen shows
 by itself while the agent waits for your answer, and if Reeve doesn't know which conversation the pane shows. For Codex,
@@ -71,8 +72,38 @@ Replies are rendered as Markdown. Images in them are links, and links to anythin
 text. The page is updated every second while it is visible and no text on it is selected. Without an agent, a pane shows
 only its directory and whether its shell is idle or which program runs. Tabs lead to the other panes of the window.
 
-Above a conversation you see its model, its effort and how much of its context is used: for Codex the share that Codex
-itself shows, for Claude Code the number of tokens. Shares from 80% on are highlighted.
+Above a conversation you see its model, its effort and how much of its context is used, as the agent itself calculates it.
+Shares from 80% on are highlighted.
+
+### Status line of Claude Code
+
+Codex writes its limits and the size of its context to its transcripts. Claude Code gives them only to its
+[status line](https://code.claude.com/docs/en/statusline), so let Reeve run as your status line. Set this in
+`~/.claude/settings.json`, and in the settings of each other profile:
+
+```
+"statusLine": { "type": "command", "command": "reeve statusline" }
+```
+
+If you already have a status line, put its command after `reeve statusline`. Reeve runs it with the same input and passes
+on its output and exit code:
+
+```
+"statusLine": { "type": "command", "command": "reeve statusline ~/.claude/statusline.sh" }
+```
+
+Reeve starts the command without a shell. Put a pipe or several commands into a script, or into `sh -c '...'`. A script
+needs a first line such as `#!/bin/sh`. Without a command, Reeve prints nothing.
+
+For each session, Reeve stores the model, the effort, the used share of the context and your limits in
+`~/.local/state/reeve/statusline`, or under `XDG_STATE_HOME` if that is set. The name of the file has the session's ID.
+Reeve stores nothing else of the input. When a session is stored for the first time, files that were last changed more
+than 8 days ago are deleted. If you stop using Reeve as your status line, delete the directory, as the page would go on
+showing the old values.
+
+- Without this data, the page shows the model, the effort and the tokens in the context from the transcript, and no limits
+  of Claude Code.
+- A limit shows no value after its reset until a session reports a new one.
 
 ### Send prompts and stop agents
 
