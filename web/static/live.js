@@ -82,9 +82,7 @@ const keepDraft = () => {
 // one waits until the answer is there.
 let sending = false;
 // A button that was offered for one conversation is not for another.
-const dropOffers = () => {
-  for (const offer of ['data-enters', 'data-pastes-anyway']) answer.querySelector('p')?.removeAttribute(offer);
-};
+const dropOffer = () => answer.querySelector('p')?.removeAttribute('data-pastes-anyway');
 const showDraft = () => {
   if (!elements.process) return;
   const process = elements.process.value;
@@ -92,7 +90,7 @@ const showDraft = () => {
   const draft = draftName(process, conversation);
   if (draft === shown.draft) return;
 
-  dropOffers();
+  dropOffer();
   if (sending) return;
   const early = localStorage.getItem(draftName(process));
   if (conversation && early) {
@@ -109,13 +107,10 @@ const dropDraft = (sent) => {
   elements.text.value = localStorage.getItem(shown.draft) ?? '';
 };
 
-// A note from the page itself keeps the offer to press Enter, as the text that it
-// is for can still be there.
 const showNote = (text) => {
   const note = document.createElement('p');
   note.className = 'note';
   note.textContent = text;
-  note.toggleAttribute('data-enters', Boolean(answer.querySelector('[data-enters]')));
   answer.replaceChildren(note);
 };
 
@@ -130,8 +125,7 @@ const fitText = () => {
 };
 elements.text.addEventListener('input', () => {
   keepDraft();
-  // Enter stays for a text that was pasted anyway.
-  if (!answer.querySelector('[data-enters]')) answer.replaceChildren();
+  answer.replaceChildren();
   fitText();
 });
 addEventListener('resize', fitText);
@@ -154,6 +148,20 @@ const showView = (query) => {
   history.replaceState(null, '', location.pathname + query);
   live.dispatchEvent(new Event('update'));
 };
+
+// The second tap of a double tap can fall on a dialog that has just replaced the one
+// it was for, so Enter waits until what it acts on has shown for a moment.
+const digest = () => live.querySelector('#digest')?.value;
+let seen = { digest: digest(), since: performance.now() };
+const markSeen = () => {
+  if (digest() !== seen.digest) seen = { digest: digest(), since: performance.now() };
+};
+document.querySelector('.enter').addEventListener('htmx:before:request', (event) => {
+  if (performance.now() - seen.since > 500) return;
+  event.preventDefault();
+  showNote('Enter was not pressed, as the screen has only just changed. Check it, then press Enter again.');
+  keepPlace();
+});
 
 // The question before an agent is closed. While it is open, it follows what the
 // agent does, and it goes once the pane has another agent or conversation.
@@ -197,11 +205,12 @@ const dropClosed = (process, conversation) => {
 };
 document.addEventListener('htmx:after:swap', ({ target, detail }) => {
   if (target === live) {
+    markSeen();
     showDraft();
     followAgent();
   } else {
     const { body } = detail.ctx.request;
-    if (draftName(body.get('process'), body.get('conversation')) !== shown.draft) dropOffers();
+    if (draftName(body.get('process'), body.get('conversation')) !== shown.draft) dropOffer();
     if (answer.querySelector('[data-arrived]')) dropDraft(body.get('text'));
     if (answer.querySelector('[data-closed]')) dropClosed(body.get('process'), body.get('conversation'));
     if (answer.querySelector('[data-shows-screen]')) showView('?view=screen');

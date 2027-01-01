@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -22,12 +23,30 @@ const (
 	pasteEnd   = "\x1b[201~"
 )
 
-// The permission prompts of the agents, hand-written like all screens in the tests.
+// The permission prompts of the agents for a command, hand-written like all screens
+// in the tests.
 const (
-	claudePermission = " Bash command\n\n   make test\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Esc to cancel"
-	codexPermission  = "  Would you like to run the following command?\n\n  $ make test\n\n› 1. Yes, proceed (y)\n" +
-		"  2. No (esc)\n\n  Press enter to confirm or esc to cancel"
+	claudePermission = "\x1b[34m%s\n \x1b[1mBash command\x1b[0m\n\n   %s\n\n Do you want to proceed?\n" +
+		" %s1. Yes\n %s2. No\n\n tab to amend · esc to cancel"
+	codexPermission = "%.0s  Would you like to run the following command?\n\n  $ %s\n\n%s1. Yes, proceed (y)\n" +
+		"%s2. No (esc)\n\n  Press enter to confirm or esc to cancel"
+	// unknownPermission is none that is recognised.
+	unknownPermission = "%.0s Run this?\n\n   %s\n\n %s1. Yes\n %s2. No"
 )
+
+// permissionPrompt returns the lines with which an agent asks if a command may run,
+// with one of two rows selected.
+func permissionPrompt(agent, command string, selected, width int, unknown bool) string {
+	prompt, markers := claudePermission, []string{"  ", "  "}
+	markers[selected] = "❯ "
+	if agent == "codex" {
+		prompt, markers[selected] = codexPermission, "› "
+	}
+	if unknown {
+		prompt = unknownPermission
+	}
+	return fmt.Sprintf(prompt, strings.Repeat("─", width), command, markers[0], markers[1])
+}
 
 // runPrompt stands in for the interface of an agent with a prompt: it draws the
 // box and the cursor of the agent it is named after, and records each event. Its
@@ -40,7 +59,17 @@ func runPrompt(args []string) {
 	streams := flags.Bool("streams", false, "add a line of output every 50 milliseconds")
 	plain := flags.Bool("plain", false, "leave bracketed paste off")
 	form := flags.Bool("form", false, "ask for the text in a place that is not the box")
-	dialog := flags.Bool("dialog", false, "show a permission prompt in place of the box")
+	var commands []string
+	flags.BoolFunc(
+		"dialog",
+		"ask in place of the box if this `command`, or make test, may run",
+		func(command string) error {
+			commands = append(commands, strings.Replace(command, "true", "make test", 1))
+			return nil
+		},
+	)
+	unknown := flags.Bool("unknown", false, "ask in another way than the agents")
+	slow := flags.Duration("slow", 0, "how long to wait before the agent acts on a key")
 	onPaste := flags.String("on-paste", "", "swallow, hide, late, dialog or exit")
 	then := flags.String("then", "", "a shell `command` to run before a paste shows")
 	directory := flags.String("directory", ".", "where to run it")
@@ -65,11 +94,16 @@ func runPrompt(args []string) {
 
 	var mu sync.Mutex
 	var lines int
+	var selected int
 	text := *draft
 	draw := func() {
 		mu.Lock()
 		defer mu.Unlock()
-		drawPrompt(text, *after, *dialog, *form, lines)
+		asksFor := ""
+		if len(commands) > 0 {
+			asksFor = commands[0]
+		}
+		drawPrompt(text, *after, asksFor, selected, *unknown, *form, lines)
 	}
 	change := func(to string) {
 		mu.Lock()
@@ -107,7 +141,7 @@ func runPrompt(args []string) {
 			time.Sleep(3 * enterLimit)
 		case "dialog":
 			mu.Lock()
-			*dialog = true
+			commands = []string{"make test"}
 			mu.Unlock()
 		}
 		if *then != "" {
@@ -145,6 +179,21 @@ func runPrompt(args []string) {
 				continue
 			}
 
+			rest, isUp := bytes.CutPrefix(input, []byte("\x1b[A"))
+			if !isUp {
+				rest, _ = bytes.CutPrefix(input, []byte("\x1b[B"))
+			}
+			if len(rest) < len(input) {
+				input = rest
+				time.Sleep(*slow)
+				log("row", strconv.Itoa(1-selected))
+				mu.Lock()
+				selected = 1 - selected
+				mu.Unlock()
+				draw()
+				continue
+			}
+
 			// Everything up to the next key that has a meaning, or to a paste.
 			end := bytes.IndexAny(input[1:], "\r\x1b\x03\x15") + 1
 			if end == 0 {
@@ -156,6 +205,13 @@ func runPrompt(args []string) {
 			}
 			input = input[len(keys):]
 			switch {
+			case keys == "\r" && len(commands) > 0:
+				time.Sleep(*slow)
+				log("answer", fmt.Sprintf("%s: %d", commands[0], selected+1))
+				mu.Lock()
+				commands, selected = commands[1:], 0
+				mu.Unlock()
+				draw()
 			case keys == "\r":
 				log("enter", text)
 				if text == "/exit" {
@@ -180,15 +236,15 @@ func runPrompt(args []string) {
 }
 
 // drawPrompt draws the screen of an agent in one go: its output, and the box with
-// the prompt, a dialog or a form.
-func drawPrompt(text, after string, dialog, form bool, lines int) {
+// the prompt, or a form, or the question if a command may run.
+func drawPrompt(text, after, command string, selected int, unknown, form bool, lines int) {
 	size, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ)
 	if err != nil {
 		panic(err)
 	}
-	marker, hint, permission := "❯", `Try "fix the tests"`, claudePermission
-	if filepath.Base(os.Args[0]) == "codex" {
-		marker, hint, permission = "›", codexHints[0], codexPermission
+	agent, marker, hint := filepath.Base(os.Args[0]), "❯", `Try "fix the tests"`
+	if agent == "codex" {
+		marker, hint = "›", codexHints[0]
 	}
 
 	var screen strings.Builder
@@ -197,8 +253,8 @@ func drawPrompt(text, after string, dialog, form bool, lines int) {
 		fmt.Fprintf(&screen, "Sorted %d parts\n", i)
 	}
 	switch {
-	case dialog:
-		screen.WriteString(permission)
+	case command != "":
+		screen.WriteString(permissionPrompt(agent, command, selected, int(size.Col), unknown))
 	case form:
 		fmt.Fprintf(&screen, "  ? for shortcuts\n\n  Name of the list:\n  > %s", text)
 	default:

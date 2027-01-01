@@ -14,8 +14,8 @@ func drawnScreen(t *testing.T, lines ...string) paneScreen {
 	t.Helper()
 	screen := paneScreen{width: 40, cursorRow: -1}
 	for i, line := range lines {
-		if line == "---" {
-			line = strings.Repeat("─", 40)
+		if strings.HasSuffix(line, "---") {
+			line = strings.Replace(line, "---", strings.Repeat("─", 40), 1)
 		}
 		if before, after, found := strings.Cut(line, "▮"); found {
 			screen.cursorRow, screen.cursorColumn = i, ansi.StringWidth(before)
@@ -26,6 +26,7 @@ func drawnScreen(t *testing.T, lines ...string) paneScreen {
 	if screen.cursorRow < 0 {
 		t.Fatalf("no cursor in %q", lines)
 	}
+	screen.joined = ansi.Strip(strings.Join(screen.rows, "\n"))
 	return screen
 }
 
@@ -139,13 +140,13 @@ func TestFindNoPrompt(t *testing.T) {
 		lines        []string
 	}{
 		"a permission prompt": {
-			"claude", "", append(strings.Split(claudePermission, "\n"), "▮"),
+			"claude", "", append(strings.Split(permissionPrompt("claude", "make test", 0, 40, false), "\n"), "▮"),
 		},
 		"a question between rules": {
 			"claude", "", []string{"---", " Sort by what?", "", "❯ 1.▮ Size", "  2. Weight", "---", "  3. Chat about this"},
 		},
 		"the approval of Codex": {
-			"codex", "", append(strings.Split(codexPermission, "\n"), "▮"),
+			"codex", "", append(strings.Split(permissionPrompt("codex", "make test", 0, 40, false), "\n"), "▮"),
 		},
 		"a subagent of Claude, empty": {
 			"claude", "", []string{"---", "❯ ▮\x1b[7mM" + plain + dim + "essage @sorter" + plain, "---", "  ◯ main", "  ● sorter"},
@@ -249,11 +250,15 @@ func TestEnterDigest(t *testing.T) {
 		seen[got] = true
 	}
 	for title, screen := range map[string]struct {
-		lines       []string
-		lacksPrompt bool
-	}{"a form": {form, true}, "a part of a prompt": {part, false}, "a list": {list, false}} {
-		if got := digest("claude", screen.lines...); strings.HasPrefix(got, screenDigest) != screen.lacksPrompt {
-			t.Errorf("%s: digest %s, lacks a prompt: %t", title, got, screen.lacksPrompt)
+		lines  []string
+		target enterTarget
+	}{
+		"a form":             {form, unknownTarget},
+		"a part of a prompt": {part, promptTarget},
+		"a list":             {list, promptTarget},
+	} {
+		if _, got := enterDigest("claude", drawnScreen(t, screen.lines...)); got != screen.target {
+			t.Errorf("%s: target %s, want %s", title, got, screen.target)
 		}
 	}
 }

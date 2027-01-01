@@ -429,7 +429,7 @@ func TestStartAndClosePage(t *testing.T) {
 	expire(shared)
 	page := openPane(t, shared, shell.pane)
 	requireInOrder(
-		t, page, `id="close"`, `id="screen"`, "answer it in its terminal", `id="question" hidden`,
+		t, page, `id="close"`, `id="screen"`, `id="digest"`, `id="question" hidden`,
 		fmt.Sprintf(`name="process" value="%d"`, agent.pid), "Close Claude?", "It may still be working.",
 	)
 	if strings.Contains(page, `id="shell"`) || strings.Contains(page, `id="waits"`) {
@@ -499,7 +499,7 @@ func TestCloseWaitingCodex(t *testing.T) {
 	pane := startTmux(t, "env", filepath.Join(installStandIns(t), "bin", "codex"))
 	waitForAgent(t, pane, "codex", 0)
 	installAgents(t)
-	writeScreen(t, pane, strings.ReplaceAll(codexPermission, "\n", "\r\n"))
+	writeScreen(t, pane, strings.ReplaceAll(permissionPrompt("codex", "make test", 0, 80, false), "\n", "\r\n"))
 	requireInOrder(t, openPane(t, &snapshots{}, pane), `id="waits"`, "Close Codex?", "It waits for your answer.")
 }
 

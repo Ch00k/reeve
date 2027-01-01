@@ -14,13 +14,18 @@
 <div class="live" data-every="1000" hx-get="{{.Updates}}" hx-trigger="update" hx-swap="innerMorph" hx-include="#shown" hx-sync="this:queue last" hx-config="timeout:10s">{{.Part}}</div>
 <div role="status"><p class="note offline" hidden>Connection lost. Trying again.</p></div>
 <div id="answer" role="status"></div>
+<div class="keys" id="keys">
+<button class="button move" type="button" aria-label="Up" hx-post="{{.Address}}/up" hx-include="#process, #conversation" hx-target="#answer" hx-sync="closest .keys:queue all">&uarr;</button>
+<button class="button move" type="button" aria-label="Down" hx-post="{{.Address}}/down" hx-include="#process, #conversation" hx-target="#answer" hx-sync="closest .keys:queue all">&darr;</button>
+{{template "stop" .}}
+<button class="button main enter" type="button" hx-post="{{.Address}}/enter" hx-include="#process, #conversation, #digest" hx-target="#answer" hx-sync="this:drop">Enter</button>
+</div>
 <div class="send">
 <button class="button anyway" type="submit" form="send" name="anyway" value="true">Paste anyway</button>
-<button class="button main enter" type="button" hx-post="{{.Address}}/enter" hx-include="#process, #conversation, #digest" hx-target="#answer" hx-sync="this:drop">Enter</button>
 <form id="send" method="post" action="{{.Address}}/prompt" hx-post="{{.Address}}/prompt" hx-target="#answer" hx-sync="this:drop">
 <textarea name="text" rows="1" aria-label="Message to the agent" placeholder="Message the agent" required></textarea>
 </form>
-<button class="button" type="button" hx-post="{{.Address}}/stop" hx-include="#process, #conversation" hx-target="#answer" hx-sync="this:drop">Stop</button>
+{{template "stop" .}}
 <button class="button main" type="submit" form="send">Send</button>
 </div>
 {{with .Starts}}<div class="start">
@@ -35,6 +40,8 @@
 </dialog>
 </body>
 </html>
+
+{{define "stop"}}<button class="button" type="button" hx-post="{{.Address}}/stop" hx-include="#process, #conversation" hx-target="#answer" hx-sync="this:drop">Stop</button>{{end}}
 
 {{define "pane"}}
 {{- if .Missing}}<div class="shell"><h2>{{.Missing}}</h2>
@@ -65,8 +72,10 @@
 {{if .Process}}<input type="hidden" id="process" form="send" name="process" value="{{.Process}}">
 <input type="hidden" id="conversation" form="send" name="conversation" value="{{.SessionID}}">
 {{with .Digest}}<input type="hidden" id="digest" name="digest" value="{{.}}"{{if $.LacksPrompt}} data-lacks-prompt{{end}}>
-{{end}}{{if .Waits}}<p class="note" id="waits">The agent waits for an answer. Answer it in its terminal.</p>
-{{else if .MayWait}}<p class="note">If the agent asks something here, answer it in its terminal.</p>
+{{end}}{{if .Waits}}<div id="waits">
+{{- if eq .View "conversation"}}<div class="keys"><a class="button main" href="{{.OtherView}}">Answer</a></div>
+{{- else if .IsCollapsed}}<p class="note" id="collapsed">The agent has a question. Open it in the terminal to answer it.</p>
+{{- else if .Asks}}<p class="note">To write your own answer, use the terminal.</p>{{end}}</div>
 {{end}}<div id="question" hidden>
 <input type="hidden" name="process" value="{{.Process}}">
 <input type="hidden" name="conversation" value="{{.SessionID}}">
@@ -79,4 +88,4 @@
 <input type="hidden" id="directory" name="directory" value="{{.Directory}}">
 {{end}}{{end}}{{end}}
 
-{{define "answer"}}<p class="note"{{if .Arrived}} data-arrived{{end}}{{if .ShowsScreen}} data-shows-screen{{end}}{{if .PastesAnyway}} data-pastes-anyway{{end}}{{if .Enters}} data-enters{{end}}{{if .Started}} data-started{{end}}{{if .Closed}} data-closed{{end}}{{if not .Note}} hidden{{end}}>{{.Note}}</p>{{end}}
+{{define "answer"}}<p class="note"{{if .Arrived}} data-arrived{{end}}{{if .ShowsScreen}} data-shows-screen{{end}}{{if .PastesAnyway}} data-pastes-anyway{{end}}{{if .Started}} data-started{{end}}{{if .Closed}} data-closed{{end}}{{if not .Note}} hidden{{end}}>{{.Note}}</p>{{end}}

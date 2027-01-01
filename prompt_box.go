@@ -265,25 +265,40 @@ func (s paneScreen) endsWith(text string) bool {
 	return isPlaceholder || strings.HasSuffix(shown, compactText(lines[len(lines)-1]))
 }
 
-// screenDigest starts the digests of screens without a known prompt.
-const screenDigest = "screen-"
+// enterTarget is what Enter acts on in a screen.
+type enterTarget string
 
-// enterDigest identifies what Enter acts on: the prompt with its text, or the whole
-// screen if a list of completions is open, or the prompt is not recognised or does
-// not show from its first line. It is "" for an empty prompt.
-func enterDigest(agent string, screen paneScreen) (digest string, hasPrompt bool) {
-	box, found := findPrompt(agent, screen)
-	if box.empty && found {
-		return "", true
+const (
+	promptTarget enterTarget = "prompt"
+	dialogTarget enterTarget = "dialog"
+	// unknownTarget stands for a screen with neither of them.
+	unknownTarget enterTarget = "screen"
+)
+
+// enterDigest identifies what Enter acts on: the prompt with its text, or a dialog,
+// or the whole screen if a list of completions is open, or neither is recognised
+// from its first line to its last. It is "" for an empty prompt.
+func enterDigest(agent string, screen paneScreen) (digest string, target enterTarget) {
+	box, hasPrompt := findPrompt(agent, screen)
+	dialog, hasDialog := findDialog(agent, screen)
+	var shown string
+	switch {
+	case hasPrompt && box.empty:
+		return "", promptTarget
+	case hasPrompt:
+		target = promptTarget
+		if !box.completes {
+			shown = box.shown
+		}
+	case hasDialog:
+		target, shown = dialogTarget, strings.Join(dialog, "\n")
+	default:
+		target = unknownTarget
 	}
-	kind, target := "prompt-", box.shown
-	if !found {
-		kind = screenDigest
+	if shown == "" {
+		shown = fmt.Sprintf("%d %d\n%s", screen.cursorRow, screen.cursorColumn, strings.Join(screen.rows, "\n"))
 	}
-	if !found || box.completes || box.shown == "" {
-		target = fmt.Sprintf("%d %d\n%s", screen.cursorRow, screen.cursorColumn, strings.Join(screen.rows, "\n"))
-	}
-	return fmt.Sprintf("%s%x", kind, sha256.Sum256([]byte(target))), found
+	return fmt.Sprintf("%s-%x", target, sha256.Sum256([]byte(shown))), target
 }
 
 // compactText removes white space and invisible characters, and composes letters
