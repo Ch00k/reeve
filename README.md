@@ -137,3 +137,7 @@ make release-patch  # or release-minor, release-major
 This tags the next `vX.Y.Z` on `main` and pushes it. CI then builds the binaries for Linux and macOS on amd64 and arm64
 (`make dist`) and publishes them, with their `SHA256SUMS`, as a GitHub release. The binary's version is the tag, which
 Go stamps into it at build time; a build of an untagged commit reports a pseudo-version.
+
+## Licence
+
+[MIT](LICENSE)
