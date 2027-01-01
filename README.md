@@ -153,7 +153,7 @@ Enter, Enter confirms the answer that the dialog has preselected.
 
 Insert puts nothing into the pane if another question or another row is selected by now. If Reeve doesn't recognise the
 row, for example in a very narrow pane, there is no box. Stop then cancels the question, and you can send your answer as a
-prompt. If notes are open in a question of Codex, the first Stop only clears them.
+prompt. A question of Codex can need a second Stop, as the first one only clears open notes or collapses the question.
 
 Your browser keeps an unsent prompt for each conversation, also after you close the page. An answer that you have not
 inserted stays with its question, and moves to the prompt box once the agent no longer waits. Reeve logs which pane got a
