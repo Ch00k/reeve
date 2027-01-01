@@ -448,6 +448,12 @@ pre {
   font-size: 14px;
 }
 
+/* An agent's screen keeps the order of its characters, as a terminal does. */
+#screen pre {
+  direction: ltr;
+  unicode-bidi: bidi-override;
+}
+
 /* The keys for the screen of an agent, and the prompt box. Stop is beside the keys
    while the agent waits, as there is no box then. */
 

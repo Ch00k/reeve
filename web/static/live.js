@@ -178,7 +178,8 @@ const refuseEarly = (event, since, text) => {
 let pressed;
 enter.addEventListener('pointerdown', () => { pressed = facts.digest; });
 enter.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && event.repeat) event.preventDefault();
+  if (!event.repeat) pressed = facts.digest;
+  else if (event.key === 'Enter') event.preventDefault();
 });
 enter.addEventListener('htmx:before:request', (event) => {
   const hasChanged = pressed !== undefined && pressed !== facts.digest;

@@ -59,15 +59,26 @@ var enterPending, keyPending = 10 * time.Second, 2 * time.Second
 
 // pendingKey is a key that the agent may not have acted on yet.
 type pendingKey struct {
-	// digest is that of enterDigest from before the key. It is "" if the agent can act
-	// on the key after the screen has changed, as when other keys were pending.
+	// digest is that of enterDigest from before the key, and until is how long Enter is
+	// refused on it.
 	digest string
 	until  time.Time
+	// untilAnywhere is how long Enter is refused on any screen, as the agent can act on
+	// the key after the screen has changed.
+	untilAnywhere time.Time
+}
+
+// refusedUntil returns how long Enter is refused on what a digest identifies.
+func (k pendingKey) refusedUntil(digest string) time.Time {
+	if k.digest == digest && k.until.After(k.untilAnywhere) {
+		return k.until
+	}
+	return k.untilAnywhere
 }
 
 // blocks reports whether Enter has to wait on what a digest identifies.
 func (k pendingKey) blocks(digest string) bool {
-	return (k.digest == "" || k.digest == digest) && time.Now().Before(k.until)
+	return time.Now().Before(k.refusedUntil(digest))
 }
 
 // shownAgent is an agent as a page showed it. Its session has no id if its
@@ -277,7 +288,7 @@ func (a shownAgent) enterPasted(
 		return false, err
 	}
 	// The agent has acted on all earlier keys, as it shows the text.
-	*a.pending = pendingKey{digest, time.Now().Add(enterPending)}
+	*a.pending = pendingKey{digest: digest, until: time.Now().Add(enterPending)}
 	return true, nil
 }
 
@@ -349,7 +360,7 @@ func (a shownAgent) awaitScreen(wanted func(paneScreen) bool) (bool, error) {
 // if the change can come from an earlier key. Stop doesn't wait where there is nothing
 // to compare.
 func (a shownAgent) press(key, name, digest string, pending time.Duration) error {
-	wasPending := a.pending.blocks(digest)
+	earlier, wasPending := a.pending.refusedUntil(digest), a.pending.blocks(digest)
 	if err := pressKey(a.pane, key); err != nil {
 		return err
 	}
@@ -364,23 +375,22 @@ func (a shownAgent) press(key, name, digest string, pending time.Duration) error
 		// The agent can end on a key, and its pane with it.
 		hasReacted = isChanged || isPaneGone(err)
 	}
-	if key == "Enter" && strings.HasPrefix(digest, string(unknownTarget)) {
-		// Output above a dialog that is not recognised can have changed the screen.
-		if hasReacted {
-			pending = keyPending
-		}
-		digest, hasReacted = "", false
-	}
+	// Output above a dialog that is not recognised can have changed the screen.
+	isUnknown := key == "Enter" && strings.HasPrefix(digest, string(unknownTarget))
 
-	until := time.Now().Add(pending)
+	now := time.Now()
+	last := pendingKey{digest: digest, until: now.Add(pending)}
 	switch {
-	case wasPending && a.pending.until.After(until):
-		a.pending.digest = ""
+	case wasPending && earlier.After(last.until):
+		last.untilAnywhere = earlier
 	case wasPending:
-		*a.pending = pendingKey{until: until}
-	case !hasReacted:
-		*a.pending = pendingKey{digest, until}
+		last.untilAnywhere = last.until
+	case isUnknown, digest == "" && !hasReacted:
+		last.untilAnywhere = now.Add(keyPending)
+	case hasReacted:
+		return nil
 	}
+	*a.pending = last
 	return nil
 }
 

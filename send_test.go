@@ -718,7 +718,7 @@ func TestEnterBeforeReaction(t *testing.T) {
 			}
 
 			digest = p.digest(t, "claude")
-			*p.pending = pendingKey{digest, time.Now().Add(-time.Second)}
+			*p.pending = pendingKey{digest: digest, until: time.Now().Add(-time.Second)}
 			if err := p.pressEnter(digest, false); err != nil {
 				t.Errorf("Enter after a while: error %v", err)
 			}
@@ -761,6 +761,29 @@ func TestEnterBelowOutput(t *testing.T) {
 		t.Errorf("error %v", err)
 	}
 	p.requireEvents(t, `answer "make test: 1"`)
+}
+
+// TestEnterAfterSlowReaction presses Enter in a dialog that is not recognised once a
+// slow agent shows it, as the longer wait is only for the screen from before.
+func TestEnterAfterSlowReaction(t *testing.T) {
+	prompt, key := promptLimit, keyPending
+	t.Cleanup(func() { promptLimit, keyPending = prompt, key })
+	promptLimit, keyPending = 50*time.Millisecond, 200*time.Millisecond
+	p := startPrompt(t, "codex", "-slow", "1s", "-unknown", "-dialog=make test", "-dialog=make clean")
+	captureLog(t)
+	digest := p.digest(t, "codex")
+	if err := p.pressEnter(digest, false); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the end of the shorter wait", func() bool { return !p.pending.blocks("another") })
+	if !p.pending.blocks(digest) {
+		t.Error("Enter is not refused on the same screen")
+	}
+	waitFor(t, "the next dialog", func() bool { return strings.Contains(screenText(t, p.pane), "make clean") })
+	if err := p.pressEnter(p.digest(t, "codex"), false); err != nil {
+		t.Errorf("error %v", err)
+	}
+	p.requireEvents(t, `answer "make test: 1"`, `answer "make clean: 1"`)
 }
 
 // TestEnterAfterUnseenReaction refuses Enter for a while on any screen after Stop in
