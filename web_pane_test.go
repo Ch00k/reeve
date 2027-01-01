@@ -276,7 +276,7 @@ func TestCodexConversationPage(t *testing.T) {
 	lockThread(t, a.codex, talk)
 	writeRollout(t, a.codex, talk, first...)
 
-	const help = "https://github.com/Ch00k/reeve#terminal-title"
+	const help = "https://github.com/Ch00k/reeve/blob/main/docs/setup.md#terminal-title-of-codex"
 	shared := &snapshots{}
 	open := func(title string) string {
 		t.Helper()

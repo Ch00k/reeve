@@ -5,6 +5,6 @@
 {{define "limits"}}<dl class="lim">
 {{- range .}}
 <dt>{{.Agent}}</dt>
-{{- if .LacksStatusLine}}<dd class="unset">To see the limits, <a href="https://github.com/Ch00k/reeve#status-line-of-claude-code" target="_blank">set up the status line</a>.</dd>
+{{- if .LacksStatusLine}}<dd class="unset">To see the limits, <a href="https://github.com/Ch00k/reeve/blob/main/docs/setup.md#status-line-of-claude-code" target="_blank">set up the status line</a>.</dd>
 {{- else}}{{range .Windows}}<dd>{{with .}}<span>{{.Name}}</span>{{template "share" .Used}}{{template "meter" .Used}}<small>resets in {{.ResetsIn}}</small>{{end}}</dd>{{end}}{{end}}{{end}}
 </dl>{{end}}

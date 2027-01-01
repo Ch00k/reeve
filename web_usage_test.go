@@ -61,7 +61,7 @@ func TestUsageOnPanePage(t *testing.T) {
 	runTmux(t, "select-pane", "-t", codexPane, "-T", shortID(talk))
 	expire(shared)
 
-	const link = `href="https://github.com/Ch00k/reeve#status-line-of-claude-code"`
+	const link = `href="https://github.com/Ch00k/reeve/blob/main/docs/setup.md#status-line-of-claude-code"`
 	page := openPane(t, shared, claudePane)
 	requireInOrder(
 		t,
@@ -187,7 +187,7 @@ func TestLimitsOnSessionsPage(t *testing.T) {
 		`value="84"`,
 		"<small>resets in 2d5h</small></dd>",
 		`<dt>Claude new</dt><dd class="unset">`,
-		`href="https://github.com/Ch00k/reeve#status-line-of-claude-code"`,
+		`href="https://github.com/Ch00k/reeve/blob/main/docs/setup.md#status-line-of-claude-code"`,
 		"<dt>Codex</dt><dd></dd><dd><span>Week</span><b>36%</b>",
 		"<small>resets in 30m</small></dd>",
 	)
