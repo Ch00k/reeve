@@ -11,8 +11,16 @@
 </head>
 <body>
 <main class="app">
-<div class="live" data-every="1000" hx-get="{{.Updates}}" hx-trigger="update" hx-swap="innerMorph" hx-include="#shown" hx-sync="this:drop" hx-config="timeout:10s">{{.Part}}</div>
+<div class="live" data-every="1000" hx-get="{{.Updates}}" hx-trigger="update" hx-swap="innerMorph" hx-include="#shown" hx-sync="this:queue last" hx-config="timeout:10s">{{.Part}}</div>
 <div role="status"><p class="note offline" hidden>Connection lost. Trying again.</p></div>
+<div id="answer" role="status"></div>
+<div class="send">
+<form id="send" method="post" action="{{.Address}}/prompt" hx-post="{{.Address}}/prompt" hx-target="#answer" hx-sync="this:drop">
+<textarea name="text" rows="1" aria-label="Message to the agent" placeholder="Message the agent" required></textarea>
+</form>
+<button class="button" type="button" hx-post="{{.Address}}/stop" hx-include="#process, #conversation" hx-target="#answer" hx-sync="this:drop">Stop</button>
+<button class="button main" type="submit" form="send">Send</button>
+</div>
 </main>
 </body>
 </html>
@@ -29,7 +37,7 @@
 {{- else if .Working}}<span class="working" role="img" aria-label="Working"></span>{{end}}{{.Index}} {{.Label}}</a>{{end}}</nav>
 {{with .Error}}<p class="note error" role="alert">{{.}}</p>
 {{end}}{{if .LacksThread}}<p class="note">To read the conversation here, <a href="https://github.com/Ch00k/reeve#terminal-title" target="_blank">add its ID to Codex's terminal title</a>.</p>
-{{end}}<div class="scroll" id="{{or .View "state"}}{{with .SessionID}}-{{.}}{{end}}" tabindex="0">
+{{end}}<div class="scroll" id="{{or .View "state"}}{{if eq .View "conversation"}}-{{.SessionID}}{{end}}" tabindex="0">
 {{- if eq .View "conversation"}}<div class="talk">
 {{- range .Messages}}
 <article id="{{.ID}}" class="{{if .Reply}}ai{{else}}me{{end}}" aria-label="{{.Author}}">{{or .Reply .Text}}</article>
@@ -37,4 +45,9 @@
 {{- else if eq .View "screen"}}<pre>
 {{.Screen}}</pre>
 {{- else}}<div class="shell"><h2>{{.State}}</h2><code>{{.Directory}}</code></div>{{end}}</div>
-{{end}}{{end}}
+{{if .Process}}<input type="hidden" id="process" form="send" name="process" value="{{.Process}}">
+<input type="hidden" id="conversation" form="send" name="conversation" value="{{.SessionID}}">
+{{if .Waits}}<p class="note" id="waits">The agent waits for an answer. Answer it in its terminal.</p>
+{{end}}{{end}}{{end}}{{end}}
+
+{{define "answer"}}<p class="note"{{if .Arrived}} data-arrived{{end}}{{if .ShowsScreen}} data-shows-screen{{end}}{{if not .Note}} hidden{{end}}>{{.Note}}</p>{{end}}

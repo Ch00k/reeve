@@ -51,6 +51,7 @@ func requestedView(r *http.Request) string {
 // gets from Updates.
 type panePage struct {
 	Title   string
+	Address string
 	Updates string
 	Part    template.HTML
 }
@@ -71,11 +72,16 @@ type panePart struct {
 	View string
 	// OtherView is the address of the other view, if the pane has both.
 	OtherView string
-	SessionID string
 	Messages  []messageView
 	Screen    string
 	// LacksThread is set if Codex doesn't have its thread's id in its title.
 	LacksThread bool
+
+	// Process is the id of the agent's process, and SessionID that of its
+	// conversation, if it is known. An action on the agent sends both along.
+	Process   int
+	SessionID string
+	Waits     bool
 }
 
 // messageView is a message of a conversation: the reply of an agent as Markdown,
@@ -108,7 +114,8 @@ func servePane(w http.ResponseWriter, r *http.Request, s snapshot) {
 		return
 	}
 
-	page := panePage{Title: content.title(), Updates: "/panes/" + url.PathEscape(number) + "/updates", Part: part}
+	address := "/panes/" + url.PathEscape(number)
+	page := panePage{Title: content.title(), Address: address, Updates: address + "/updates", Part: part}
 	if view != "" {
 		page.Updates += "?view=" + view
 	}
@@ -158,9 +165,13 @@ func newPanePart(s snapshot, number, view string) panePart {
 		matched = matched && known
 		// While its list fails, the agent can have a question too.
 		waits := session.Status == "waiting" || session.Status == "unknown"
+		agent := current.foreground.pid
+		if matched {
+			part.SessionID, part.Waits = session.SessionID, session.Status == "waiting"
+		}
 		if matched && (view == conversationView || view == "" && !waits) {
 			part.View, part.OtherView = conversationView, paneViewAddress(pane.id, screenView)
-			part.SessionID = session.SessionID
+			part.Process = agent
 			part.Messages, part.Error = conversation(session)
 			return part
 		}
@@ -169,10 +180,10 @@ func newPanePart(s snapshot, number, view string) panePart {
 		if isPaneGone(captureErr) {
 			return missingPane(s)
 		}
-		agent := current.foreground.pid
 		if current, err = currentPane(pane); err == nil && current.showsAgent() && current.foreground.pid == agent {
-			part.View = screenView
+			part.View, part.Process = screenView, agent
 			part.Screen, part.Error = strings.TrimRight(withoutBoxLines(screen), " \n"), captureErr
+			part.Waits = part.Waits || current.foreground.name == "codex" && codexWaitsFor(screen) != ""
 			part.LacksThread = known && current.foreground.name == "codex" && len(threadsInTitle(pane.title)) == 0
 			switch {
 			case matched && waits:

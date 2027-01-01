@@ -1,7 +1,7 @@
 # reeve
 
 A terminal UI for running Claude Code and Codex sessions on this machine. It refreshes every 3 seconds. There is also a
-[web page](#web-page) that lists the sessions by their tmux windows.
+[web page](#web-page) that lists the sessions by their tmux windows, and sends prompts to them.
 
 The table shows each session's kind, state, source, name, working directory, title and age. Sort by any column, youngest
 first by default. In narrow terminals, the table keeps the source and name visible. Open a session's last messages to
@@ -69,6 +69,32 @@ Replies are rendered as Markdown. Images in them are links, and links to anythin
 text. The page is updated every second while it is visible and no text on it is selected. Without an agent, a pane shows
 only its directory and whether its shell is idle or which program runs. Tabs lead to the other panes of the window.
 
+### Send prompts and stop agents
+
+Below the conversation or the screen, you can write a prompt to the agent:
+
+- **Send** puts your text into the agent's prompt in tmux and presses Enter. An agent that is still working gets it as in
+  the terminal: it queues the message or takes it into its work.
+- **Stop** presses Escape, which stops the agent's work or closes its dialog. The page then shows the screen.
+- While an agent waits for an answer, there is only Stop. Answer it in its terminal.
+
+Reeve sends nothing, and says why, in these cases:
+
+- The agent's prompt already has a text, for example one you started in the terminal.
+- The screen shows something else than the prompt of the conversation, such as a dialog, a list or a subagent.
+- The pane has another agent or another conversation than your page showed. If Reeve doesn't know the conversation, it
+  sends the text to the one on the screen.
+- The pane passes its input on to others (`synchronize-panes`).
+
+It presses Enter only if it sees your text in the prompt within half a second. Otherwise the page shows the screen and
+tells you what to do. In one case Enter can go wrong: if a dialog appears in the few hundredths of a second between
+Reeve's last look and Enter, Enter confirms the answer that the dialog has preselected.
+
+Your browser keeps an unsent text for each conversation, also after you close the page. Reeve logs which pane got a
+prompt or Escape, never the text.
+
+### Start the page
+
 ```
 reeve web -local
 ```
@@ -78,8 +104,8 @@ Then open <http://127.0.0.1:7433>. `-listen` sets another loopback address or po
 **The page has no sign-in.** Reeve therefore listens only on this computer, and `-local` confirms that this is what you
 want:
 
-- Everyone who uses this computer, and every program on it, can open the page and read your last messages and the
-  screens of your agents.
+- Everyone who uses this computer, and every program on it, can open the page, read your conversations and the screens of
+  your agents, and send prompts to them. An agent can run commands as you.
 - Never put a reverse proxy or a public tunnel before it. Reeve refuses requests that a proxy has marked, but not every
   proxy marks them.
 - To open the page from another computer, forward the port over SSH: `ssh -L 127.0.0.1:7433:127.0.0.1:7433 <host>`.
@@ -87,7 +113,8 @@ want:
 It needs tmux in `PATH`, and `claude` to list Claude Code sessions. Codex sessions are listed without `codex`. A service
 often has a shorter `PATH` than your shell, so Reeve logs at its start where it found each program. The oldest tmux version tested is 3.6.
 
-Reeve reads the sessions only when a page asks for them, at most once every 3 seconds.
+Reeve reads the sessions only when a page asks for them, at most once every 3 seconds. Send and Stop ask Claude Code for
+its sessions again.
 
 ## Session sources
 

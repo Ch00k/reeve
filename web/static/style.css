@@ -28,6 +28,12 @@ p {
   margin: 0;
 }
 
+button,
+textarea {
+  color: inherit;
+  font: inherit;
+}
+
 a {
   color: inherit;
 }
@@ -342,4 +348,67 @@ pre {
   padding: 10px 14px;
   color: var(--soft);
   font-size: 14px;
+}
+
+/* The prompt box and the buttons, for a pane with an agent */
+
+.app:not(:has(#process)) .send,
+.app:has(#waits) .send :is(form, .main) {
+  display: none;
+}
+
+.send {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 10px 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.send form {
+  display: flex;
+  flex: 1;
+}
+
+.send textarea {
+  flex: 1;
+  height: 44px;
+  min-height: 44px;
+  max-height: min(154px, 30dvh);
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--bg);
+  line-height: 22px;
+  resize: none;
+}
+
+.button {
+  flex: none;
+  height: 44px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 11px;
+  background: var(--fill);
+  outline: 1px solid transparent; /* visible with forced colours */
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.main {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.button.htmx-request,
+.htmx-request ~ .main {
+  opacity: 0.5;
 }
