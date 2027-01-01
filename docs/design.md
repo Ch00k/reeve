@@ -69,7 +69,8 @@ tap. Therefore:
   the page did not know the conversation, only the process counts. Up, Down and Stop also go through if Claude Code
   can't say which conversation is open.
 - Send and Insert put text only where Reeve recognises the agent's prompt or the row for an answer of your own. **Paste
-  anyway** is the exception: it pastes at the cursor, without Enter, and only if the program there takes bracketed paste.
+  anyway** is the exception: it pastes at the cursor, without Enter, and only if the program there takes bracketed
+  paste.
 - Control characters are removed, except tabs and line breaks. The text is pasted as one block.
 - Reeve presses Enter by itself only if the prompt was empty before and then shows the text. The Enter button sends
   along a digest of the prompt or question that the page showed, and Reeve refuses if the screen has another one by now.

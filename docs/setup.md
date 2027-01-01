@@ -69,12 +69,13 @@ listening on http://127.0.0.1:7433 for this computer, without sign-in
 A missing agent is no problem if you don't use it. Open <http://127.0.0.1:7433>. [The web page](web-page.md) says what
 you can do there. Ctrl-C stops Reeve. Your agents run on.
 
-If it ends with "address already in use", another program has the port. Set another one, and use it instead of 7433 in
-the rest of this guide:
+If it ends with "address already in use", another program has the port. Set another one:
 
 ```
 reeve web -local -listen 127.0.0.1:7500
 ```
+
+Then add `-listen` to every `reeve web` in this guide, also in the service, and replace 7433 in the addresses.
 
 **This page has no sign-in:**
 
@@ -115,8 +116,8 @@ Reeve starts the command without a shell. Put a pipe or several commands into a 
 needs a first line such as `#!/bin/sh`, and `chmod +x`. Without a command, Reeve prints nothing, so the status line
 stays empty.
 
-After Claude Code's next answer, the limits are at the top of the web page, and the share of the context is above the
-conversation. If they are missing, restart the session.
+After Claude Code's next answer, the web page shows the share of the context above the conversation. If it is missing,
+restart the session. Your limits are at the top of the list of sessions, if Claude Code reports any for your account.
 
 For each session, Reeve stores the model, the effort, the used share of the context and your limits in
 `~/.local/state/reeve/statusline`, or under `XDG_STATE_HOME` if that is set. Claude Code and the web page need the same
@@ -246,8 +247,8 @@ protects the page and what doesn't.
 
 You need:
 
-- a computer that the internet can reach. At home, forward the ports of the proxy in your router, or use a tunnel that
-  keeps the `Host` header.
+- a computer that your phone can reach, in the same network, over a VPN or over the internet. For a computer at home
+  and the internet, forward the ports of the proxy in your router, or use a tunnel that keeps the `Host` header.
 - a domain, and in it a host name of its own for Reeve, such as `reeve.example.com`. Browsers send the cookie of
   the sign-in to the HTTPS services on every port of a host, so another service there could use it.
 - a reverse proxy, as Reeve has no TLS of its own
@@ -270,7 +271,7 @@ Any reverse proxy works that:
 - serves the address over HTTPS, with a certificate that browsers accept
 - passes all requests on to `127.0.0.1:7433`, or to the address that you set with `-listen`
 - keeps their `Host` header. Some proxies replace it unless you tell them not to. nginx needs
-  `proxy_set_header Host $host;`.
+  `proxy_set_header Host $http_host;`.
 
 Run it on the same computer, or connect it over an encrypted link: what it passes on to Reeve is not encrypted. Whoever
 runs the proxy can read everything and act as you. This includes the provider of a tunnel that ends the TLS there.
@@ -285,7 +286,8 @@ reeve.example.com {
 }
 ```
 
-Load the change, with these packages by `sudo systemctl reload caddy`.
+Load the change, with these packages by `sudo systemctl reload caddy`. If Caddy doesn't run yet, start it with
+`sudo systemctl enable --now caddy`.
 
 Don't open port 7433 to the internet. Certificates are listed publicly, so expect strangers to find the host name. What
 keeps them out is the sign-in.
@@ -307,10 +309,10 @@ reeve enroll "my phone"
 ```
 
 This prints a link. Open it on the phone within 10 minutes and create the passkey. Then sign in. The link works once,
-and a new link replaces it. Whoever has the link can enrol a passkey, so don't send it where others can read it. If
-someone else has seen it, run `reeve enroll` again at once.
+and a new link replaces it. Whoever has the link can enrol a passkey, so don't send it where others can read it.
 
-`reeve passkeys` then lists the phone.
+`reeve passkeys` then lists the phone. If someone else has seen the link before you used it, run `reeve enroll` again at
+once, which ends the old link. Then revoke every passkey in the list that you didn't create.
 
 Any device with passkeys and a recent browser works. On an iPhone, this is Safari 18.4 or later. Devices that sync their
 passkeys, for example through the same Apple account, need only one passkey.
@@ -339,14 +341,14 @@ Then enrol your devices again.
 
 ## Problems
 
-| What you see                                                | What to do                                                                                                                                                                                                                  |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "address already in use"                                    | Stop the other `reeve web`, or set another port with `-listen`.                                                                                                                                                             |
-| "No tmux session is running."                               | Start a tmux session as the same user. If you set `TMUX_TMPDIR`, Reeve needs the same value.                                                                                                                                |
-| "tmux was not found in the PATH of this server."            | Add its directory to the `PATH` of the service. The same goes for Claude Code and Codex.                                                                                                                                    |
-| The page has no Start Claude or Start Codex                 | Select the window, then the pane. If they are missing there, the pane is not at a shell's prompt, or the agent is not in Reeve's `PATH`.                                                                                    |
-| A Codex pane shows only its screen                          | [Add the ID to the terminal title](#terminal-title-of-codex).                                                                                                                                                               |
-| "This server does not serve the host of this request."      | The proxy replaces the `Host` header, or the address is not the one in `-url`.                                                                                                                                              |
-| "Without sign-in, this server does not answer a proxy."     | Reeve runs with `-local`. Behind a proxy, use `-url`.                                                                                                                                                                       |
-| "the public address is not known yet"                       | Start `reeve web -url` before `reeve enroll`, as the same user and with the same `XDG_STATE_HOME`.                                                                                                                          |
-| "other users can write to ..., so its passkeys don't count" | If someone else could have changed `passkeys.json`, first stop Reeve and delete the file. Then run `chmod go-w` with the path in the message. If you deleted the file, start `reeve web -url` and enrol your devices again. |
+| What you see                                                | What to do                                                                                                                                                                                                    |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "address already in use"                                    | Stop the other `reeve web`, or set another port with `-listen`.                                                                                                                                               |
+| "No tmux session is running."                               | Start a tmux session as the same user. If you set `TMUX_TMPDIR`, Reeve needs the same value.                                                                                                                  |
+| "tmux was not found in the PATH of this server."            | Add its directory to the `PATH` of the service. The same goes for Claude Code and Codex.                                                                                                                      |
+| The page has no Start Claude or Start Codex                 | Select the window, then the pane. If they are missing there, the pane is not at a shell's prompt, or the agent is not in Reeve's `PATH`.                                                                      |
+| A Codex pane shows only its screen                          | [Add the ID to the terminal title](#terminal-title-of-codex).                                                                                                                                                 |
+| "This server does not serve the host of this request."      | The proxy replaces the `Host` header, or the address is not the one in `-url`.                                                                                                                                |
+| "Without sign-in, this server does not answer a proxy."     | Reeve runs with `-local`. Behind a proxy, use `-url`.                                                                                                                                                         |
+| "the public address is not known yet"                       | Start `reeve web -url` before `reeve enroll`, as the same user and with the same `XDG_STATE_HOME`.                                                                                                            |
+| "other users can write to ..., so its passkeys don't count" | Stop Reeve and run `chmod go-w` with the path in the message. If someone else could have changed `passkeys.json`, delete it. Start `reeve web -url` again. If you deleted the file, enrol your devices again. |
