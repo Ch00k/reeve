@@ -356,7 +356,7 @@ func TestPromptWithDraft(t *testing.T) {
 			if arrived, err := p.sendPrompt("the parts"); !arrived || !errors.Is(err, besideDraft) {
 				t.Errorf("arrived %t, error %v", arrived, err)
 			}
-			if err := p.pressEnter(p.digest(t, agent)); err != nil {
+			if err := p.pressEnter(p.digest(t, agent), false); err != nil {
 				t.Errorf("Enter: %v", err)
 			}
 			p.requireEvents(t, `paste "\nthe parts "`, `enter "Sort\nthe parts"`)
@@ -537,42 +537,47 @@ func TestPressEnter(t *testing.T) {
 			waitFor(t, "another screen", func() bool { return p.digest(t, agent) != before })
 		}
 	}
+	startWaiting := func(t *testing.T, p *promptPane, a agents) {
+		writeSessionFile(t, a.list, claudeList(p.process, talk, "waiting"))
+	}
 	for title, test := range map[string]struct {
 		agent  string
 		flags  []string
 		change func(*testing.T, *promptPane, agents)
-		want   error
-		events []string
+		// sawWaiting is set if the page already showed that the agent waits.
+		sawWaiting bool
+		want       error
+		events     []string
 	}{
-		"a draft while output streams": {"claude", []string{"-draft", "Sort", "-streams"}, nil, nil, []string{sort}},
-		"a draft in Codex":             {"codex", []string{"-draft", "Sort"}, nil, nil, []string{sort}},
-		"a form":                       {"claude", []string{"-draft", "Sort", "-form"}, nil, nil, []string{sort}},
+		"a draft while output streams": {"claude", []string{"-draft", "Sort", "-streams"}, nil, false, nil, []string{sort}},
+		"a draft in Codex":             {"codex", []string{"-draft", "Sort"}, nil, false, nil, []string{sort}},
+		"a form":                       {"claude", []string{"-draft", "Sort", "-form"}, nil, false, nil, []string{sort}},
+		"a form once Claude waits":     {"claude", []string{"-draft", "Sort", "-form"}, startWaiting, false, agentWaits, nil},
+		"a form that Claude waits in": {
+			"claude", []string{"-draft", "Sort", "-form"}, startWaiting, true, nil, []string{sort},
+		},
 		"copy mode": {"claude", []string{"-draft", "Sort"}, func(t *testing.T, p *promptPane, _ agents) {
 			runTmux(t, "copy-mode", "-t", p.pane)
-		}, nil, []string{sort}},
-		"an empty prompt": {"claude", nil, nil, screenChanged, nil},
+		}, false, nil, []string{sort}},
+		"an empty prompt": {"claude", nil, nil, false, screenChanged, nil},
 		"another text": {
 			"claude", []string{"-draft", "Sort"}, changeScreen("claude", " all"),
-			screenChanged, []string{`paste " all"`},
+			false, screenChanged, []string{`paste " all"`},
 		},
 		"a form while output streams": {
-			"codex", []string{"-draft", "Sort", "-form", "-streams"}, changeScreen("codex", ""), screenChanged, nil,
+			"codex", []string{"-draft", "Sort", "-form", "-streams"}, changeScreen("codex", ""), false, screenChanged, nil,
 		},
 		"an approval of Codex while output streams": {
-			"codex", []string{"-dialog", "-streams"}, nil, nil, []string{`answer "make test: 1"`},
+			"codex", []string{"-dialog", "-streams"}, nil, false, nil, []string{`answer "make test: 1"`},
 		},
-		"a permission prompt of Claude": {"claude", []string{"-dialog"}, func(t *testing.T, p *promptPane, a agents) {
-			writeSessionFile(t, a.list, claudeList(p.process, talk, "waiting"))
-		}, nil, []string{`answer "make test: 1"`}},
-		"a question in Claude's list": {"claude", []string{"-draft", "Sort"}, func(t *testing.T, p *promptPane, a agents) {
-			writeSessionFile(t, a.list, claudeList(p.process, talk, "waiting"))
-		}, agentWaits, nil},
+		"a permission prompt of Claude": {"claude", []string{"-dialog"}, startWaiting, false, nil, []string{`answer "make test: 1"`}},
+		"a question in Claude's list":   {"claude", []string{"-draft", "Sort"}, startWaiting, false, agentWaits, nil},
 		"another conversation": {"claude", []string{"-draft", "Sort"}, func(t *testing.T, p *promptPane, a agents) {
 			writeSessionFile(t, a.list, claudeList(p.process, fresh, "idle"))
-		}, otherConversation, nil},
+		}, false, otherConversation, nil},
 		"another process": {"codex", []string{"-draft", "Sort"}, func(_ *testing.T, p *promptPane, _ agents) {
 			p.process++
-		}, otherAgent, nil},
+		}, false, otherAgent, nil},
 	} {
 		t.Run(title, func(t *testing.T) {
 			waitLongForPrompt(t)
@@ -586,11 +591,11 @@ func TestPressEnter(t *testing.T) {
 			}
 			logged := captureLog(t)
 
-			if err := shown.pressEnter(digest); !errors.Is(err, test.want) {
+			if err := shown.pressEnter(digest, test.sawWaiting); !errors.Is(err, test.want) {
 				t.Errorf("error %v, want %v", err, test.want)
 			}
 			if test.want == nil {
-				if err := shown.pressEnter(digest); !errors.Is(err, screenChanged) {
+				if err := shown.pressEnter(digest, test.sawWaiting); !errors.Is(err, screenChanged) {
 					t.Errorf("a second Enter: error %v", err)
 				}
 				if got, want := logged.String(), "pressed Enter in pane %0\n"; !strings.HasSuffix(got, want) ||
@@ -608,7 +613,7 @@ func TestPressEnter(t *testing.T) {
 		waitLongForPrompt(t)
 		p := startPrompt(t, "claude", "-draft", "/exit")
 		captureLog(t)
-		if err := p.pressEnter(p.digest(t, "claude")); err != nil {
+		if err := p.pressEnter(p.digest(t, "claude"), false); err != nil {
 			t.Errorf("error %v", err)
 		}
 		waitFor(t, "the end of the pane", func() bool { return len(listSessions(t)) == 0 })
@@ -648,7 +653,7 @@ func TestAnswerDialog(t *testing.T) {
 				waitFor(t, "another screen", func() bool { return p.digest(t, test.agent) != digest })
 			}
 			for i, want := range []error{test.want, screenChanged} {
-				if err := p.pressEnter(digest); !errors.Is(err, want) {
+				if err := p.pressEnter(digest, false); !errors.Is(err, want) {
 					t.Errorf("Enter %d: error %v, want %v", i+1, err, want)
 				}
 			}
@@ -660,7 +665,7 @@ func TestAnswerDialog(t *testing.T) {
 		p := startPrompt(t, "claude", two("-unknown", "-streams")...)
 		digest := p.digest(t, "claude")
 		waitFor(t, "more output", func() bool { return p.digest(t, "claude") != digest })
-		if err := p.pressEnter(digest); !errors.Is(err, screenChanged) {
+		if err := p.pressEnter(digest, false); !errors.Is(err, screenChanged) {
 			t.Errorf("error %v", err)
 		}
 		p.requireEvents(t)
@@ -685,18 +690,18 @@ func TestEnterBeforeReaction(t *testing.T) {
 			logged := captureLog(t)
 			digest := p.digest(t, "claude")
 
-			press := func() error { return p.pressEnter(digest) }
+			press := func() error { return p.pressEnter(digest, false) }
 			if key == "Down" {
 				press = func() error { return p.pressOther(key) }
 			}
 			if err := press(); err != nil {
 				t.Errorf("%s: error %v", key, err)
 			}
-			if err := p.pressEnter(digest); !errors.Is(err, noReaction) {
+			if err := p.pressEnter(digest, false); !errors.Is(err, noReaction) {
 				t.Errorf("Enter: error %v", err)
 			}
 			waitFor(t, "another screen", func() bool { return p.digest(t, "claude") != digest })
-			if err := p.pressEnter(digest); !errors.Is(err, screenChanged) {
+			if err := p.pressEnter(digest, false); !errors.Is(err, screenChanged) {
 				t.Errorf("Enter after the reaction: error %v", err)
 			}
 			p.requireEvents(t, test.events...)
@@ -706,11 +711,32 @@ func TestEnterBeforeReaction(t *testing.T) {
 
 			digest = p.digest(t, "claude")
 			*p.pending = pendingKey{digest, time.Now().Add(-time.Second)}
-			if err := p.pressEnter(digest); err != nil {
+			if err := p.pressEnter(digest, false); err != nil {
 				t.Errorf("Enter after a while: error %v", err)
 			}
 		})
 	}
+}
+
+// TestEnterAfterTwoKeys refuses Enter when the agent has acted only on the first of
+// two keys, although the page shows that, as the second one is still to come.
+func TestEnterAfterTwoKeys(t *testing.T) {
+	limit := promptLimit
+	t.Cleanup(func() { promptLimit = limit })
+	promptLimit = 50 * time.Millisecond
+	p := startPrompt(t, "claude", "-slow", "1s", "-dialog")
+	captureLog(t)
+	digest := p.digest(t, "claude")
+	for range 2 {
+		if err := p.pressOther("Down"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, "another row", func() bool { return p.digest(t, "claude") != digest })
+	if err := p.pressEnter(p.digest(t, "claude"), false); !errors.Is(err, noReaction) {
+		t.Errorf("error %v", err)
+	}
+	p.requireEvents(t, `row "1"`, `row "0"`)
 }
 
 // TestPromptWithoutEnter presses no Enter if the pasted text does not show in
@@ -1036,7 +1062,7 @@ func TestEnterPage(t *testing.T) {
 		page,
 		"&gt; Sort",
 		`id="digest" name="digest" value="`+p.digest(t, "claude")+`" data-lacks-prompt>`,
-		`hx-post="/panes/0/enter" hx-include="#process, #conversation, #digest"`,
+		`hx-post="/panes/0/enter" hx-include="#process, #conversation, #digest, #waits input"`,
 	)
 	changed := note(" data-shows-screen", screenChanged)
 	require(send("enter", "another", ""), changed)
@@ -1065,7 +1091,7 @@ func TestDraftPage(t *testing.T) {
 
 	page := get(shared, "/panes/0?view=screen").Body.String()
 	requireInOrder(t, page, `id="digest" name="digest" value="`+p.digest(t, "claude")+`">`)
-	if err := p.pressEnter(p.digest(t, "claude")); err != nil {
+	if err := p.pressEnter(p.digest(t, "claude"), false); err != nil {
 		t.Errorf("error %v", err)
 	}
 	if page := get(shared, "/panes/0?view=screen").Body.String(); strings.Contains(page, `id="digest"`) {

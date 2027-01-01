@@ -458,8 +458,13 @@ pre {
 .app:not(:has(#screen)) #keys,
 .app:not(:has(#waits)) #keys [hx-post$="/stop"],
 .app:has(#collapsed) #keys :is(.move, .enter),
-.app:not(:has(#digest)) .enter {
+.app:not(:has(#waits, #digest)) .enter {
   display: none;
+}
+
+/* Right after an answer, no other button takes the place of Enter. */
+.app:not(:has(#digest)) .enter {
+  visibility: hidden;
 }
 
 .keys {

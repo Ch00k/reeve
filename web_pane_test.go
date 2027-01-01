@@ -346,7 +346,10 @@ func TestQuestionPage(t *testing.T) {
 			writeScreen(t, pane, strings.ReplaceAll(test.screen, "\n", "\r\n"))
 
 			page := openPane(t, &snapshots{}, pane)
-			if got := strings.Contains(page, `id="waits"`); got != test.waits {
+			if got := strings.Contains(
+				page,
+				`id="waits"><input type="hidden" name="waits" value="true">`,
+			); got != test.waits {
 				t.Errorf("waits: %t, want %t", got, test.waits)
 			}
 			for _, note := range []string{own, collapsed} {

@@ -59,9 +59,15 @@ var enterPending, keyPending = 10 * time.Second, 2 * time.Second
 
 // pendingKey is a key that the agent may not have acted on yet.
 type pendingKey struct {
-	// digest is that of enterDigest from before the key.
+	// digest is that of enterDigest from before the key. It is "" if other keys were
+	// pending, as the agent can then act on this one after the screen has changed.
 	digest string
 	until  time.Time
+}
+
+// blocks reports whether Enter has to wait on what a digest identifies.
+func (k pendingKey) blocks(digest string) bool {
+	return (k.digest == "" || k.digest == digest) && time.Now().Before(k.until)
 }
 
 // shownAgent is an agent as a page showed it. Its session has no id if its
@@ -327,13 +333,15 @@ func (a shownAgent) awaitScreen(wanted func(paneScreen) bool) (bool, error) {
 }
 
 // press presses a key that acts on what enterDigest identifies by a digest. It waits
-// a while for the screen to change, and keeps the key as pending if it does not.
+// a while for the screen to change, and keeps the key as pending if it does not, or
+// if the change can come from an earlier key.
 func (a shownAgent) press(key, name, digest string, pending time.Duration) error {
+	wasPending := a.pending.blocks(digest)
 	if err := pressKey(a.pane, key); err != nil {
 		return err
 	}
 	log.Printf("pressed %s in pane %s", key, a.pane)
-	if digest == "" {
+	if key == "Escape" && digest == "" {
 		return nil
 	}
 
@@ -343,7 +351,12 @@ func (a shownAgent) press(key, name, digest string, pending time.Duration) error
 		return current != digest
 	})
 	until := time.Now().Add(pending)
-	if err == nil && !isChanged && (a.pending.digest != digest || a.pending.until.Before(until)) {
+	switch {
+	case wasPending && a.pending.until.After(until):
+		a.pending.digest = ""
+	case wasPending:
+		*a.pending = pendingKey{until: until}
+	case !isChanged && !isPaneGone(err):
 		*a.pending = pendingKey{digest, until}
 	}
 	return nil
@@ -351,8 +364,9 @@ func (a shownAgent) press(key, name, digest string, pending time.Duration) error
 
 // pressEnter presses Enter if it still acts on what the page showed, by the digest
 // of enterDigest. It answers dialogs, so it also goes through while the agent waits,
-// but not in the prompt then, as a dialog can be about to open.
-func (a shownAgent) pressEnter(digest string) error {
+// but not in the prompt then, as a dialog can be about to open. Where neither is
+// recognised, that holds unless the page already showed that the agent waits.
+func (a shownAgent) pressEnter(digest string, sawWaiting bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
 	defer cancel()
 	session, err := a.checkClaude(ctx)
@@ -373,9 +387,9 @@ func (a shownAgent) pressEnter(digest string) error {
 	switch {
 	case current == "" || current != digest:
 		return screenChanged
-	case target == promptTarget && isWaiting:
+	case isWaiting && (target == promptTarget || target == unknownTarget && !sawWaiting):
 		return agentWaits
-	case a.pending.digest == digest && time.Now().Before(a.pending.until):
+	case a.pending.blocks(digest):
 		return noReaction
 	}
 	return a.press("Enter", name, digest, enterPending)
@@ -384,7 +398,8 @@ func (a shownAgent) pressEnter(digest string) error {
 // pressOther presses a key whatever the screen shows by now: Up and Down, as they
 // only move a selection or bring an earlier message into the prompt, and Escape,
 // with which both agents stop their work or close a dialog. It also goes through
-// while the sessions of Claude Code can't be listed.
+// while the sessions of Claude Code can't be listed, and Escape also while the
+// screen can't be read.
 func (a shownAgent) pressOther(key string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
 	defer cancel()
@@ -395,11 +410,13 @@ func (a shownAgent) pressOther(key string) error {
 	if err != nil {
 		return err
 	}
+	var digest string
 	screen, err := readScreen(a.pane)
-	if err != nil {
+	if err == nil {
+		digest, _ = enterDigest(pane.foreground.name, screen)
+	} else if key != "Escape" {
 		return err
 	}
-	digest, _ := enterDigest(pane.foreground.name, screen)
 	return a.press(key, pane.foreground.name, digest, keyPending)
 }
 

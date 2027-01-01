@@ -117,9 +117,9 @@ Below the conversation or the screen, you can write a prompt to the agent:
   and Enter sends both.
 - **Paste anyway** appears if Send didn't recognise the prompt on the screen, for example while a subagent is open. It
   puts your text where the cursor is. Check the screen, then press Enter. It needs tmux 3.7 or later.
-- **Answer** appears below the conversation while the agent waits for an answer. It leads to the screen. The prompt box is
-  hidden until you have answered. To write an answer of your own, or to open a question that Codex has collapsed, use the
-  terminal.
+- **Answer** replaces all of these below the conversation while the agent waits for an answer. It leads to the screen.
+  The prompt box is hidden until you have answered. To write an answer of your own, or to open a question that Codex has
+  collapsed, use the terminal.
 
 **Send** puts nothing into the pane, and says why, in these cases:
 
@@ -138,8 +138,8 @@ The Enter button acts only on what the page shows:
   page shows the new screen. Where Reeve recognises neither a prompt nor a question, any change on the screen counts, so
   Enter usually works only once the agent has stopped. This also holds when Codex asks to edit files, as it shows the
   edits above the question.
-- For half a second after the page has changed, Enter does nothing, so that a double tap can't answer the next question
-  too.
+- For half a second after the question, the selected answer or the text in the prompt has changed on the page, Enter does
+  nothing, so that a double tap can't answer the next question too.
 - If the screen doesn't change after a key, Reeve refuses Enter for up to 10 seconds, as the agent may still be about to
   act on that key.
 

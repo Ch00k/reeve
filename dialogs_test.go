@@ -46,6 +46,18 @@ var shownDialogs = map[string]struct {
 			"  Press enter to confirm or esc to cancel",
 		},
 	},
+	"an approval with a wrapped first line": {
+		"codex",
+		[]string{
+			"  Do you want to approve network access",
+			`  to "parts.example"?`,
+			"",
+			"› 1. Yes, just this once (y)",
+			"  2. No (esc)",
+			"",
+			"  Press enter to confirm or esc to cancel",
+		},
+	},
 	"a tool of an MCP server": {"codex", []string{
 		"  Field 1/1", `  Allow the stock MCP server to run tool "order_parts"?`, "", "  › 1. Allow", "    2. Cancel",
 		"  enter to submit | esc to cancel",
@@ -105,6 +117,10 @@ func TestFindDialog(t *testing.T) {
 		},
 		"a collapsed question": {
 			"• Queued follow-up inputs", "  ? 1 question", "    shift+← to answer", "---", "› ▮", "---", "  ? for shortcuts",
+		},
+		"a first line quoted in a dialog without its own": {
+			"  Reason: Codex asks:", "  Would you like to run the following command?", "", "  $ make test", "",
+			"› 1. Yes, proceed (y)", "  2. No (esc)", "", "  Press enter to confirm or esc to cancel▮",
 		},
 		"no dialog": {"  Question 1/2 (2 unanswered)", "", "---", "› ▮", "---"},
 	} {

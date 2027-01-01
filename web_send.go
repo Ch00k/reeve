@@ -93,7 +93,10 @@ func agentActions(mux *http.ServeMux, shared *snapshots, commands startCommands)
 		return answer
 	})
 	route("enter", func(agent shownAgent, r *http.Request) actionAnswer {
-		return actionAnswer{Note: actionNote(agent.pressEnter(r.FormValue("digest"))), ShowsScreen: true}
+		return actionAnswer{
+			Note:        actionNote(agent.pressEnter(r.FormValue("digest"), r.FormValue("waits") != "")),
+			ShowsScreen: true,
+		}
 	})
 	for name, key := range map[string]string{"up": "Up", "down": "Down", "stop": "Escape"} {
 		route(name, func(agent shownAgent, _ *http.Request) actionAnswer {

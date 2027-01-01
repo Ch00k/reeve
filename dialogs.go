@@ -8,10 +8,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// codexDialogStart matches the first line of a dialog of Codex.
+// codexDialogStart matches the first line of a dialog of Codex, which can be wrapped.
 var codexDialogStart = regexp.MustCompile(`^(?:  (?:Would you like to (?:run|grant)\b|` +
 	`Do you want to approve network access to\b|Field \d+/\d+|Question \d+/\d+|Submit with unanswered questions\?)|` +
-	`• Queued follow-up inputs$)`)
+	`• Queued follow-up inputs(?: |$))`)
 
 // codexOutsideDialog matches the first line of the approval for edits, which shows
 // them above itself.
@@ -30,7 +30,8 @@ func (s paneScreen) asks(agent string) bool {
 // findDialog returns the lines of a dialog that waits for an answer, with their
 // styles, if the screen shows it from its first line to its last. A dialog ends
 // with the hints for its keys. If its first line shows more than once, as text in a
-// dialog can look like it, the dialog starts at the upper one.
+// dialog can look like it, the dialog starts at the upper one. Codex leaves the line
+// above a dialog empty.
 func findDialog(agent string, screen paneScreen) (lines []string, found bool) {
 	rows := make([]string, len(screen.rows))
 	end := 0
@@ -47,7 +48,16 @@ func findDialog(agent string, screen paneScreen) (lines []string, found bool) {
 		if !isOpen || slices.ContainsFunc(rows, codexOutsideDialog.MatchString) {
 			return nil, false
 		}
-		start = slices.IndexFunc(rows, codexDialogStart.MatchString)
+		start = -1
+		for i := range end - 1 {
+			if codexDialogStart.MatchString(rows[i] + " " + strings.TrimLeft(rows[i+1], " ")) {
+				start = i
+				break
+			}
+		}
+		if start > 0 && rows[start-1] != "" {
+			return nil, false
+		}
 	} else {
 		// A narrow pane wraps the hints.
 		hints := strings.Join(strings.Fields(strings.Join(rows[max(0, end-3):end], " ")), " ")

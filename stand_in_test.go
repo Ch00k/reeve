@@ -254,7 +254,7 @@ func drawPrompt(text, after, command string, selected int, unknown, form bool, l
 	}
 	switch {
 	case command != "":
-		screen.WriteString(permissionPrompt(agent, command, selected, int(size.Col), unknown))
+		screen.WriteString("\n" + permissionPrompt(agent, command, selected, int(size.Col), unknown))
 	case form:
 		fmt.Fprintf(&screen, "  ? for shortcuts\n\n  Name of the list:\n  > %s", text)
 	default:

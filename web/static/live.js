@@ -150,18 +150,39 @@ const showView = (query) => {
 };
 
 // The second tap of a double tap can fall on a dialog that has just replaced the one
-// it was for, so Enter waits until what it acts on has shown for a moment.
-const digest = () => live.querySelector('#digest')?.value;
-let seen = { digest: digest(), since: performance.now() };
-const markSeen = () => {
-  if (digest() !== seen.digest) seen = { digest: digest(), since: performance.now() };
-};
-document.querySelector('.enter').addEventListener('htmx:before:request', (event) => {
-  if (performance.now() - seen.since > 500) return;
-  event.preventDefault();
-  showNote('Enter was not pressed, as the screen has only just changed. Check it, then press Enter again.');
-  keepPlace();
+// it was for, or on Send or Stop, which take the place of Enter. So Enter waits until
+// what it acts on has shown for a moment, and those two until the prompt box has.
+const enter = document.querySelector('.enter');
+const readFacts = () => ({
+  digest: live.querySelector('#digest')?.value,
+  waits: Boolean(live.querySelector('#waits')),
 });
+let facts = readFacts();
+let [enterSince, boxSince] = [performance.now(), 0];
+const markChanges = () => {
+  const now = readFacts();
+  if (now.digest !== facts.digest) enterSince = performance.now();
+  if (now.waits !== facts.waits) boxSince = performance.now();
+  facts = now;
+};
+const refuseEarly = (event, since, text) => {
+  if (performance.now() - since > 500) return;
+  event.preventDefault();
+  showNote(text);
+  keepPlace();
+};
+enter.addEventListener('htmx:before:request', (event) => refuseEarly(
+  event,
+  enterSince,
+  'Enter was not pressed, as the screen has only just changed. Check it, then press Enter again.',
+));
+// The next dialog can look the same.
+enter.addEventListener('htmx:after:request', () => { enterSince = performance.now(); });
+document.querySelector('.send').addEventListener('htmx:before:request', (event) => refuseEarly(
+  event,
+  boxSince,
+  'Nothing was done, as the screen has only just changed. Check it, then try again.',
+));
 
 // The question before an agent is closed. While it is open, it follows what the
 // agent does, and it goes once the pane has another agent or conversation.
@@ -205,7 +226,7 @@ const dropClosed = (process, conversation) => {
 };
 document.addEventListener('htmx:after:swap', ({ target, detail }) => {
   if (target === live) {
-    markSeen();
+    markChanges();
     showDraft();
     followAgent();
   } else {
