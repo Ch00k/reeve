@@ -10,7 +10,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -21,6 +20,9 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"golang.org/x/sys/unix"
 )
+
+// passkeyFile is the name of the passkey file in the state directory.
+const passkeyFile = "passkeys.json"
 
 // linkLifetime is how long a link to enrol a passkey works.
 const linkLifetime = 10 * time.Minute
@@ -113,57 +115,54 @@ func (d passkeyData) hasCredential(id []byte) bool {
 	return slices.ContainsFunc(d.Passkeys, func(key passkey) bool { return bytes.Equal(key.Credential.ID, id) })
 }
 
-func passkeyPath() (string, error) {
-	dir, err := stateDir()
-	return filepath.Join(dir, "passkeys.json"), err
-}
-
 // readPasskeys reads the passkey file. Without one, there are no passkeys.
 func readPasskeys() (passkeyData, error) {
-	content, err := readPasskeyFile()
+	path, err := stateDir()
+	if err != nil {
+		return passkeyData{}, err
+	}
+	dir, err := openOwnDir(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return passkeyData{}, nil
 	}
 	if err != nil {
 		return passkeyData{}, err
 	}
-
-	var data passkeyData
-	if err := json.Unmarshal(content, &data); err != nil {
-		path, _ := passkeyPath()
-		return passkeyData{}, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return data, nil
+	defer func() { _ = dir.Close() }()
+	return readPasskeysIn(dir)
 }
 
-// readPasskeyFile checks the file that it has open, as another one can be at its
-// path a moment later.
-func readPasskeyFile() ([]byte, error) {
-	path, err := passkeyPath()
-	if err != nil {
-		return nil, err
+func readPasskeysIn(dir *os.Root) (passkeyData, error) {
+	// Opening a pipe would wait for a writer, before its owner is checked.
+	f, err := dir.OpenFile(passkeyFile, os.O_RDONLY|unix.O_NONBLOCK, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return passkeyData{}, nil
 	}
-	dir, err := openOwnDir(filepath.Dir(path))
 	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = dir.Close() }()
-	f, err := dir.Open(filepath.Base(path))
-	if err != nil {
-		return nil, err
+		return passkeyData{}, err
 	}
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return passkeyData{}, err
 	}
-	if err := checkOwner(path, info); err != nil {
-		return nil, err
+	if err := checkOwner(f.Name(), info); err != nil {
+		return passkeyData{}, err
 	}
-	return io.ReadAll(f)
+	content, err := io.ReadAll(f)
+	if err != nil {
+		return passkeyData{}, err
+	}
+
+	var data passkeyData
+	if err := json.Unmarshal(content, &data); err != nil {
+		return passkeyData{}, fmt.Errorf("parse %s: %w", f.Name(), err)
+	}
+	return data, nil
 }
 
-// openOwnDir opens a directory if no other user can change what is in it.
+// openOwnDir opens a directory if no other user can change what is in it. Whoever
+// uses it stays in it, even if another one is at its path a moment later.
 func openOwnDir(path string) (*os.Root, error) {
 	dir, err := os.OpenRoot(path)
 	if err != nil {
@@ -196,14 +195,14 @@ func checkOwner(path string, info fs.FileInfo) error {
 // changePasskeys changes the passkey file while no other process or goroutine
 // does. If change returns an error, the file stays as it is.
 func changePasskeys(change func(*passkeyData) error) error {
-	path, err := passkeyPath()
+	path, err := stateDir()
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := os.MkdirAll(path, 0o700); err != nil {
 		return err
 	}
-	dir, err := openOwnDir(filepath.Dir(path))
+	dir, err := openOwnDir(path)
 	if err != nil {
 		return err
 	}
@@ -214,7 +213,7 @@ func changePasskeys(change func(*passkeyData) error) error {
 	}
 	defer func() { _ = lock.Close() }()
 
-	data, err := readPasskeys()
+	data, err := readPasskeysIn(dir)
 	if err != nil {
 		return err
 	}
@@ -225,7 +224,7 @@ func changePasskeys(change func(*passkeyData) error) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomically(path, content, true)
+	return writeAtomically(dir, passkeyFile, content, true)
 }
 
 // lockFile waits until it has the only lock on a file in dir, which it creates if

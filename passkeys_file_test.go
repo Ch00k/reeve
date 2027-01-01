@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // stateHome gives a test a state directory of its own.
@@ -19,6 +22,11 @@ func stateHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_STATE_HOME", dir)
+}
+
+func passkeyPath() (string, error) {
+	dir, err := stateDir()
+	return filepath.Join(dir, passkeyFile), err
 }
 
 func passkeyFileContent(t *testing.T) string {
@@ -138,16 +146,66 @@ func TestLockOthersCanHold(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	expectOthersCanWrite(t, func() error { return revokePasskey("phone") })
+}
+
+// expectOthersCanWrite checks that read refuses the file or directory, and
+// doesn't wait for another user.
+func expectOthersCanWrite(t *testing.T, read func() error) {
+	t.Helper()
 	refused := make(chan error, 1)
-	go func() { refused <- revokePasskey("phone") }()
+	go func() { refused <- read() }()
 	select {
 	case err := <-refused:
 		if err == nil || !strings.Contains(err.Error(), "other users can write to") {
 			t.Errorf("got the error %v", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Error("the change waits for the lock")
+		t.Error("it still waits")
 	}
+}
+
+// A pipe of another user in place of the file is refused.
+func TestPipeAsPasskeyFile(t *testing.T) {
+	stateHome(t)
+	createTestLink(t, "phone")
+	path, err := passkeyPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Remove(path), unix.Mkfifo(path, 0o600), os.Chmod(path, 0o666)); err != nil {
+		t.Fatal(err)
+	}
+	expectOthersCanWrite(t, func() error {
+		_, err := readPasskeys()
+		return err
+	})
+}
+
+// A change is made in the directory that was checked and locked, also if another
+// one takes its place meanwhile.
+func TestSwappedDirectory(t *testing.T) {
+	stateHome(t)
+	enrolTestDevice(t, testSite(t), "phone")
+	before := passkeyFileContent(t)
+	path, err := passkeyPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, moved := filepath.Dir(path), filepath.Dir(path)+"-moved"
+
+	err = changePasskeys(func(data *passkeyData) error {
+		data.Passkeys = nil
+		return errors.Join(os.Rename(dir, moved), os.Mkdir(dir, 0o700), os.WriteFile(path, []byte(before), 0o600))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectPasskeys(t, "phone")
+	if err := errors.Join(os.RemoveAll(dir), os.Rename(moved, dir)); err != nil {
+		t.Fatal(err)
+	}
+	expectPasskeys(t)
 }
 
 // The files of another user don't count. Each system has some at its root.
