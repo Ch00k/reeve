@@ -88,6 +88,9 @@ const showDraft = () => {
   const draft = draftName(process, conversation);
   if (draft === shown.draft) return;
 
+  // A button that was offered for one conversation is not for another.
+  for (const offer of ['data-enters', 'data-pastes-anyway']) answer.querySelector('p')?.removeAttribute(offer);
+
   const early = localStorage.getItem(draftName(process));
   if (conversation && early) {
     localStorage.setItem(draft, [localStorage.getItem(draft), early].filter(Boolean).join('\n'));
@@ -152,6 +155,7 @@ const showFailure = ({ target }, failed) => {
   else if (failed) {
     const note = document.createElement('p');
     note.className = 'note';
+    note.toggleAttribute('data-enters', Boolean(answer.querySelector('[data-enters]')));
     note.textContent = 'No answer from the server. Check the screen before you try again.';
     answer.replaceChildren(note);
     keepPlace();

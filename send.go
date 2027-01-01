@@ -29,6 +29,9 @@ const (
 		"Open it in the terminal, then send again."
 	noKnownPrompt refusal = "Nothing was sent: Reeve does not recognise the agent's prompt on the screen. " +
 		"If your text belongs there, paste it anyway. Enter is not pressed."
+	promptInUse refusal = "Nothing was sent: the agent's prompt already has a text, with the cursor inside it. " +
+		"Send that one with Enter, or move the cursor to its end in the terminal. Then send yours again."
+	promptKnown      refusal = "Nothing was sent: the agent's prompt is open again. Use Send."
 	noBracketedPaste refusal = "Nothing was sent: the program on the screen takes no pasted text now. " +
 		"Check the screen before you try again."
 
@@ -171,6 +174,9 @@ func (a shownAgent) sendPrompt(text string) (arrived bool, err error) {
 	if err != nil {
 		return false, err
 	}
+	if draft.more {
+		return false, promptInUse
+	}
 	if !draft.empty {
 		text = "\n" + text
 	}
@@ -216,9 +222,6 @@ func (a shownAgent) enterPasted(
 	if err := awaitText(deadline); err != nil {
 		return false, err
 	}
-	if !draft.empty {
-		return true, besideDraft
-	}
 	// The text can be gone again since it showed.
 	withoutEnter := func() (bool, error) {
 		if err := awaitText(time.Now().Add(promptLimit)); err != nil {
@@ -229,10 +232,12 @@ func (a shownAgent) enterPasted(
 
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
-	_, err = a.checkReady(ctx)
+	isChanged, err := a.hasChanged(ctx)
 	switch {
-	case errors.Is(err, otherAgent) || errors.Is(err, otherConversation):
+	case isChanged:
 		return false, agentChanged
+	case !draft.empty:
+		return true, besideDraft
 	case err != nil:
 		return withoutEnter()
 	}
@@ -250,9 +255,16 @@ func (a shownAgent) enterPasted(
 	return true, nil
 }
 
+// hasChanged is checkReady that tells another agent or conversation from other
+// errors.
+func (a shownAgent) hasChanged(ctx context.Context) (bool, error) {
+	_, err := a.checkReady(ctx)
+	return errors.Is(err, otherAgent) || errors.Is(err, otherConversation), err
+}
+
 // pasteAnyway pastes a text without Enter wherever the cursor of the agent is, if
-// tmux knows that the program there marks a paste. It reports whether the screen
-// shows the text. Its error is never nil, and says what to do next.
+// tmux knows that the program there asks for bracketed paste. It reports whether
+// the screen shows the text there. Its error is never nil, and says what to do next.
 func (a shownAgent) pasteAnyway(text string) (arrived bool, err error) {
 	if text = cleanPrompt(text); text == "" {
 		return false, emptyPrompt
@@ -268,19 +280,25 @@ func (a shownAgent) pasteAnyway(text string) (arrived bool, err error) {
 	if err != nil {
 		return false, err
 	}
+	if _, found := findPrompt(name, before); found {
+		return false, promptKnown
+	}
 
 	if err := a.paste(text, ifBracketed); err != nil {
 		return false, err
 	}
 	log.Printf("pasted a prompt into pane %s without Enter", a.pane)
 	shown, err := a.awaitScreen(func(screen paneScreen) bool {
-		return screen.countPasted(text) > before.countPasted(text)
+		return screen.endsWith(text) && !before.endsWith(text)
 	})
 	if err != nil {
 		return false, err
 	}
 	if !shown {
 		return false, pastedUnseen
+	}
+	if isChanged, _ := a.hasChanged(ctx); isChanged {
+		return false, agentChanged
 	}
 	return true, pastedAnyway
 }

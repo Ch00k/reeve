@@ -123,7 +123,7 @@ exec '%s' "$@"
 // requirePasteFlag skips a test that needs a tmux from 3.7 on.
 func (p promptPane) requirePasteFlag(t *testing.T) {
 	t.Helper()
-	known, err := hasPasteFlag(p.pane)
+	known, err := canPasteBracketed(p.pane)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,6 +250,7 @@ func TestRefusedPrompt(t *testing.T) {
 		change func(*testing.T, *promptPane, agents)
 		want   error
 	}{
+		"a draft with the cursor in it": {"claude", []string{"-draft", "Sort", "-after", " by size"}, nil, promptInUse},
 		"a permission prompt of Claude": {"claude", []string{"-dialog"}, nil, noPrompt},
 		"an approval of Codex":          {"codex", []string{"-dialog"}, nil, agentWaits},
 		"a question in Claude's list": {"claude", nil, func(t *testing.T, p *promptPane, a agents) {
@@ -314,6 +315,9 @@ func TestRefusedPrompt(t *testing.T) {
 		p := startPrompt(t, "claude")
 		p.requirePasteFlag(t)
 		p.stopMarkingPastes(t)
+		if can, err := canPasteBracketed(p.pane); can || err != nil {
+			t.Errorf("can paste: %t, error %v", can, err)
+		}
 		if arrived, err := p.sendPrompt("Sort\nthe parts"); arrived || !errors.Is(err, noBracketedPaste) {
 			t.Errorf("arrived %t, error %v", arrived, err)
 		}
@@ -360,6 +364,8 @@ func TestPromptWithDraft(t *testing.T) {
 	}
 
 	t.Run("a paste that is ignored", func(t *testing.T) {
+		previous := enterLimit
+		t.Cleanup(func() { enterLimit = previous })
 		enterLimit = 100 * time.Millisecond
 		p := startPrompt(t, "claude", "-draft", "Sort", "-on-paste", "swallow")
 		captureLog(t)
@@ -367,6 +373,18 @@ func TestPromptWithDraft(t *testing.T) {
 			t.Errorf("arrived %t, error %v", arrived, err)
 		}
 		p.requireEvents(t, `paste "\nSort "`)
+	})
+
+	t.Run("another conversation, opened meanwhile", func(t *testing.T) {
+		p := startPrompt(t, "claude", "-draft", "Sort")
+		a := installAgents(t)
+		p.showConversation(t, a, false)
+		a.changeOnCall(t, 3, "sed -i.old s/"+talk+"/"+fresh+"/ '"+a.list+"'")
+		captureLog(t)
+		if arrived, err := p.sendPrompt("Tidy"); arrived || !errors.Is(err, agentChanged) {
+			t.Errorf("arrived %t, error %v", arrived, err)
+		}
+		p.requireEvents(t, `paste "\nTidy "`)
 	})
 
 	t.Run("a draft started meanwhile", func(t *testing.T) {
@@ -414,7 +432,11 @@ func TestPasteAnyway(t *testing.T) {
 		"a program that stopped to mark pastes": {"claude", []string{"-form"}, func(t *testing.T, p *promptPane, _ agents) {
 			p.stopMarkingPastes(t)
 		}, noBracketedPaste, false, nil},
+		"a known prompt":       {"claude", nil, nil, promptKnown, false, nil},
 		"an approval of Codex": {"codex", []string{"-dialog"}, nil, agentWaits, false, nil},
+		"another conversation, opened meanwhile": {"claude", []string{"-form"}, func(t *testing.T, _ *promptPane, a agents) {
+			a.changeOnCall(t, 2, "sed -i.old s/"+talk+"/"+fresh+"/ '"+a.list+"'")
+		}, agentChanged, false, []string{`paste "Sort\nthe parts "`}},
 		"a question in Claude's list": {"claude", []string{"-form"}, func(t *testing.T, p *promptPane, a agents) {
 			writeSessionFile(t, a.list, claudeList(p.process, talk, "waiting"))
 		}, agentWaits, false, nil},
@@ -451,8 +473,8 @@ func TestPasteAnyway(t *testing.T) {
 	t.Run("a tmux that can't tell", func(t *testing.T) {
 		p := startPrompt(t, "claude", "-form")
 		hidePasteFlag(t)
-		if known, err := hasPasteFlag(p.pane); known || err != nil {
-			t.Errorf("knows the flag: %t, error %v", known, err)
+		if known, err := canPasteBracketed(p.pane); known || err != nil {
+			t.Errorf("can tell: %t, error %v", known, err)
 		}
 		if arrived, err := p.pasteAnyway("Sort"); arrived || !errors.Is(err, noBracketedPaste) {
 			t.Errorf("arrived %t, error %v", arrived, err)
@@ -879,7 +901,8 @@ func TestEnterPage(t *testing.T) {
 		`hx-post="/panes/0/enter" hx-include="#process, #conversation, #digest"`,
 	)
 	changed := note(" data-shows-screen data-enters", screenChanged)
-	require(send("enter", "another", ""), changed)
+	require(send("enter", screenDigest+"another", ""), changed)
+	require(send("enter", "another", ""), note(" data-shows-screen", screenChanged))
 
 	digest := p.digest(t, "claude")
 	answers := make(chan string, 2)

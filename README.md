@@ -78,13 +78,14 @@ Below the conversation or the screen, you can write a prompt to the agent:
 - **Stop** presses Escape, which stops the agent's work or closes its dialog. The page then shows the screen.
 - **Enter** is there on the screen if the agent's prompt already had a text, for example one you started in the terminal.
   Send then adds yours on a new line, and Enter sends both.
-- **Paste anyway** is there if Reeve doesn't recognise the prompt on the screen, for example while you look at a subagent.
-  It puts your text where the cursor is. Check the screen, then press Enter. It needs tmux 3.7 or later.
+- **Paste anyway** appears if Send didn't recognise the prompt on the screen, for example while a subagent is open. It
+  puts your text where the cursor is. Check the screen, then press Enter. It needs tmux 3.7 or later.
 - While an agent waits for an answer, there is only Stop. Answer it in its terminal.
 
 Reeve sends nothing, and says why, in these cases:
 
 - The screen shows something else than the prompt of the conversation, such as a dialog, a list or a subagent.
+- The agent's prompt already has a text, and the cursor is not at its end.
 - The pane has another agent or another conversation than your page showed. If Reeve doesn't know the conversation, it
   sends the text to the one on the screen.
 - The pane passes its input on to others (`synchronize-panes`).
@@ -92,7 +93,7 @@ Reeve sends nothing, and says why, in these cases:
 It presses Enter by itself only if the prompt was empty and shows your text within half a second. Otherwise the page
 shows the screen and tells you what to do.
 
-The Enter button acts only on what the page shows. If the prompt has another text by now, Reeve doesn't press it, and the
+The Enter button acts only on what the page shows. If the prompt shows another text by now, Reeve doesn't press it, and the
 page shows the new screen. Where Reeve doesn't recognise the prompt, any change on the screen counts, so Enter usually
 works only once the agent has stopped.
 

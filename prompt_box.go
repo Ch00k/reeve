@@ -26,7 +26,8 @@ type agentPrompt struct {
 	cut bool
 	// more is set if typed text follows the cursor.
 	more bool
-	// shown is the whole box as it shows, or "" if its first line does not.
+	// shown is the whole box as it shows, with what is typed in it and the place of
+	// the cursor, or "" if its first line does not show.
 	shown string
 	// completes is set while a list of completions is open, from which Enter
 	// would take one.
@@ -94,14 +95,12 @@ func findPrompt(agent string, screen paneScreen) (agentPrompt, bool) {
 	}
 	// Claude Code can write the name of the session into the upper rule.
 	hasTop := at(top) == rule || agent == "claude" && strings.HasSuffix(at(top), "─")
-	if first > screen.cursorRow || !hasTop || at(end) != rule {
+	isCut := end-first >= 3
+	if first > screen.cursorRow || !hasTop || at(end) != rule || !hasMarker && !isCut {
 		return agentPrompt{}, false
 	}
 
-	box := agentPrompt{cut: end-first >= 3}
-	if hasMarker {
-		box.shown = strings.Join(rows[first:end], "\n")
-	}
+	box := agentPrompt{cut: isCut}
 	content := slices.Clone(screen.rows[first:end])
 	if hasMarker {
 		content[0] = strings.Replace(content[0], start, " ", 1)
@@ -109,6 +108,15 @@ func findPrompt(agent string, screen paneScreen) (agentPrompt, bool) {
 	typed, hint := splitHint(strings.Join(content, "\n"))
 	box.empty = start == marker && typed == "" && screen.cursorRow == first && screen.cursorColumn == 2
 	cursor := screen.cursorRow - first
+	if hasMarker {
+		box.shown = fmt.Sprintf(
+			"%d %d\n%s\n%s",
+			cursor,
+			screen.cursorColumn,
+			strings.Join(rows[first:end], "\n"),
+			typed,
+		)
+	}
 	after := append([]string{ansi.TruncateLeft(content[cursor], screen.cursorColumn, "")}, content[cursor+1:]...)
 	typedAfter, _ := splitHint(strings.Join(after, "\n"))
 	box.more = typedAfter != ""
@@ -245,18 +253,19 @@ func standsFor(shown string, match []int, pasted string) bool {
 	return breaks == 0 && length >= shortestPlaceholder
 }
 
-// countPasted returns how often a screen shows a pasted text or its placeholder,
-// wherever that is.
-func (s paneScreen) countPasted(text string) int {
-	shown := compactText(s.text())
-	count := strings.Count(shown, compactText(text))
-	for _, match := range pastePlaceholder.FindAllStringSubmatchIndex(shown, -1) {
-		if standsFor(shown, match, text) {
-			count++
-		}
-	}
-	return count
+// endsWith reports whether a screen shows the last line of a pasted text, or its
+// placeholder, right before the cursor.
+func (s paneScreen) endsWith(text string) bool {
+	before := slices.Clone(s.rows[:s.cursorRow+1])
+	before[s.cursorRow] = ansi.Truncate(before[s.cursorRow], s.cursorColumn, "")
+	shown := compactText(ansi.Strip(strings.Join(before, "\n")))
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	_, isPlaceholder := cutPlaceholder(shown, text)
+	return isPlaceholder || strings.HasSuffix(shown, compactText(lines[len(lines)-1]))
 }
+
+// screenDigest starts the digests of whole screens.
+const screenDigest = "screen-"
 
 // enterDigest identifies what Enter acts on: the prompt with its text, or the whole
 // screen if a list of completions is open, or the prompt is not recognised or does
@@ -266,11 +275,12 @@ func enterDigest(agent string, screen paneScreen) (digest string, hasPrompt bool
 	if box.empty && found {
 		return "", true
 	}
-	target := "prompt\n" + box.shown
+	kind, target := "prompt-", box.shown
 	if !found || box.completes || box.shown == "" {
-		target = fmt.Sprintf("screen %d %d\n%s", screen.cursorRow, screen.cursorColumn, strings.Join(screen.rows, "\n"))
+		kind = screenDigest
+		target = fmt.Sprintf("%d %d\n%s", screen.cursorRow, screen.cursorColumn, strings.Join(screen.rows, "\n"))
 	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(target))), found
+	return fmt.Sprintf("%s%x", kind, sha256.Sum256([]byte(target))), found
 }
 
 // compactText removes white space and invisible characters, and composes letters

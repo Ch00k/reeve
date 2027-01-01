@@ -355,6 +355,7 @@ pre {
 .app:not(:has(#process)) .send,
 .app:has(#waits) .send :is(form, .main, .anyway),
 .app:not(:has([data-pastes-anyway])) .anyway,
+.app:not(:has([data-lacks-prompt])) .anyway,
 .app:not(:has(#digest)) .enter,
 .app:has([data-lacks-prompt]):not(:has([data-enters])) .enter {
   display: none;

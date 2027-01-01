@@ -34,6 +34,7 @@ func runPrompt(args []string) {
 	flags := flag.NewFlagSet("prompt", flag.ExitOnError)
 	record := flags.String("record", "", "the `file` that gets a line for each paste and key")
 	draft := flags.String("draft", "", "a `text` that is in the prompt already")
+	after := flags.String("after", "", "a `text` that follows the cursor in the prompt")
 	streams := flags.Bool("streams", false, "add a line of output every 50 milliseconds")
 	plain := flags.Bool("plain", false, "leave bracketed paste off")
 	form := flags.Bool("form", false, "ask for the text in a place that is not the box")
@@ -62,7 +63,7 @@ func runPrompt(args []string) {
 	draw := func() {
 		mu.Lock()
 		defer mu.Unlock()
-		drawPrompt(text, *dialog, *form, lines)
+		drawPrompt(text, *after, *dialog, *form, lines)
 	}
 	change := func(to string) {
 		mu.Lock()
@@ -174,7 +175,7 @@ func runPrompt(args []string) {
 
 // drawPrompt draws the screen of an agent in one go: its output, and the box with
 // the prompt, a dialog or a form.
-func drawPrompt(text string, dialog, form bool, lines int) {
+func drawPrompt(text, after string, dialog, form bool, lines int) {
 	size, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ)
 	if err != nil {
 		panic(err)
@@ -202,10 +203,11 @@ func drawPrompt(text string, dialog, form bool, lines int) {
 		box := strings.ReplaceAll(text, "\n", "\n  ")
 		fmt.Fprintf(
 			&screen,
-			"%s\n%s %s\x1b7\x1b[2m%s\x1b[0m\n%s\n  ? for shortcuts\x1b8",
+			"%s\n%s %s\x1b7%s\x1b[2m%s\x1b[0m\n%s\n  ? for shortcuts\x1b8",
 			rule,
 			marker,
 			box,
+			after,
 			hint,
 			rule,
 		)

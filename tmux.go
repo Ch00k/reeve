@@ -11,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/charmbracelet/x/ansi"
 )
 
 // tmuxTimeout limits a tmux command, as a server that hangs never answers.
@@ -241,11 +239,6 @@ func readScreen(pane string) (paneScreen, error) {
 	}, nil
 }
 
-// text returns the screen without its styles.
-func (s paneScreen) text() string {
-	return ansi.Strip(strings.Join(s.rows, "\n"))
-}
-
 // pressKey gives a key to the program in a pane. A tmux mode would take it, so
 // it ends first.
 func pressKey(pane, key string) error {
@@ -265,11 +258,14 @@ const (
 	unlessPlain = "#{!=:" + pasteFlag + ",0}"
 )
 
-// hasPasteFlag reports whether the tmux server knows if a program asks for
-// bracketed paste. It can be older than the tmux command.
-func hasPasteFlag(pane string) (bool, error) {
-	out, err := tmuxOutput("display-message", "-p", "-t", pane, pasteFlag)
-	return strings.TrimSpace(out) != "", err
+// canPasteBracketed reports whether ifBracketed can hold for a pane, which shows
+// only after any tmux mode. The server can be too old for that, also if the tmux
+// command is not.
+func canPasteBracketed(pane string) (bool, error) {
+	out, err := tmuxOutput(
+		"display-message", "-p", "-t", pane, "#{&&:#{!=:"+pasteFlag+",},#{||:#{pane_in_mode},"+pasteFlag+"}}",
+	)
+	return strings.TrimSpace(out) == "1", err
 }
 
 // pasteText pastes a text into the program in a pane, with its line breaks as

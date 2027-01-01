@@ -177,6 +177,9 @@ func TestFindNoPrompt(t *testing.T) {
 		"the cursor before the text": {
 			"claude", "", []string{"---", "▮❯ ", "---"},
 		},
+		"a form between rules": {
+			"claude", "", []string{"---", "  > Parts▮", "---"},
+		},
 		"an editor": {
 			"claude", "", []string{"❯ ▮# Parts", "", "  A list", "~", "~", "parts.md  1,1  All"},
 		},
@@ -223,6 +226,10 @@ func TestEnterDigest(t *testing.T) {
 		{"---", "❯ Sort the parts▮", "---"},
 		{"---", "! Sort", "  the parts▮", "---"},
 		{"---", "❯ Sort", "  ▮the parts", "  by size", "---"},
+		{"---", "❯ Sort \\▮", "---"},
+		{"---", "❯ Sort \\ ▮", "---"},
+		{"---", "❯ /clear▮ [name]", "---"},
+		{"---", "❯ /clear▮ \x1b[2m[name]\x1b[0m", "---"},
 		form,
 		{form[0], "  > Parts▮", "  enter to delete"},
 		{form[0], "  > ▮Parts", form[2]},
@@ -240,6 +247,26 @@ func TestEnterDigest(t *testing.T) {
 			t.Errorf("two digests for %q", lines)
 		}
 		seen[got] = true
+	}
+}
+
+// TestScreenEndsWith finds a pasted text by its last line or its placeholder, and
+// only right before the cursor.
+func TestScreenEndsWith(t *testing.T) {
+	for _, test := range []struct {
+		lines []string
+		want  bool
+	}{
+		{[]string{"  Name:", "  > Sort", "    the parts▮", "  enter to save"}, true},
+		{[]string{"  Name:", "  > \x1b[1mthe pa", "    rts\x1b[0m▮"}, true},
+		{[]string{"  Name:", "  > Tidy, then [Pasted text #1 +1 lines]▮"}, true},
+		{[]string{"  Name:", "  > Tidy, then [Pasted text #1 +4 lines]▮"}, false},
+		{[]string{"Sorted the parts", "", "  Name:", "  > ▮"}, false},
+		{[]string{"  Name:", "  > ▮the parts"}, false},
+	} {
+		if got := drawnScreen(t, test.lines...).endsWith("Sort\nthe parts "); got != test.want {
+			t.Errorf("%q ends with the text: %t, want %t", test.lines, got, test.want)
+		}
 	}
 }
 

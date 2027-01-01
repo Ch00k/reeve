@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -69,22 +70,29 @@ func agentActions(mux *http.ServeMux, shared *snapshots) {
 			Note:        actionNote(err),
 			Arrived:     arrived,
 			ShowsScreen: !plain,
-			Enters:      errors.Is(err, pastedAnyway) || errors.Is(err, pastedUnseen),
+			Enters:      errors.Is(err, pastedAnyway),
 		}
 		if errors.Is(err, noPrompt) {
-			known, err := hasPasteFlag(agent.pane)
+			canPaste, err := canPasteBracketed(agent.pane)
 			if err != nil {
 				log.Print(err)
 			}
-			if answer.PastesAnyway = known; known {
+			if answer.PastesAnyway = canPaste; canPaste {
 				answer.Note = actionNote(noKnownPrompt)
 			}
 		}
 		return answer
 	})
 	route("enter", func(agent shownAgent, r *http.Request) actionAnswer {
-		err := agent.pressEnter(r.FormValue("digest"))
-		return actionAnswer{Note: actionNote(err), ShowsScreen: true, Enters: errors.Is(err, screenChanged)}
+		digest := r.FormValue("digest")
+		err := agent.pressEnter(digest)
+		// The button stays for another try where no prompt is recognised.
+		isOver := slices.Contains([]error{nil, otherAgent, otherConversation, agentWaits}, err)
+		return actionAnswer{
+			Note:        actionNote(err),
+			ShowsScreen: true,
+			Enters:      !isOver && strings.HasPrefix(digest, screenDigest),
+		}
 	})
 	route("stop", func(agent shownAgent, _ *http.Request) actionAnswer {
 		err := agent.stop()
