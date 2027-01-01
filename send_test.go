@@ -73,6 +73,17 @@ func awaitPromptPane(t *testing.T, name, pane, record string) promptPane {
 	return promptPane{shownAgent{pane: pane, process: agent.pid, pending: &pendingKey{}}, record}
 }
 
+// startSynchronized starts two agents in panes that share their input.
+func startSynchronized(t *testing.T) (p, other promptPane) {
+	t.Helper()
+	p = startPrompt(t, "claude")
+	record := filepath.Join(t.TempDir(), "record")
+	bin := filepath.Join(installStandIns(t), "bin", "claude")
+	other = awaitPromptPane(t, "claude", splitWindow(t, p.pane, "env", bin, "prompt", "-record", record), record)
+	runTmux(t, "set-option", "-w", "-t", p.pane, "synchronize-panes", "on")
+	return p, other
+}
+
 // requireEvents presses x and checks that the stand-in got only the events before
 // it, so that none of them can still be on its way. The user's buffer is the only
 // one left.
@@ -305,12 +316,7 @@ func TestRefusedPrompt(t *testing.T) {
 	})
 
 	t.Run("synchronised panes", func(t *testing.T) {
-		p := startPrompt(t, "claude")
-		record := filepath.Join(t.TempDir(), "record")
-		bin := filepath.Join(installStandIns(t), "bin", "claude")
-		other := awaitPromptPane(t, "claude", splitWindow(t, p.pane, "env", bin, "prompt", "-record", record), record)
-		runTmux(t, "set-option", "-w", "-t", p.pane, "synchronize-panes", "on")
-
+		p, other := startSynchronized(t)
 		if arrived, err := p.sendPrompt("Sort"); arrived || !errors.Is(err, synchronizedPane) {
 			t.Errorf("arrived %t, error %v", arrived, err)
 		}
@@ -1244,6 +1250,9 @@ func TestActionsPage(t *testing.T) {
 	for _, action := range []string{"stop", "up", "down", "enter", "open"} {
 		require(action, fresh, "", `<p class="note">`+string(otherConversation)+`</p>`)
 	}
+	runTmux(t, "set-option", "-w", "-t", p.pane, "synchronize-panes", "on")
+	require("close", fresh, "", `<p class="note">`+string(otherConversation)+`</p>`)
+	runTmux(t, "set-option", "-w", "-t", p.pane, "synchronize-panes", "off")
 	require("prompt", talk, " ", `<p class="note">`+string(emptyPrompt)+`</p>`)
 	if strings.Contains(logged.String(), "Sort") {
 		t.Errorf("a text in the log: %s", logged)
