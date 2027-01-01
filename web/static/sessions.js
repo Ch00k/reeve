@@ -21,8 +21,9 @@ const isWaiting = (agent) => 'waiting' in agent.dataset;
 const showChoices = (focused = document.activeElement) => {
   // A window in two sessions has the same agents.
   const waiting = new Set([...list.querySelectorAll('[data-waiting]')].map(({ href }) => href)).size;
-  if (!waiting) onlyWaiting = false;
-  jump.hidden = !waiting;
+  // If the sessions could not be read, they can still wait.
+  if (!waiting && !list.querySelector('.error')) onlyWaiting = false;
+  jump.hidden = !waiting && !onlyWaiting;
   jump.textContent = onlyWaiting ? 'Show all' : `${waiting} waiting`;
   jump.classList.toggle('on', onlyWaiting);
   const limits = list.querySelector('.lim');
@@ -54,25 +55,28 @@ const showChoices = (focused = document.activeElement) => {
   if (focused && !focused.checkVisibility()) scrollBox.focus({ preventScroll: true });
 };
 
-const toggle = (set, value) => {
-  if (!set.delete(value)) set.add(value);
-};
 list.addEventListener('click', ({ target }) => {
   const button = target.closest('[aria-expanded]:not([aria-disabled])');
   if (!button) return;
   if (button.matches('.win')) {
-    toggle(opened, button.id);
+    if (!opened.delete(button.id)) opened.add(button.id);
     showChoices();
     return;
   }
 
   const session = button.closest('section');
+  // Another tab can have changed what is folded.
+  const folds = button.ariaExpanded === 'true';
   const folded = readFolded();
-  toggle(folded, session.dataset.name);
+  if (folds) folded.add(session.dataset.name);
+  else folded.delete(session.dataset.name);
   localStorage.setItem('folded', JSON.stringify([...folded]));
   showChoices();
   // The heading of a long session that is folded can be above what is in sight now.
-  if (folded.has(session.dataset.name)) session.scrollIntoView({ block: 'nearest' });
+  if (folds) session.scrollIntoView({ block: 'nearest' });
+});
+addEventListener('storage', ({ key }) => {
+  if (key === 'folded') showChoices();
 });
 filter.addEventListener('input', () => showChoices());
 jump.addEventListener('click', () => {

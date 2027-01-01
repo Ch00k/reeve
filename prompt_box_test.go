@@ -214,6 +214,7 @@ func TestCodexSubagent(t *testing.T) {
 		isSeen bool
 	}{
 		"empty, in a narrow pane": {"› ▮\x1b[2mViewing sub-agent — di…\x1b[0m", []string{"  GPT · Cont…"}, true},
+		"with a hint that is cut": {"› ▮\x1b[2mViewing su…\x1b[0m", []string{"  GPT…"}, true},
 		"empty":                   {"› ▮" + hint, []string{"  GPT · `/root/sorter`"}, true},
 		"with a text":             {"› Sort▮", []string{"  GPT · Context 0% used · `/root/sorter`", "  f2 to view"}, true},
 		"with a path that is cut": {"› Sort▮", []string{"  GPT · Context 0% used · `/root/so…"}, true},

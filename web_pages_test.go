@@ -345,10 +345,12 @@ func TestSessionsStates(t *testing.T) {
 	}
 	agents := window.panes
 	window.panes = append(agents, tmuxPane{id: "%8", index: 6, pid: 1})
-	// A window can be in two sessions.
+	linkedAgain := window
+	linkedAgain.index = 7
+	// A window can be in two sessions, and twice in one.
 	s.tmux = []tmuxSession{
 		{id: "$1", name: "work", windows: []tmuxWindow{window}},
-		{id: "$2", name: "shared", windows: []tmuxWindow{window}},
+		{id: "$2", name: "shared", windows: []tmuxWindow{window, linkedAgain}},
 		{id: "$3", name: "calm", windows: []tmuxWindow{{id: "@5", panes: []tmuxPane{{id: "%9"}}}}},
 		{id: "$4", name: "full", windows: []tmuxWindow{{id: "@6", panes: agents[3:4]}}},
 	}
@@ -372,6 +374,9 @@ func TestSessionsStates(t *testing.T) {
 		`<small><span class="w">2 waiting</span>, 1 working</small>`,
 		`id="window-2-4"`,
 		`id="pane-2-0"`,
+		`id="window-2-4-2"`,
+		"<i>7</i>",
+		`id="pane-2-0-2" href="/panes/0"`,
 		"<small>1 window</small>",
 		`id="window-3-5" type="button" aria-expanded="false">`,
 		`data-name="full"`,

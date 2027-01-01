@@ -170,24 +170,31 @@ func newSessionsPart(s snapshot) sessionsPart {
 	home, _ := os.UserHomeDir()
 	for _, session := range s.tmux {
 		view := sessionView{ID: strings.TrimPrefix(session.id, "$"), Name: session.name}
+		links := make(map[string]int)
 		for _, window := range session.windows {
-			// A window can be in several sessions.
+			// A window can be in several sessions, and several times in one.
+			links[window.id]++
+			link := ""
+			if links[window.id] > 1 {
+				link = fmt.Sprintf("-%d", links[window.id])
+			}
 			shownWindow := windowView{
-				ID:    view.ID + "-" + strings.TrimPrefix(window.id, "@"),
+				ID:    view.ID + "-" + strings.TrimPrefix(window.id, "@") + link,
 				Index: window.index,
 				Name:  window.name,
 			}
 			for _, pane := range window.panes {
 				shownPane := newPaneView(s, window, pane, now)
-				shownPane.ID = view.ID + "-" + paneNumber(pane.id)
+				shownPane.ID = view.ID + "-" + paneNumber(pane.id) + link
 				shownPane.Directory = shortenHome(pane.directory, home)
 				if shownPane.IsAgent {
 					shownWindow.Agents++
 				}
-				switch shownPane.Status {
-				case "waiting":
+				switch {
+				case link != "":
+				case shownPane.Status == "waiting":
 					view.Waiting++
-				case "busy":
+				case shownPane.Status == "busy":
 					view.Working++
 				}
 				shownWindow.Panes = append(shownWindow.Panes, shownPane)

@@ -148,7 +148,7 @@ func findPrompt(agent string, screen paneScreen) (agentPrompt, bool) {
 			// A narrow pane cuts the hint.
 			return len(hint) >= 10 && strings.HasPrefix(known, strings.TrimSuffix(hint, "…"))
 		}
-		box.takesNoInput = strings.HasPrefix(hint, codexSubagentHint) ||
+		box.takesNoInput = strings.HasPrefix(hint, codexSubagentHint) || known(codexSubagentHint) ||
 			slices.ContainsFunc(below, codexSubagent.MatchString)
 		return box, !box.takesNoInput && (!box.empty || slices.ContainsFunc(codexHints, known))
 	}
