@@ -271,7 +271,7 @@ Any reverse proxy works that:
 - serves the address over HTTPS, with a certificate that browsers accept
 - passes all requests on to `127.0.0.1:7433`, or to the address that you set with `-listen`
 - keeps their `Host` header. Some proxies replace it unless you tell them not to. nginx needs
-  `proxy_set_header Host $http_host;`.
+  `proxy_set_header Host $host;`, or `$host:8443` if the address in `-url` has the port 8443.
 
 Run it on the same computer, or connect it over an encrypted link: what it passes on to Reeve is not encrypted. Whoever
 runs the proxy can read everything and act as you. This includes the provider of a tunnel that ends the TLS there.
@@ -311,8 +311,9 @@ reeve enroll "my phone"
 This prints a link. Open it on the phone within 10 minutes and create the passkey. Then sign in. The link works once,
 and a new link replaces it. Whoever has the link can enrol a passkey, so don't send it where others can read it.
 
-`reeve passkeys` then lists the phone. If someone else has seen the link before you used it, run `reeve enroll` again at
-once, which ends the old link. Then revoke every passkey in the list that you didn't create.
+`reeve passkeys` then lists the phone. If someone else has seen the link before you used it, run `reeve enroll` at once
+with another name, which ends the old link. If the list has the old name, revoke it: whoever used the old link has a
+passkey with that name.
 
 Any device with passkeys and a recent browser works. On an iPhone, this is Safari 18.4 or later. Devices that sync their
 passkeys, for example through the same Apple account, need only one passkey.
