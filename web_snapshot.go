@@ -24,7 +24,9 @@ type snapshot struct {
 	shown    map[string]Session
 	sessions []Session
 	limits   []accountLimits
-	err      error
+	// mayWait is set if an error can hide that an agent waits.
+	mayWait bool
+	err     error
 	// missing has the programs that are not installed: tmux, claude or codex.
 	missing map[string]bool
 	readAt  time.Time
@@ -79,6 +81,7 @@ func readSnapshot(previous []Session) snapshot {
 		shown:      make(map[string]Session),
 		sessions:   listed.sessions,
 		limits:     limits,
+		mayWait:    listed.err != nil,
 		err:        errors.Join(listed.err, limitsErr),
 		missing:    make(map[string]bool),
 	}

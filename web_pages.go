@@ -158,7 +158,7 @@ type paneView struct {
 
 func newSessionsPart(s snapshot) sessionsPart {
 	now := time.Now()
-	part := sessionsPart{Error: s.err, MayWait: s.tmuxFailed, Limits: newLimitsViews(s.limits, now)}
+	part := sessionsPart{Error: s.err, MayWait: s.mayWait, Limits: newLimitsViews(s.limits, now)}
 	if notice := s.tmuxNotice(); notice != "" {
 		part.Notices = append(part.Notices, notice)
 	}
@@ -189,7 +189,6 @@ func newSessionsPart(s snapshot) sessionsPart {
 				shownPane := newPaneView(s, window, pane, now)
 				shownPane.ID = view.ID + "-" + paneNumber(pane.id) + link
 				shownPane.Directory = shortenHome(pane.directory, home)
-				part.MayWait = part.MayWait || shownPane.Status == "unknown"
 				if shownPane.IsAgent {
 					shownWindow.Agents++
 				}

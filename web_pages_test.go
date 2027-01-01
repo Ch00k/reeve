@@ -212,6 +212,7 @@ func TestSessionsPage(t *testing.T) {
 	page = openPage(t, shared)
 	requireInOrder(t, page, texts("1 working", "Unknown", working)...)
 	requireInOrder(t, page, `role="alert" data-may-wait>`, "claude agents --json")
+	requireInOrder(t, openPage(t, &snapshots{}), `role="alert" data-may-wait>`, "No conversation found", "1 working")
 
 	writeSessionFile(t, a.list, list)
 	locks := filepath.Join(a.codex, "thread-writer-locks")
