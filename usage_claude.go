@@ -136,7 +136,7 @@ func storeClaudeUsage(data []byte, now time.Time) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	if err := writeAtomically(path, content); err != nil || found {
+	if err := writeAtomically(path, content, false); err != nil || found {
 		return err
 	}
 	return deleteOldFiles(dir, now)
@@ -162,21 +162,34 @@ func (w *claudeWindow) since(previous, current *limitWindow, now time.Time) *lim
 	return window
 }
 
-// writeAtomically replaces a file, so that readers see the old or the new one.
-func writeAtomically(path string, content []byte) error {
+// writeAtomically replaces a file, so that readers see the old or the new one. If
+// durable is set, the change also survives a power cut.
+func writeAtomically(path string, content []byte, durable bool) error {
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
 	if err != nil {
 		return err
 	}
 	_, err = f.Write(content)
+	if err == nil && durable {
+		err = f.Sync()
+	}
 	err = errors.Join(err, f.Close())
 	if err == nil {
 		err = os.Rename(f.Name(), path)
 	}
 	if err != nil {
 		_ = os.Remove(f.Name())
+		return err
 	}
-	return err
+	if !durable {
+		return nil
+	}
+
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
 }
 
 func deleteOldFiles(dir string, now time.Time) error {
