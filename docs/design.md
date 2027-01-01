@@ -1,7 +1,7 @@
 # Design of the web page
 
-`reeve web` shows the tmux sessions of one person, and steers the Claude Code and Codex agents in them from a browser, also
-on a small phone. This document says how it works, what protects it, and why it is built this way. For its use, see
+`reeve web` shows the tmux sessions of one person, and steers the Claude Code and Codex agents in them from a browser,
+also on a small phone. This document says how it works, what protects it, and why it is built this way. For its use, see
 [the web page](web-page.md) and [the setup](setup.md).
 
 ## Overview
@@ -39,23 +39,27 @@ flowchart LR
     usage --> pages
 ```
 
-- **One program.** `reeve web` is a mode of the same binary as the terminal UI. It runs in the foreground, needs only tmux
-  and an agent, and contains its pages and scripts.
-- **tmux is in charge.** The page mirrors tmux's sessions, windows and panes. It creates none and resizes none. The agents
-  belong to tmux, so they run on when Reeve stops.
-- **The server makes the pages.** They are HTML from Go templates. [htmx](https://htmx.org) replaces the parts that change.
+- **One program.** `reeve web` is a mode of the same binary as the terminal UI. It runs in the foreground, needs only
+  tmux and an agent, and contains its pages and scripts.
+- **tmux is in charge.** The page mirrors tmux's sessions, windows and panes. It creates none and resizes none. The
+  agents belong to tmux, so they run on when Reeve stops.
+- **The server makes the pages.** They are HTML from Go templates. [htmx](https://htmx.org) replaces the parts that
+  change.
 
 ## Reading
 
-- **The conversation, the model and the effort** come from the transcripts that both agents write. Codex writes the limits
-  and the size of its context there too. Claude Code gives them only to its status line, from which `reeve statusline` stores
-  them. [Where Reeve finds sessions](sessions.md) has the details.
-- **The screen** comes from `tmux capture-pane`. It is the only source for an open question, and shows only while an agent
-  is in the foreground.
-- **The pane of a conversation** is found by the terminal of the process for Claude Code, and by the conversation's ID in
-  the terminal title for Codex.
-- **All requests share one reading** of tmux and the agents, which is used for 2 seconds. Nothing is read while no page
-  is visible. Each tmux command ends after 3 seconds.
+- **The conversation** comes from the transcripts that both agents write. [Where Reeve finds sessions](sessions.md) has
+  the details.
+- **The model, the effort, the context and the limits** of Codex are in its transcripts too. Claude Code gives the
+  limits and the share of its context only to its status line, from which `reeve statusline` stores all four. Without
+  that data, the model, the effort and the tokens in the context come from the transcript.
+- **The screen** comes from `tmux capture-pane`. It is the only source for an open question, and shows only while an
+  agent is in the foreground.
+- **The pane of a conversation** is found by the terminal of the process for Claude Code, and by the conversation's ID
+  in the terminal title for Codex.
+- **All requests share one list** of the panes and the sessions, which is used for 2 seconds. The page of a pane and the
+  actions also read the current state of that pane. Nothing is read while no page is visible. Each tmux command ends
+  after 3 seconds.
 - **The browser asks for updates**: every second for a pane and every 3 seconds for the list. The answer is empty if
   nothing has changed.
 
@@ -64,56 +68,63 @@ flowchart LR
 The same key can send a prompt, approve a command or end a program, and the pane can change between your look and your
 tap. Therefore:
 
-- The page sends along which process and which conversation it showed. Reeve checks both again right before it types.
+- The page sends along which process and which conversation it showed. Reeve checks both again right before it types. If
+  the page did not know the conversation, only the process counts. Up, Down and Stop also go through if Claude Code
+  can't say which conversation is open.
 - Text goes only where Reeve recognises the agent's prompt or the row for an answer of your own. Control characters are
   removed, and the text is pasted as one block.
-- Reeve presses Enter by itself only if the prompt was empty before and then shows the text. The Enter button sends along
-  a digest of the prompt or question that the page showed, and Reeve refuses if the screen has another one by now.
+- Reeve presses Enter by itself only if the prompt was empty before and then shows the text. The Enter button sends
+  along a digest of the prompt or question that the page showed, and Reeve refuses if the screen has another one by now.
 - Actions on one pane run one at a time.
 - Reeve types into a shell only to start an agent, and only if the shell is at its prompt.
 
 These checks prevent accidents. They don't limit what someone who has signed in can do.
 
-One gap remains: a dialog that appears in the few hundredths of a second between the last look and Enter gets the Enter.
-Closing it would take another tap for every prompt.
+The last look at a pane and the typing are two steps, a few hundredths of a second apart. What changes between them is
+not noticed:
 
-When Claude Code or Codex change their screens, Reeve can fail to recognise a prompt or a question until it is updated. It
-then sends nothing by itself. **Paste anyway** pastes without Enter, and **Enter** works while the screen stands still. A
-Codex that waits can show as working.
+- A dialog that appears right before Enter gets the Enter. Preventing this would take another tap for every prompt.
+- If the agent ends right before the paste, its shell gets the text, without Enter. In a shell without bracketed paste,
+  each complete line of it would run. From tmux 3.7 on, Reeve doesn't paste there.
+
+When Claude Code or Codex change their screens, Reeve can fail to recognise a prompt or a question until it is updated.
+It then sends nothing by itself. **Paste anyway** pastes without Enter, and **Enter** works while the screen stands
+still. A Codex that waits can show as working.
 
 ## Security model
 
-**Whoever can use the page can run commands as you**, as the agents run what they are asked to. The sign-in protects that.
-There are no accounts with fewer rights.
+**Whoever can use the page can run commands as you**, as the agents run what they are asked to. The sign-in protects
+that. There are no accounts with fewer rights.
 
 ### The two modes
 
 `reeve web` starts only with `-local` or `-url`, so a forgotten option never opens the page without sign-in.
 
-| | `-local` | `-url` |
-| --- | --- | --- |
-| Meant for | browsers on this computer | browsers anywhere, through a proxy |
-| Sign-in | none | a passkey, always |
-| Listens on | loopback addresses only | loopback by default, or what `-listen` says |
-| Answers requests for | `localhost` and loopback addresses | the host in `-url` |
-| Requests from a proxy | refused if the proxy marks them | expected |
+|                       | `-local`                           | `-url`                                      |
+| --------------------- | ---------------------------------- | ------------------------------------------- |
+| Meant for             | browsers on this computer          | browsers anywhere, through a proxy          |
+| Sign-in               | none                               | a passkey, always                           |
+| Listens on            | loopback addresses only            | loopback by default, or what `-listen` says |
+| Answers requests for  | `localhost` and loopback addresses | the host in `-url`                          |
+| Requests from a proxy | refused if the proxy marks them    | expected                                    |
 
-In `-local` mode, other users and programs of the computer reach the page. Reeve can't tell a proxy that neither keeps the
-host nor adds a header from a local browser, so never put one before this mode.
+In `-local` mode, other users and programs of the computer reach the page. Reeve can't tell a proxy that neither keeps
+the host nor adds a header from a local browser, so never put one before this mode.
 
 ### Sign-in
 
-- **Only passkeys.** There is no password that could be guessed or entered on a wrong site. The device has to check that it
-  is you, for example by your face or its PIN. [go-webauthn](https://github.com/go-webauthn/webauthn) checks the answers.
-- **Only a shell on the computer can enrol.** `reeve enroll` prints a link that works once, within 10 minutes. Its secret is
-  in the part after `#`, which browsers don't send with the request, so it is in no log of a proxy. Reeve stores only its
-  hash.
-- **A sign-in lasts 12 hours.** It is kept in memory, so a restart ends it. The cookie has a random token that scripts can't
-  read, and it is sent only over HTTPS and never with requests from other sites (`__Host-`, `Secure`, `HttpOnly`,
+- **Only passkeys.** There is no password that could be guessed or entered on a wrong site. The device has to check that
+  it is you, for example by your face or its PIN. [go-webauthn](https://github.com/go-webauthn/webauthn) checks the
+  answers.
+- **Only a shell on the computer can enrol.** `reeve enroll` prints a link that works once, within 10 minutes. Its
+  secret is in the part after `#`, which browsers leave out of the address that they request, so it is in no log of
+  addresses. The page then sends it in the body of a POST. Reeve stores only its hash.
+- **A sign-in lasts 12 hours.** It is kept in memory, so a restart ends it. The cookie has a random token that scripts
+  can't read, and it is sent only over HTTPS and never with requests from other sites (`__Host-`, `Secure`, `HttpOnly`,
   `SameSite=Strict`).
 - **Each request checks that the passkey still exists.** So `reeve revoke` works at once.
-- **Before the sign-in**, Reeve answers only with the pages to sign in, to sign out and to create a passkey, and with its
-  static files. They don't say that this is Reeve.
+- **Before the sign-in**, Reeve answers only with the pages to sign in, to sign out and to create a passkey, and with
+  its static files. They don't say that this is Reeve.
 
 `-url` takes an `https` address. The only exception is `http://localhost`, for tests.
 
@@ -121,31 +132,33 @@ host nor adds a header from a local browser, so never put one before this mode.
 
 These hold in both modes:
 
-- Reeve refuses requests for another host. So a web page elsewhere can't reach it by pointing its own name at your computer.
+- Reeve refuses requests for another host. So a web page elsewhere can't reach it by pointing its own name at your
+  computer.
 - Every change is a POST, and Reeve refuses those that another site asks for.
-- The pages load only Reeve's own files and run no inline scripts (Content Security Policy). No other site can show them in
-  a frame, and browsers don't store them.
-- Replies of agents are Markdown from a source that isn't trusted. HTML in them shows as text, links lead only to web and
-  mail addresses, and images are links, as loading one could send data to another site.
+- The pages load only Reeve's own files and run no inline scripts (Content Security Policy). No other site can show them
+  in a frame, and browsers don't store them.
+- Replies of agents are Markdown from a source that isn't trusted. HTML in them shows as text, links lead only to web
+  and mail addresses, and images are links, as loading one could send data to another site.
 - Commands run without a shell, and pane IDs are checked against those of tmux.
 
 With `-url`, requests are limited in size, and there can be at most 50,000 unfinished sign-ins, of which the oldest go
-first. Reeve has no rate limit, so a flood of requests can keep you from signing in while it lasts. Settings of HTTPS, such
-as HSTS, are up to the proxy.
+first. Reeve has no rate limit, so a flood of requests can keep you from signing in while it lasts. Settings of HTTPS,
+such as HSTS, are up to the proxy.
 
 ### Stored data
 
 All of it is in `~/.local/state/reeve`, or under `XDG_STATE_HOME` if that is set, and only you can read it.
 
 - `passkeys.json` has the public part of each passkey, its name, the public address and the hash of the pending link.
-  Nobody can sign in with what it contains, but whoever can change it can add a passkey. So Reeve refuses the file and its
-  directory if another user owns them or can write to them. It does not see the access control lists of macOS.
-- `statusline/` has the model, the effort, the share of the context and the limits of each Claude Code session, and no text.
+  Nobody can sign in with what it contains, but whoever can change it can add a passkey. So Reeve refuses the file and
+  its directory if another user owns them or can write to them. It does not see the access control lists of macOS.
+- `statusline/` has the model, the effort, the share of the context and the limits of each Claude Code session, and no
+  text.
 
 The browser keeps unsent texts and which sessions are folded.
 
-The log has sign-ins, refused attempts, enrolments, and which pane got a text, a key or an agent. It never has the text. It
-has no addresses of visitors, as Reeve sees only the proxy.
+The log has sign-ins, refused attempts, enrolments, and which pane got a text, a key or an agent. It never has the text.
+It has no addresses of visitors, as Reeve sees only the proxy.
 
 ### What the sign-in doesn't protect against
 
@@ -157,16 +170,16 @@ has no addresses of visitors, as Reeve sees only the proxy.
 
 ## Reasons
 
-| Decision | Reason |
-| --- | --- |
-| tmux, not the protocols of the agents | Both agents work the same way, and you can go on with the same session in the terminal. |
-| A proxy of your choice, no TLS in Reeve | Most servers already have a proxy that handles certificates. |
-| No second login at a provider in front | The provider could read all traffic. |
-| No list of users | It is a tool for one person. An agent has all rights of its user anyway. |
-| The browser polls | tmux gives a finished screen, so the browser needs no terminal emulator and no open connection. |
+| Decision                                    | Reason                                                                                              |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| tmux, not the protocols of the agents       | Both agents work the same way, and you can go on with the same session in the terminal.             |
+| A proxy of your choice, no TLS in Reeve     | Most servers already have a proxy that handles certificates.                                        |
+| No second login at a provider in front      | The provider could read all traffic.                                                                |
+| No list of users                            | It is a tool for one person. An agent has all rights of its user anyway.                            |
+| The browser polls                           | tmux gives a finished screen, so the browser needs no terminal emulator and no open connection.     |
 | The terminal title for Codex, not its locks | One process can hold the locks of several conversations. The title has the one that gets the input. |
-| No command that installs a service | A service file is short, and every system needs another one. |
-| Sign-ins only in memory | Nothing that is stored lets anyone in. The price is a new sign-in after a restart. |
+| No command that installs a service          | A service file is short, and every system needs another one.                                        |
+| Sign-ins only in memory                     | Nothing that is stored lets anyone in. The price is a new sign-in after a restart.                  |
 
 ## Known limits
 

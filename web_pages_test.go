@@ -394,8 +394,6 @@ func TestSessionsStates(t *testing.T) {
 	)
 }
 
-// TestSessionsUpdates answers with the list only if it is another one than the
-// browser shows.
 func TestDocumentLinks(t *testing.T) {
 	templates, err := fs.Glob(webFiles, "web/templates/*.html")
 	if err != nil {
@@ -424,6 +422,8 @@ func TestDocumentLinks(t *testing.T) {
 	}
 }
 
+// TestSessionsUpdates answers with the list only if it is another one than the
+// browser shows.
 func TestSessionsUpdates(t *testing.T) {
 	installAgents(t)
 	shared := &snapshots{}

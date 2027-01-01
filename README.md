@@ -79,8 +79,15 @@ over HTTPS:
 
 ```
 reeve web -url https://reeve.example.com
+```
+
+While it runs, this prints a link that creates a passkey on your phone:
+
+```
 reeve enroll "my phone"
 ```
+
+[Set up Reeve](docs/setup.md) goes through all of it. These are the commands:
 
 | Command                         | What it does                                                                     |
 | ------------------------------- | -------------------------------------------------------------------------------- |
