@@ -85,8 +85,8 @@ var shownDialogs = map[string]struct {
 }
 
 // TestFindDialog finds the dialogs of both agents from the first line to the last,
-// below moving output. Without the first line, or with another text below the last
-// one, it finds none.
+// below moving output, and below what a closed Codex left. Without the first line, or
+// with another text below the last one, it finds none.
 func TestFindDialog(t *testing.T) {
 	for title, dialog := range shownDialogs {
 		above := []string{"• Sorting (4s)", ""}
@@ -97,6 +97,21 @@ func TestFindDialog(t *testing.T) {
 		}
 		if _, got := enterDigest(dialog.agent, screen); got != dialogTarget {
 			t.Errorf("%s: target %s", title, got)
+		}
+		if dialog.agent == "codex" {
+			left := []string{
+				"• Queued follow-up inputs",
+				"  ? 1 question",
+				"    shift+← to answer",
+				"---",
+				"› Sort",
+				"---",
+				"",
+			}
+			screen := drawnScreen(t, slices.Concat(left, dialog.lines, []string{"▮"})...)
+			if _, got := enterDigest("codex", screen); got != dialogTarget || hasCollapsedQuestion(screen.joined) {
+				t.Errorf("%s below a collapsed question of another Codex: target %s", title, got)
+			}
 		}
 
 		for part, lines := range map[string][]string{
@@ -282,10 +297,17 @@ func TestFindOwnAnswer(t *testing.T) {
 		"a row in a question": {
 			"codex", blocking(slices.Concat([]string{"  › 9. None of the above", "", "  › 1. Small▯", "    2. None of the above"}, hints)...),
 		},
+		"a line below the hints": {"codex", blocking(slices.Concat(
+			[]string{"  › 1. Small", "    2. None of the above▮"}, notes[3:], notes[3:4],
+		)...)},
 		"an approval below such a question": {"codex", slices.Concat(
 			blocking(slices.Concat([]string{"    1. Small  Fits", "  › 2. None of the above  Optionally,"}, notes)...),
 			[]string{"", "  Would you like to run the following command?", "", "  $ make", "", "› 1. Yes, proceed (y)", "",
 				"  Press enter to confirm or esc to cancel"},
+		)},
+		"a form below another question": {"codex", slices.Concat(
+			codex("  Which size?", "", "  Type your answer"),
+			[]string{"", "  Field 1/1", "  Which colour?", "", "  › ▮Type your answer", "  enter to submit answer | esc to cancel"},
 		)},
 		"another question below such a question": {"codex", slices.Concat(
 			blocking(slices.Concat([]string{"    1. Small  Fits", "  › 2. None of the above  Optionally,"}, notes)...),

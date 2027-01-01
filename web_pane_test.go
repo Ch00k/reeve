@@ -193,12 +193,18 @@ func TestConversationPage(t *testing.T) {
 	say("And <i>now</i>?")
 	requireInOrder(t, get(shared, "/panes/0/updates").Body.String(), talk, "And &lt;i&gt;now&lt;/i&gt;?")
 
+	const mayWait = " data-may-wait>"
+	if page := get(shared, "/panes/0").Body.String(); strings.Contains(page, mayWait) {
+		t.Errorf("an idle agent that may wait in %s", page)
+	}
+
 	// The state is unknown while the list fails.
 	if err := os.Remove(a.list); err != nil {
 		t.Fatal(err)
 	}
 	expire(shared)
 	requireView("/panes/0", "/panes/0/updates", "/panes/0?view=conversation", screen)
+	requireInOrder(t, get(shared, "/panes/0?view=conversation").Body.String(), mayWait)
 
 	list("waiting")
 	expire(shared)

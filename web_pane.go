@@ -98,6 +98,8 @@ type panePart struct {
 	Process   int
 	SessionID string
 	Waits     bool
+	// MayWait is set if Waits is not, but nothing told whether the agent waits.
+	MayWait bool
 	// IsCollapsed is set while a question of Codex shows only as a line above the
 	// prompt.
 	IsCollapsed bool
@@ -213,6 +215,7 @@ func newPanePart(s snapshot, number, view string) panePart {
 		if matched && (view == conversationView || view == "" && !waits) {
 			part.View, part.OtherView = conversationView, paneViewAddress(pane.id, screenView)
 			part.Process, part.Closing = agent, newCloseQuestion(current, session)
+			part.MayWait = waits && !part.Waits
 			part.Messages, part.Error = conversation(session)
 			return part
 		}
@@ -231,6 +234,7 @@ func newPanePart(s snapshot, number, view string) panePart {
 				part.Digest, part.LacksPrompt = digest, target != promptTarget
 				part.Waits = part.Waits || screen.asks(current.foreground.name)
 			}
+			part.MayWait = captureErr != nil && !part.Waits
 			if part.Waits {
 				session.Status = "waiting"
 			}

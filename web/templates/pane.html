@@ -71,7 +71,7 @@
 {{- else if eq .View "screen"}}<pre>
 {{.Screen}}</pre>
 {{- else}}<div class="shell"><h2>{{.State}}</h2><code>{{.Directory}}</code></div>{{end}}</div>
-{{if .Process}}<input type="hidden" id="process" form="send" name="process" value="{{.Process}}">
+{{if .Process}}<input type="hidden" id="process" form="send" name="process" value="{{.Process}}"{{if .MayWait}} data-may-wait{{end}}>
 <input type="hidden" id="conversation" form="send" name="conversation" value="{{.SessionID}}">
 {{with .Digest}}<input type="hidden" id="digest" form="send" name="digest" value="{{.}}"{{if $.LacksPrompt}} data-lacks-prompt{{end}}>
 {{end}}{{if .Waits}}<div id="waits"{{if .IsCollapsed}} data-collapsed{{end}}><input type="hidden" name="waits" value="true">

@@ -771,10 +771,29 @@ func TestInsertAnswer(t *testing.T) {
 		promptLimit = 50 * time.Millisecond
 		p := startPrompt(t, "codex", "-asks=free", "-on-paste=close")
 		captureLog(t)
-		if arrived, err := p.insertAnswer("\nMedium", p.digest(t, "codex")); arrived || !errors.Is(err, pastedUnseen) {
+		if arrived, err := p.insertAnswer(
+			" \n\tMedium",
+			p.digest(t, "codex"),
+		); arrived ||
+			!errors.Is(err, pastedUnseen) {
 			t.Errorf("arrived %t, error %v", arrived, err)
 		}
 		p.requireEvents(t, `paste "Medium "`)
+	})
+
+	t.Run("another conversation after the paste", func(t *testing.T) {
+		p := startPrompt(t, "claude", "-asks=choices")
+		a := installAgents(t)
+		p.showConversation(t, a, false)
+		captureLog(t)
+		if err := p.pressOther("Down"); err != nil {
+			t.Fatal(err)
+		}
+		a.changeOnCall(t, 3, "sed -i.old s/"+talk+"/"+helper+"/ '"+a.list+"'")
+		if arrived, err := p.insertAnswer("Medium", p.digest(t, "claude")); arrived || !errors.Is(err, agentChanged) {
+			t.Errorf("arrived %t, error %v", arrived, err)
+		}
+		p.requireEvents(t, `row "1"`, `paste "Medium "`)
 	})
 
 	t.Run("a text that does not show", func(t *testing.T) {

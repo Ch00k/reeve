@@ -34,10 +34,15 @@ var codexCollapsedQuestion = regexp.MustCompile(`(?m)^ +\? \d+ questions?\b.*\n 
 var codexPromptStart = regexp.MustCompile(`(?m)^─+ *\n›`)
 
 // hasCollapsedQuestion reports whether a question is collapsed above the prompt box of
-// a Codex screen. A Codex that ended can leave another one further up.
+// a Codex screen. A Codex that ended can leave another one further up, above the prompt
+// box or a dialog of the next Codex.
 func hasCollapsedQuestion(screen string) bool {
 	found := codexCollapsedQuestion.FindAllStringIndex(screen, -1)
-	return len(found) > 0 && !codexPromptStart.MatchString(screen[found[len(found)-1][1]:])
+	if len(found) == 0 {
+		return false
+	}
+	below := screen[found[len(found)-1][1]:]
+	return !codexPromptStart.MatchString(below) && codexDialogAsks(below) == ""
 }
 
 // codexWaitsFor returns what a Codex screen asks the user for, in the words
@@ -47,7 +52,11 @@ func codexWaitsFor(screen string) string {
 	if hasCollapsedQuestion(screen) {
 		return "input needed"
 	}
+	return codexDialogAsks(screen)
+}
 
+// codexDialogAsks is codexWaitsFor for a dialog in place of the prompt box.
+func codexDialogAsks(screen string) string {
 	text := strings.Join(strings.Fields(withoutBoxLines(screen)), " ")
 	if codexApproval.MatchString(text) || codexToolApproval.MatchString(text) {
 		return "permission prompt"

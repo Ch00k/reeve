@@ -103,16 +103,17 @@ const showDraft = () => {
   const question = elements.question?.value;
   const prompt = draftName(process, conversation);
   const draft = question ? answerName(process, conversation, question) : prompt;
-  const left = live.querySelector('#waits') ? [] : answerDrafts(process, conversation);
-  if (draft === shown.draft && !left.length) return;
+  const left = () => (live.querySelector('#waits, [data-may-wait]') ? [] : answerDrafts(process, conversation));
+  if (draft === shown.draft && !left().length) return;
 
   dropOffer();
   if (sending) return;
   if (conversation) {
     moveDraft(draftName(process), prompt);
-    if (question) moveDraft(answerName(process, '', question), draft);
+    const early = answerName(process);
+    answerDrafts(process).forEach((name) => moveDraft(name, answerName(process, conversation, name.slice(early.length))));
   }
-  left.forEach((name) => moveDraft(name, prompt));
+  left().forEach((name) => moveDraft(name, prompt));
   const text = localStorage.getItem(draft) ?? '';
   if (elements.text.value !== text) elements.text.value = text;
   elements.text.placeholder = question ? 'Type your answer' : 'Message the agent';

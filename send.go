@@ -319,7 +319,12 @@ func (a shownAgent) enterPasted(
 // errors.
 func (a shownAgent) hasChanged(ctx context.Context) (bool, error) {
 	_, err := a.checkReady(ctx)
-	return errors.Is(err, otherAgent) || errors.Is(err, otherConversation), err
+	return isOther(err), err
+}
+
+// isOther reports whether a check found another agent or conversation.
+func isOther(err error) bool {
+	return errors.Is(err, otherAgent) || errors.Is(err, otherConversation)
 }
 
 // pasteAnyway pastes a text without Enter wherever the cursor of the agent is, if
@@ -369,7 +374,7 @@ func (a shownAgent) pasteAnyway(text string) (arrived bool, err error) {
 // left to the user. It reports whether the row shows the text.
 func (a shownAgent) insertAnswer(text, digest string) (arrived bool, err error) {
 	// An answer that starts with an empty line would hide its row from findOwnAnswer.
-	if text = strings.TrimLeft(cleanPrompt(text), "\n"); text == "" {
+	if text = strings.TrimLeftFunc(cleanPrompt(text), unicode.IsSpace); text == "" {
 		return false, emptyPrompt
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
@@ -391,6 +396,10 @@ func (a shownAgent) insertAnswer(text, digest string) (arrived bool, err error) 
 		return false, err
 	}
 	log.Printf("pasted an answer into pane %s without Enter", a.pane)
+	// A shell or another conversation can have got the text, and show it too.
+	if _, _, _, err := a.look(ctx); isOther(err) {
+		return false, agentChanged
+	}
 	shown, err := a.awaitScreen(func(screen paneScreen) bool {
 		// A long answer can push the start of its question off the screen.
 		now, isSelected := findOwnAnswer(name, screen)

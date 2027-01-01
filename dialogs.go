@@ -135,7 +135,7 @@ func findChoices(rows []string) choices {
 // withoutNotes returns the rows of a blocking question of Codex above the box for the
 // notes, if that is open.
 func withoutNotes(rows []string) []string {
-	bottom := len(rows) - 1
+	bottom := len(rows) - 2
 	for bottom >= 0 && !codexNotesEdge.MatchString(rows[bottom]) {
 		bottom--
 	}
@@ -171,24 +171,27 @@ func findOwnAnswer(agent string, screen paneScreen) (question string, found bool
 		return rows.selectsLast && cursor >= rows.last && cursor < len(lines) && screen.cursorColumn >= rows.text
 	}
 
+	// Another dialog can have the text of a question of Codex above itself.
+	isCodexQuestion := func(question *regexp.Regexp) bool {
+		return agent == "codex" && question.MatchString(strings.Join(strings.Fields(strings.Join(rows, " ")), " "))
+	}
+
 	var shown choices
 	switch {
 	case agent == "claude" && claudeQuestionStart.MatchString(rows[1]):
 		shown = findChoices(rows)
 		found = hasCursorIn(shown)
-	case agent == "codex" && codexAsyncQuestionStart.MatchString(rows[0]):
+	case codexAsyncQuestionStart.MatchString(rows[0]) && isCodexQuestion(codexAsyncQuestion):
 		if shown = findChoices(rows); shown.last < 0 {
 			end := asked + max(0, slices.Index(rows[asked:], ""))
 			shown = choices{first: end, last: end + 1, text: 2, selectsLast: true}
 		}
 		found = hasCursorIn(shown) && screen.cursorVisible
-	case agent == "codex" && codexBlockingQuestionStart.MatchString(rows[0]):
+	case codexBlockingQuestionStart.MatchString(rows[0]) && isCodexQuestion(codexQuestion):
 		asked = 1
-		// Another dialog can have the text of such a question above itself.
-		isQuestion := codexQuestion.MatchString(strings.Join(strings.Fields(strings.Join(rows, " ")), " "))
 		rows = withoutNotes(rows)
 		shown = findChoices(rows)
-		found = isQuestion && shown.selectsLast && codexNoneOfThese.MatchString(rows[shown.last])
+		found = shown.selectsLast && codexNoneOfThese.MatchString(rows[shown.last])
 	default:
 		return "", false
 	}
