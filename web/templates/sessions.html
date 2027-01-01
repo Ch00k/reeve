@@ -8,9 +8,10 @@
 <main class="app">
 <div class="top"><input type="search" id="filter" placeholder="Filter windows" aria-label="Filter windows" autocomplete="off"><button class="jump" type="button" hidden></button></div>
 <div class="scroll" tabindex="-1">
-<div data-every="3000" hx-get="/updates" hx-trigger="update" hx-swap="innerMorph" hx-include="#shown" hx-sync="this:queue last" hx-config="timeout:10s">{{.}}</div>
+<div data-every="3000" hx-get="/updates" hx-trigger="update" hx-swap="innerMorph" hx-include="#shown" hx-sync="this:queue last" hx-config="timeout:10s">{{.Part}}</div>
 <p class="none" role="status"></p>
-</div>
+{{if .CanSignOut}}<form class="out" method="post" action="/sign-out"><button class="switch" type="submit">Sign out</button></form>
+{{end}}</div>
 <div role="status"><p class="note offline" hidden>Connection lost. Trying again.</p></div>
 </main>
 </body>

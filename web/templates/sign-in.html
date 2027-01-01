@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{template "basics" "Sign in"}}
+<script src="/static/passkeys.js" defer></script>
+</head>
+<body>
+<main class="app passkey">
+<button class="button main" id="sign-in" type="button" data-next="{{.}}">Sign in with a passkey</button>
+<p class="note" role="status"></p>
+</main>
+</body>
+</html>
