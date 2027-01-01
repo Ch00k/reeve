@@ -782,6 +782,8 @@ func TestInsertAnswer(t *testing.T) {
 	})
 
 	t.Run("another conversation after the paste", func(t *testing.T) {
+		waitLongForPrompt(t)
+		holdKeys(t)
 		p := startPrompt(t, "claude", "-asks=choices")
 		a := installAgents(t)
 		p.showConversation(t, a, false)
@@ -793,6 +795,10 @@ func TestInsertAnswer(t *testing.T) {
 		if arrived, err := p.insertAnswer("Medium", p.digest(t, "claude")); arrived || !errors.Is(err, agentChanged) {
 			t.Errorf("arrived %t, error %v", arrived, err)
 		}
+		waitFor(t, "the answer", func() bool {
+			screen, err := capturePane(p.pane)
+			return err == nil && strings.Contains(screen, "Medium")
+		})
 		p.session.SessionID = helper
 		if err := p.pressEnter(p.digest(t, "claude"), true); !errors.Is(err, noReaction) {
 			t.Errorf("Enter: error %v", err)
