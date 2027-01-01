@@ -7,31 +7,28 @@ also on a small phone. This document says how it works, what protects it, and wh
 ## Overview
 
 ```mermaid
-flowchart LR
-    phone["Browser on<br>your phone"]
-
-    subgraph computer["Your computer"]
-        local["Browser"]
-        proxy["Reverse proxy<br>(ends the TLS)"]
-        subgraph web["reeve web"]
-            signin["Passkey sign-in"]
-            pages["Pages and<br>actions"]
-        end
-        commands["reeve enroll<br>reeve revoke"]
-        passkeys[("Passkeys")]
-        tmux["tmux"]
-        agents["Claude Code<br>and Codex"]
-        transcripts[("Transcripts")]
-        usage[("Context<br>and limits")]
+flowchart TB
+    phone["Browser on your phone"]
+    proxy["Reverse proxy<br>(ends the TLS)"]
+    local["Browser on your computer"]
+    commands["reeve enroll<br>reeve revoke"]
+    passkeys[("Passkeys")]
+    subgraph web["reeve web"]
+        signin["Passkey sign-in"]
+        pages["Pages and actions"]
     end
+    tmux["tmux"]
+    agents["Claude Code and Codex"]
+    transcripts[("Transcripts")]
+    usage[("Context and limits")]
 
     phone -- "HTTPS" --> proxy
     proxy -- "-url" --> signin
-    signin --> pages
-    local -- "-local" --> pages
     commands --> passkeys
     passkeys --> signin
-    pages -- "look, paste,<br>press keys" --> tmux
+    signin --> pages
+    local -- "-local" --> pages
+    pages -- "look, paste, press keys" --> tmux
     tmux --> agents
     agents --> transcripts
     agents -- "reeve statusline" --> usage
