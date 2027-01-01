@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -395,6 +396,34 @@ func TestSessionsStates(t *testing.T) {
 
 // TestSessionsUpdates answers with the list only if it is another one than the
 // browser shows.
+func TestDocumentLinks(t *testing.T) {
+	templates, err := fs.Glob(webFiles, "web/templates/*.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pattern := regexp.MustCompile(`"https://github\.com/Ch00k/reeve/blob/main/([^"#]+)#([^"]+)"`)
+	var count int
+	for _, name := range templates {
+		content, err := webFiles.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, link := range pattern.FindAllStringSubmatch(string(content), -1) {
+			count++
+			path, heading := link[1], "\n## "+strings.ReplaceAll(link[2], "-", " ")+"\n"
+			document, err := os.ReadFile(path)
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			} else if !strings.Contains(strings.ToLower(string(document)), heading) {
+				t.Errorf("%s links to #%s, which %s does not have", name, link[2], path)
+			}
+		}
+	}
+	if count == 0 {
+		t.Error("no link to a document found")
+	}
+}
+
 func TestSessionsUpdates(t *testing.T) {
 	installAgents(t)
 	shared := &snapshots{}
