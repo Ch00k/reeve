@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"slices"
 	"syscall"
 	"time"
@@ -149,13 +150,16 @@ func (a shownAgent) close() (closed bool, err error) {
 	if _, err := a.checkClaude(ctx); errors.As(err, new(refusal)) {
 		return false, err
 	}
-	pane, err := a.check()
+	// On Linux, this stays the same process if its id goes to another one.
+	agent, err := os.FindProcess(a.process)
 	if err != nil {
 		return false, err
 	}
-	agent := pane.foreground
-	if err := syscall.Kill(agent.pid, syscall.SIGTERM); err != nil {
-		return false, fmt.Errorf("signal pid %d: %w", agent.pid, err)
+	if _, err := a.check(); err != nil {
+		return false, err
+	}
+	if err := agent.Signal(syscall.SIGTERM); err != nil {
+		return false, fmt.Errorf("signal pid %d: %w", a.process, err)
 	}
 	log.Printf("closed the agent in pane %s", a.pane)
 
@@ -164,7 +168,7 @@ func (a shownAgent) close() (closed bool, err error) {
 		if err != nil {
 			return false, err
 		}
-		if !slices.ContainsFunc(processes, func(p process) bool { return p.pid == agent.pid }) {
+		if !slices.ContainsFunc(processes, func(p process) bool { return p.pid == a.process }) {
 			break
 		}
 		if time.Now().After(deadline) {
