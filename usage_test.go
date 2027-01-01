@@ -334,8 +334,10 @@ func TestStoredStatusLine(t *testing.T) {
 		t.Fatalf("files %v", files)
 	}
 	for path, want := range map[string]os.FileMode{files[0]: 0o600, filepath.Dir(files[0]): 0o700} {
-		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != want {
-			t.Errorf("%s: %v, %v", path, info.Mode(), err)
+		if info, err := os.Stat(path); err != nil {
+			t.Error(err)
+		} else if info.Mode().Perm() != want {
+			t.Errorf("%s: %v", path, info.Mode())
 		}
 	}
 	content, err := os.ReadFile(files[0])
@@ -411,8 +413,8 @@ func TestProfilesAreApart(t *testing.T) {
 }
 
 // TestIdleSessionLimits shows the value that changed last, while an idle session
-// goes on repeating an old one. A value of a later window counts even if it was
-// stored before, and none counts after its reset.
+// goes on repeating an old one, also if it is stored for the first time after the
+// current one. None counts after its reset.
 func TestIdleSessionLimits(t *testing.T) {
 	profile := useProfile(t)
 	require := func(now time.Time, want string) {
@@ -442,12 +444,21 @@ func TestIdleSessionLimits(t *testing.T) {
 	require(usageNow, "30 50")
 	require(usageNow.Add(time.Hour), "- 50")
 
-	// The first report of an idle session comes after that of the next window.
+	// These sessions are stored for the first time, with the value before the current
+	// one, and with the last one before the reset.
+	report("idle-before", reportedLimits(25, time.Hour, 50, 48*time.Hour), usageNow)
+	require(usageNow, "30 50")
 	report("busy", reportedLimits(1, 6*time.Hour, 51, 48*time.Hour), usageNow)
-	report("other", reportedLimits(99, time.Hour, 51, 48*time.Hour), usageNow.Add(time.Minute))
+	report("idle-since-reset", reportedLimits(99, time.Hour, 51, 48*time.Hour), usageNow.Add(time.Minute))
 	require(usageNow.Add(time.Minute), "1 51")
+	report("new", reportedLimits(2, 6*time.Hour, 51, 48*time.Hour), usageNow.Add(2*time.Minute))
+	require(usageNow.Add(2*time.Minute), "2 51")
 
 	require(usageNow.Add(48*time.Hour), "- -")
+
+	// A session goes on in another account, whose windows reset earlier.
+	report("new", reportedLimits(10, 3*time.Hour, 5, 24*time.Hour), usageNow.Add(3*time.Minute))
+	require(usageNow.Add(3*time.Minute), "10 5")
 }
 
 // TestOldStatusLineData deletes the files of all profiles that were not written

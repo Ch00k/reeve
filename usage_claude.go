@@ -106,6 +106,13 @@ func storeClaudeUsage(data []byte, now time.Time) error {
 		return err
 	}
 
+	reported := input.Limits
+	var current usageLimits
+	if reported.FiveHours != nil && previous.Limits.FiveHours == nil ||
+		reported.Week != nil && previous.Limits.Week == nil {
+		// Files that can't be read don't keep this session from being stored.
+		current, _, _ = claudeAccountLimits(configDir, now)
+	}
 	usage := claudeUsage{
 		contextUsage: contextUsage{
 			Model:  cmp.Or(input.Model.Name, input.Model.ID),
@@ -113,8 +120,8 @@ func storeClaudeUsage(data []byte, now time.Time) error {
 			Share:  input.Context.Percent,
 		},
 		Limits: usageLimits{
-			FiveHours: input.Limits.FiveHours.since(previous.Limits.FiveHours, now),
-			Week:      input.Limits.Week.since(previous.Limits.Week, now),
+			FiveHours: reported.FiveHours.since(previous.Limits.FiveHours, current.FiveHours, now),
+			Week:      reported.Week.since(previous.Limits.Week, current.Week, now),
 		},
 	}
 	if found && reflect.DeepEqual(usage, previous) {
@@ -137,8 +144,9 @@ func storeClaudeUsage(data []byte, now time.Time) error {
 
 // since returns the window with the time when its value last changed. A session
 // that was resumed reports no limits before its first answer, so the previous
-// value counts until its reset.
-func (w *claudeWindow) since(previous *limitWindow, now time.Time) *limitWindow {
+// value counts until its reset. The first value that a session reports can be an
+// old one, so it is compared with the current one of the profile.
+func (w *claudeWindow) since(previous, current *limitWindow, now time.Time) *limitWindow {
 	if w == nil {
 		return currentWindow([]*limitWindow{previous}, now)
 	}
@@ -146,7 +154,11 @@ func (w *claudeWindow) since(previous *limitWindow, now time.Time) *limitWindow 
 	if previous != nil && previous.Percent == w.Percent && previous.ResetsAt.Equal(resetsAt) {
 		return previous
 	}
-	return &limitWindow{Percent: w.Percent, ResetsAt: resetsAt, ChangedAt: now.UTC()}
+	window := &limitWindow{Percent: w.Percent, ResetsAt: resetsAt}
+	if previous != nil || current == nil || !window.isOlder(*current) {
+		window.ChangedAt = now.UTC()
+	}
+	return window
 }
 
 // writeAtomically replaces a file, so that readers see the old or the new one.

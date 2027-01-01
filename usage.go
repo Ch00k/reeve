@@ -20,7 +20,8 @@ type contextUsage struct {
 type limitWindow struct {
 	Percent  float64   `json:"used_percent"`
 	ResetsAt time.Time `json:"resets_at"`
-	// ChangedAt is when an agent first reported the two values above.
+	// ChangedAt is when the session first reported the two values above, or zero if
+	// they were outdated by then.
 	ChangedAt time.Time `json:"changed_at"`
 }
 
@@ -39,25 +40,25 @@ const sameReset = time.Hour
 
 // currentWindow returns the value that counts out of those that sessions report
 // for a window, or nil after its reset. An idle session repeats an old value, so
-// the one with a later reset counts, or else the one that changed last.
+// the one that changed last counts.
 func currentWindow(reported []*limitWindow, now time.Time) *limitWindow {
 	var current *limitWindow
 	for _, window := range reported {
-		if window == nil || !window.ResetsAt.After(now) {
-			continue
-		}
-		if current == nil || window.replaces(*current) {
+		if window != nil && (current == nil || window.ChangedAt.After(current.ChangedAt)) {
 			current = window
 		}
+	}
+	if current == nil || !current.ResetsAt.After(now) {
+		return nil
 	}
 	return current
 }
 
-func (w limitWindow) replaces(other limitWindow) bool {
-	if gap := w.ResetsAt.Sub(other.ResetsAt); gap.Abs() > sameReset {
-		return gap > 0
-	}
-	return w.ChangedAt.After(other.ChangedAt)
+// isOlder tells whether a value is from before another one of the same account:
+// it resets earlier, or it is lower, as the used share only grows until the reset.
+func (w limitWindow) isOlder(other limitWindow) bool {
+	gap := w.ResetsAt.Sub(other.ResetsAt)
+	return gap < -sameReset || gap <= sameReset && w.Percent < other.Percent
 }
 
 // usage returns what the agent says about the model and the context of a

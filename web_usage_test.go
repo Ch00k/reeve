@@ -74,6 +74,9 @@ func TestUsageOnPanePage(t *testing.T) {
 	if strings.Contains(page, "<progress") {
 		t.Errorf("a share of an unknown size in %s", page)
 	}
+	if page := get(shared, paneAddress(claudePane)+"?view=screen").Body.String(); strings.Contains(page, link) {
+		t.Errorf("a link above the screen in %s", page)
+	}
 
 	page = openPane(t, shared, codexPane)
 	requireInOrder(

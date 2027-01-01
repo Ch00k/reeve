@@ -96,8 +96,10 @@ Reeve starts the command without a shell. Put a pipe or several commands into a 
 needs a first line such as `#!/bin/sh`. Without a command, Reeve prints nothing.
 
 For each session, Reeve stores the model, the effort, the used share of the context and your limits in
-`~/.local/state/reeve/statusline`, or under `XDG_STATE_HOME` if that is set. It stores nothing else of the input. When a
-session is stored for the first time, files that were last changed more than 8 days ago are deleted.
+`~/.local/state/reeve/statusline`, or under `XDG_STATE_HOME` if that is set. The name of the file has the session's ID.
+Reeve stores nothing else of the input. When a session is stored for the first time, files that were last changed more
+than 8 days ago are deleted. If you stop using Reeve as your status line, delete the directory, as the page would go on
+showing the old values.
 
 - Without this data, the page shows the model, the effort and the tokens in the context from the transcript, and no limits
   of Claude Code.
