@@ -259,6 +259,11 @@ func TestAgentBesideOthers(t *testing.T) {
 		if got := pane.showsAgent(); got == editor.foreground {
 			t.Errorf("an agent without its parent beside %+v: shows it %t", editor, got)
 		}
+		// Another user's shell can be hidden.
+		pane.processes = pane.processes[1:]
+		if got := pane.showsAgent(); got == editor.foreground {
+			t.Errorf("an agent in a hidden shell beside %+v: shows it %t", editor, got)
+		}
 	}
 }
 

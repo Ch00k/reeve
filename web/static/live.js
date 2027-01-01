@@ -98,9 +98,9 @@ const showDraft = () => {
   shown = { conversation, draft };
 };
 const dropDraft = (sent) => {
-  if (elements.text.value !== sent) return;
-  elements.text.value = '';
-  keepDraft();
+  // It can have changed since, also in another tab.
+  if (localStorage.getItem(shown.draft) === sent) localStorage.removeItem(shown.draft);
+  elements.text.value = localStorage.getItem(shown.draft) ?? '';
 };
 
 const fitText = () => {

@@ -101,7 +101,7 @@ func (p terminalPane) runsBesideAgent() bool {
 			return false
 		}
 		for ok := true; ok && other.pid != p.foreground.pid; other, ok = onTerminal[other.parent] {
-			if above[other.pid] {
+			if above[other.parent] {
 				return true
 			}
 		}
