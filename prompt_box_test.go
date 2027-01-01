@@ -248,6 +248,14 @@ func TestEnterDigest(t *testing.T) {
 		}
 		seen[got] = true
 	}
+	for title, screen := range map[string]struct {
+		lines       []string
+		lacksPrompt bool
+	}{"a form": {form, true}, "a part of a prompt": {part, false}, "a list": {list, false}} {
+		if got := digest("claude", screen.lines...); strings.HasPrefix(got, screenDigest) != screen.lacksPrompt {
+			t.Errorf("%s: digest %s, lacks a prompt: %t", title, got, screen.lacksPrompt)
+		}
+	}
 }
 
 // TestScreenEndsWith finds a pasted text by its last line or its placeholder, and
@@ -312,6 +320,8 @@ func TestPromptHolds(t *testing.T) {
 		{agentPrompt{text: draft.text + "[Pastedtext#2+1lines]"}, true},
 		{agentPrompt{text: draft.text + "[Pastedtext#2+3lines]"}, false},
 		{agentPrompt{text: draft.text + "[PastedContent28chars]"}, true},
+		{agentPrompt{text: draft.text + "[PastedContent28chars]#2"}, true},
+		{agentPrompt{text: draft.text + "[PastedContent28chars]#2x"}, false},
 		{agentPrompt{text: "Sort[Pastedtext#2+1lines]"}, false},
 		{agentPrompt{text: "[Pastedtext#1+1lines][Pastedtext#2+1lines]", cut: true}, true},
 		{agentPrompt{text: "lines]" + whole, cut: true}, true},

@@ -82,7 +82,7 @@ Below the conversation or the screen, you can write a prompt to the agent:
   puts your text where the cursor is. Check the screen, then press Enter. It needs tmux 3.7 or later.
 - While an agent waits for an answer, there is only Stop. Answer it in its terminal.
 
-Reeve sends nothing, and says why, in these cases:
+**Send** puts nothing into the pane, and says why, in these cases:
 
 - The screen shows something else than the prompt of the conversation, such as a dialog, a list or a subagent.
 - The agent's prompt already has a text, and the cursor is not at its end.

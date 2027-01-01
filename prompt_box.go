@@ -206,8 +206,9 @@ func splitHint(styled string) (typed, hint string) {
 }
 
 // pastePlaceholder matches what the agents show for a long paste, as compactText
-// has it: Claude Code its line breaks, if any, and Codex its length.
-var pastePlaceholder = regexp.MustCompile(`\[Pasted(?:text#\d+(?:\+(\d+)lines)?|Content(\d+)chars)\]`)
+// has it: Claude Code its line breaks, if any, and Codex its length, and a number from
+// the second of the same length on.
+var pastePlaceholder = regexp.MustCompile(`\[Pasted(?:text#\d+(?:\+(\d+)lines)?|Content(\d+)chars)\](?:#\d+)?`)
 
 // shortestPlaceholder is a length below which no agent shows a placeholder for a
 // text without line breaks.
@@ -264,7 +265,7 @@ func (s paneScreen) endsWith(text string) bool {
 	return isPlaceholder || strings.HasSuffix(shown, compactText(lines[len(lines)-1]))
 }
 
-// screenDigest starts the digests of whole screens.
+// screenDigest starts the digests of screens without a known prompt.
 const screenDigest = "screen-"
 
 // enterDigest identifies what Enter acts on: the prompt with its text, or the whole
@@ -276,8 +277,10 @@ func enterDigest(agent string, screen paneScreen) (digest string, hasPrompt bool
 		return "", true
 	}
 	kind, target := "prompt-", box.shown
-	if !found || box.completes || box.shown == "" {
+	if !found {
 		kind = screenDigest
+	}
+	if !found || box.completes || box.shown == "" {
 		target = fmt.Sprintf("%d %d\n%s", screen.cursorRow, screen.cursorColumn, strings.Join(screen.rows, "\n"))
 	}
 	return fmt.Sprintf("%s%x", kind, sha256.Sum256([]byte(target))), found

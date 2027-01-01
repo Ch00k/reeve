@@ -338,6 +338,10 @@ func TestRefusedPrompt(t *testing.T) {
 	})
 }
 
+// clearPrompt is a command that empties the prompt once it shows a pasted "Tidy".
+const clearPrompt = "until tmux capture-pane -p -t %0 | grep Tidy; do sleep 0.01; done >&2; " +
+	"tmux send-keys -t %0 C-u; while tmux capture-pane -p -t %0 | grep Tidy; do sleep 0.01; done >&2"
+
 // TestPromptWithDraft pastes after the text that the prompt has already, and
 // presses no Enter, also while output streams. Enter on the page then sends both.
 func TestPromptWithDraft(t *testing.T) {
@@ -385,6 +389,21 @@ func TestPromptWithDraft(t *testing.T) {
 			t.Errorf("arrived %t, error %v", arrived, err)
 		}
 		p.requireEvents(t, `paste "\nTidy "`)
+	})
+
+	t.Run("a prompt cleared meanwhile", func(t *testing.T) {
+		p := startPrompt(t, "claude", "-draft", "Sort")
+		a := installAgents(t)
+		p.showConversation(t, a, false)
+		a.changeOnCall(t, 3, clearPrompt)
+		captureLog(t)
+		previous := promptLimit
+		t.Cleanup(func() { promptLimit = previous })
+		promptLimit = 200 * time.Millisecond
+		if arrived, err := p.sendPrompt("Tidy"); arrived || !errors.Is(err, notArrived) {
+			t.Errorf("arrived %t, error %v", arrived, err)
+		}
+		p.requireEvents(t, `paste "\nTidy "`, `clear "Sort\nTidy"`)
 	})
 
 	t.Run("a draft started meanwhile", func(t *testing.T) {
@@ -469,6 +488,19 @@ func TestPasteAnyway(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a text cleared meanwhile", func(t *testing.T) {
+		p := startPrompt(t, "claude", "-form")
+		p.requirePasteFlag(t)
+		a := installAgents(t)
+		p.showConversation(t, a, false)
+		a.changeOnCall(t, 2, clearPrompt)
+		captureLog(t)
+		if arrived, err := p.pasteAnyway("Tidy"); arrived || !errors.Is(err, pastedUnseen) {
+			t.Errorf("arrived %t, error %v", arrived, err)
+		}
+		p.requireEvents(t, `paste "Tidy "`, `clear "Tidy"`)
+	})
 
 	t.Run("a tmux that can't tell", func(t *testing.T) {
 		p := startPrompt(t, "claude", "-form")

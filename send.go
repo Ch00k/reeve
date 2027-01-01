@@ -223,11 +223,11 @@ func (a shownAgent) enterPasted(
 		return false, err
 	}
 	// The text can be gone again since it showed.
-	withoutEnter := func() (bool, error) {
+	withoutEnter := func(reason refusal) (bool, error) {
 		if err := awaitText(time.Now().Add(promptLimit)); err != nil {
 			return false, err
 		}
-		return true, notEntered
+		return true, reason
 	}
 
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
@@ -237,9 +237,9 @@ func (a shownAgent) enterPasted(
 	case isChanged:
 		return false, agentChanged
 	case !draft.empty:
-		return true, besideDraft
+		return withoutEnter(besideDraft)
 	case err != nil:
-		return withoutEnter()
+		return withoutEnter(notEntered)
 	}
 
 	_, err = a.awaitPrompt(name, deadline, func(box agentPrompt) bool { return holds(box) && !box.completes })
@@ -247,7 +247,7 @@ func (a shownAgent) enterPasted(
 		return false, err
 	}
 	if err != nil || time.Now().After(deadline) {
-		return withoutEnter()
+		return withoutEnter(notEntered)
 	}
 	if err := pressKey(a.pane, "Enter"); err != nil {
 		return false, err
@@ -288,6 +288,10 @@ func (a shownAgent) pasteAnyway(text string) (arrived bool, err error) {
 		return false, err
 	}
 	log.Printf("pasted a prompt into pane %s without Enter", a.pane)
+	// This takes a while, so the look at the screen comes after it.
+	if isChanged, _ := a.hasChanged(ctx); isChanged {
+		return false, agentChanged
+	}
 	shown, err := a.awaitScreen(func(screen paneScreen) bool {
 		return screen.endsWith(text) && !before.endsWith(text)
 	})
@@ -296,9 +300,6 @@ func (a shownAgent) pasteAnyway(text string) (arrived bool, err error) {
 	}
 	if !shown {
 		return false, pastedUnseen
-	}
-	if isChanged, _ := a.hasChanged(ctx); isChanged {
-		return false, agentChanged
 	}
 	return true, pastedAnyway
 }
