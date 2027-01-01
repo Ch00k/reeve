@@ -481,7 +481,6 @@ pre {
 
 .button.htmx-request,
 .start:has(.htmx-request) .button,
-.send:has(form.htmx-request) [form],
-.htmx-request [type="submit"] {
+.send:has(form.htmx-request) [form] {
   opacity: 0.5;
 }

@@ -23,10 +23,10 @@ const (
 		"Check it here, then try again."
 	shellNotBack refusal = "Nothing was started: the shell did not come back to its prompt. " +
 		"Check it in the terminal."
-	notStarted refusal = "The command was typed, but no agent shows yet. " +
-		"If none appears soon, check the pane in the terminal."
+	notStarted refusal = "The command was typed, but no agent showed within 5 seconds. " +
+		"If none appears, check the pane in the terminal."
 
-	stillRuns  refusal = "The agent was asked to close, but still runs. Check its screen."
+	stillRuns  refusal = "The agent was asked to close, but still ran after 5 seconds. Check its screen."
 	daemonRuns refusal = "Codex is closed here, but its daemon still has the conversation " +
 		"and may go on working in the background."
 )
@@ -95,6 +95,10 @@ func (s shownShell) clearLine() error {
 	if err != nil {
 		return err
 	}
+	// Right before the key, which would end a command.
+	if err := s.check(); err != nil {
+		return err
+	}
 	if err := pressKey(s.pane, "C-c"); err != nil {
 		return err
 	}
@@ -130,13 +134,14 @@ func (s shownShell) start(agent, command string) error {
 	if err := typeLine(s.pane, command); err != nil {
 		return err
 	}
-	log.Printf("started %s in pane %s", agent, s.pane)
 
 	for deadline := time.Now().Add(startLimit); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		if pane, err := livePane(s.pane); err == nil && pane.showsAgent() {
+			log.Printf("started %s in pane %s", agent, s.pane)
 			return nil
 		}
 	}
+	log.Printf("typed the command for %s into pane %s, but no agent shows", agent, s.pane)
 	return notStarted
 }
 
@@ -161,7 +166,7 @@ func (a shownAgent) close() (closed bool, err error) {
 	if err := agent.Signal(syscall.SIGTERM); err != nil {
 		return false, fmt.Errorf("signal pid %d: %w", a.process, err)
 	}
-	log.Printf("closed the agent in pane %s", a.pane)
+	log.Printf("sent SIGTERM to the agent in pane %s", a.pane)
 
 	for deadline := time.Now().Add(closeLimit); ; time.Sleep(50 * time.Millisecond) {
 		processes, err := terminalProcesses()

@@ -114,7 +114,9 @@ func TestStartWithOwnCommand(t *testing.T) {
 		t.Run(command, func(t *testing.T) {
 			limitWaits(t, 10*time.Second)
 			shell := startBash(t)
-			runTmux(t, "send-keys", "-t", shell.pane, "alias agent=claude", "Enter")
+			runTmux(t, "send-keys", "-t", shell.pane, "alias agent=claude; echo ready", "Enter")
+			waitFor(t, "the alias", func() bool { return strings.Contains(screenText(t, shell.pane), "\nready") })
+			awaitShell(t, shell.pane)
 			captureLog(t)
 			if want != nil {
 				startLimit = 200 * time.Millisecond
@@ -200,8 +202,9 @@ func TestRefusedStart(t *testing.T) {
 func TestShellNotBack(t *testing.T) {
 	limitWaits(t, time.Second)
 	shell := startBash(t)
-	runTmux(t, "send-keys", "-t", shell.pane, "trap 'sleep 1000' INT", "Enter")
-	waitFor(t, "the prompt", func() bool { return strings.Count(screenText(t, shell.pane), "$") == 2 })
+	runTmux(t, "send-keys", "-t", shell.pane, "trap 'sleep 1000' INT; echo ready", "Enter")
+	waitFor(t, "the trap", func() bool { return strings.Contains(screenText(t, shell.pane), "\nready") })
+	awaitShell(t, shell.pane)
 
 	if err := shell.start("claude", "claude"); !errors.Is(err, shellNotBack) {
 		t.Errorf("error %v", err)
@@ -230,7 +233,7 @@ func TestCloseAgent(t *testing.T) {
 		if isRunning(t, agent.process) {
 			t.Error("the agent still runs")
 		}
-		if want := "closed the agent in pane " + agent.pane + "\n"; !strings.HasSuffix(logged.String(), want) {
+		if want := "sent SIGTERM to the agent in pane " + agent.pane + "\n"; !strings.HasSuffix(logged.String(), want) {
 			t.Errorf("logged %q", logged)
 		}
 	}
@@ -415,6 +418,11 @@ func TestCloseQuestion(t *testing.T) {
 		},
 		"Codex": {
 			"codex", shell, Session{Status: "idle"},
+			"Its other conversations can stop too, for example one that you left with /new. " +
+				"If a daemon runs it, it may go on working in the background. You get the shell back.",
+		},
+		"Codex with a known conversation": {
+			"codex", shell, Session{SessionID: talk, Status: "idle"},
 			"Its other conversations can stop too, for example one that you left with /new. You get the shell back.",
 		},
 	} {
@@ -428,6 +436,16 @@ func TestCloseQuestion(t *testing.T) {
 			t.Errorf("%s: %q, want %q", title, got, test.want)
 		}
 	}
+}
+
+// TestCloseWaitingCodex takes from the screen that Codex waits, as its transcript
+// does not say so.
+func TestCloseWaitingCodex(t *testing.T) {
+	pane := startTmux(t, "env", filepath.Join(installStandIns(t), "bin", "codex"))
+	waitForAgent(t, pane, "codex", 0)
+	installAgents(t)
+	writeScreen(t, pane, strings.ReplaceAll(codexPermission, "\n", "\r\n"))
+	requireInOrder(t, openPane(t, &snapshots{}, pane), `id="waits"`, "Close Codex?", "It waits for your answer.")
 }
 
 // TestStartButtons leaves out an agent whose program is missing, unless the user

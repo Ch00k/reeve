@@ -200,10 +200,9 @@ func newPanePart(s snapshot, number, view string) panePart {
 		} else {
 			session = Session{}
 		}
-		part.Closing = newCloseQuestion(current, session)
 		if matched && (view == conversationView || view == "" && !waits) {
 			part.View, part.OtherView = conversationView, paneViewAddress(pane.id, screenView)
-			part.Process = agent
+			part.Process, part.Closing = agent, newCloseQuestion(current, session)
 			part.Messages, part.Error = conversation(session)
 			return part
 		}
@@ -221,6 +220,10 @@ func newPanePart(s snapshot, number, view string) panePart {
 				part.Digest, part.LacksPrompt = digest, !hasPrompt
 				part.MayWait = !matched && !hasPrompt && !part.Waits
 			}
+			if part.Waits {
+				session.Status = "waiting"
+			}
+			part.Closing = newCloseQuestion(current, session)
 			part.LacksThread = known && current.foreground.name == "codex" && len(threadsInTitle(pane.title)) == 0
 			switch {
 			case matched && waits:
@@ -264,6 +267,10 @@ func newCloseQuestion(pane terminalPane, session Session) closeQuestion {
 	}
 	if pane.foreground.name == "codex" {
 		effects = append(effects, "Its other conversations can stop too, for example one that you left with /new.")
+		if session.SessionID == "" {
+			// Its lock can't be checked afterwards.
+			effects = append(effects, "If a daemon runs it, it may go on working in the background.")
+		}
 	}
 
 	// A shell gives a command that it runs a group of its own.

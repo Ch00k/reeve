@@ -80,7 +80,7 @@ Below the conversation or the screen, you can write a prompt to the agent:
   Send then adds yours on a new line, and Enter sends both.
 - **Paste anyway** appears if Send didn't recognise the prompt on the screen, for example while a subagent is open. It
   puts your text where the cursor is. Check the screen, then press Enter. It needs tmux 3.7 or later.
-- While an agent waits for an answer, there is only Stop. Answer it in its terminal.
+- While an agent waits for an answer, there are only Stop and Close. Answer it in its terminal.
 
 **Send** puts nothing into the pane, and says why, in these cases:
 
@@ -205,8 +205,8 @@ omitted. A new conversation has no transcript yet and is listed only if its tmux
 The kind identifies the client, such as `cli` or `exec`. The name is the last eight characters of the thread ID.
 The title comes from `session_index.jsonl`. Age is measured from the start of the conversation, including time before
 a resume. The directory reflects the latest thread settings or turn. The messages window reads completed user and
-assistant items. After you go back to an earlier message, it leaves out what came after that message. Codex sessions
-can't be stopped from Reeve.
+assistant items. After you go back to an earlier message, it leaves out what came after that message. The terminal UI
+can't stop Codex sessions.
 
 The latest turn determines whether a session is `busy` or `idle`. Codex doesn't record approvals, so Reeve reads them,
 and open questions, from the screen of the session's pane: `waiting: permission prompt` or `waiting: input needed`.

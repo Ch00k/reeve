@@ -108,6 +108,14 @@ const dropDraft = (sent) => {
   elements.text.value = localStorage.getItem(shown.draft) ?? '';
 };
 
+const showNote = (text) => {
+  const note = document.createElement('p');
+  note.className = 'note';
+  note.textContent = text;
+  answer.replaceChildren(note);
+  return note;
+};
+
 const fitText = () => {
   const box = scrollBox();
   const top = box?.scrollTop;
@@ -145,7 +153,7 @@ const showView = (query) => {
 };
 
 // The question before an agent is closed. While it is open, it follows what the
-// agent does, and it goes once the pane has another one.
+// agent does, and it goes once the pane has another agent or conversation.
 const closing = document.querySelector('#closing');
 const asked = closing.querySelector('div');
 const askToClose = () => {
@@ -159,11 +167,24 @@ document.addEventListener('click', ({ target }) => {
     closing.showModal();
   } else if (target === closing || target.closest('#closing [type="button"]')) closing.close();
 });
-closing.addEventListener('htmx:finally:request', () => closing.close());
+// The draft waits as for a text on its way.
+closing.addEventListener('htmx:before:request', () => {
+  sending = true;
+  closing.close();
+  showNote('Closing the agent.');
+  keepPlace();
+});
+closing.addEventListener('htmx:finally:request', () => {
+  sending = false;
+  showDraft();
+  fitText();
+});
 const followAgent = () => {
-  const process = live.querySelector('#process')?.value;
   if (!closing.open) return;
-  if (process === asked.querySelector('[name="process"]').value) askToClose();
+  const field = (name) => asked.querySelector(`[name="${name}"]`).value;
+  const isSame = live.querySelector('#process')?.value === field('process')
+    && ['', live.querySelector('#conversation').value].includes(field('conversation'));
+  if (isSame) askToClose();
   else closing.close();
 };
 const dropClosed = (process, conversation) => {
@@ -189,11 +210,8 @@ document.addEventListener('htmx:after:swap', ({ target, detail }) => {
 const showFailure = ({ target }, failed) => {
   if (target === live) showOffline(failed);
   else if (failed) {
-    const note = document.createElement('p');
-    note.className = 'note';
-    note.toggleAttribute('data-enters', Boolean(answer.querySelector('[data-enters]')));
-    note.textContent = 'No answer from the server. Check the screen before you try again.';
-    answer.replaceChildren(note);
+    const canEnter = Boolean(answer.querySelector('[data-enters]'));
+    showNote('No answer from the server. Check the screen before you try again.').toggleAttribute('data-enters', canEnter);
     keepPlace();
   }
 };
