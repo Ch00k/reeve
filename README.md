@@ -60,17 +60,27 @@ In the messages window, which opens scrolled to the end:
 
 ## Web page
 
-`reeve web` serves a page with the windows of your tmux sessions and their panes. For each pane that runs Claude Code or
-Codex, it shows the state, the title and the start of the last message. On top, it shows how much of the 5-hour and the
-weekly limit of each agent is used.
+`reeve web` serves a page with your tmux sessions and their windows, in tmux's order. Under each window you see the panes
+that run Claude Code or Codex, with their state, title, the start of the last message and its age. Without a message, the
+age is the time since anything last happened in the window. On top, the page shows how much of the 5-hour and the weekly
+limit of each agent is used.
+
+- Select a tmux session to fold it. It still shows how many of its agents wait or work. Your browser remembers which
+  sessions are folded.
+- Select a window to see its other panes, with their command and directory.
+- Type in the filter to see only the windows with that text in their name or in the title of an agent.
+- If an agent waits for you, a button shows how many do. Select it to see only those agents.
+
+The list is updated every 3 seconds while it is visible and no text in it is selected.
 
 Open a pane to read the last 30 messages of its agent's conversation, or switch to the agent's screen. The screen shows
 by itself while the agent waits for your answer, and if Reeve doesn't know which conversation the pane shows. For Codex,
 Reeve needs the conversation's ID in the [terminal title](#terminal-title).
 
 Replies are rendered as Markdown. Images in them are links, and links to anything but web and mail addresses are plain
-text. The page is updated every second while it is visible and no text on it is selected. Without an agent, a pane shows
-only its directory and whether its shell is idle or which program runs. Tabs lead to the other panes of the window.
+text. The page of a pane is updated every second while it is visible and no text on it is selected. Without an agent, a
+pane shows only its directory and whether its shell is idle or which program runs. Tabs lead to the other panes of the
+window.
 
 Above a conversation you see its model, its effort and how much of its context is used, as the agent itself calculates it.
 Shares from 80% on are highlighted.

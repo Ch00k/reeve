@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -177,10 +176,7 @@ func TestLimitsOnSessionsPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page := sessionsPage{Limits: newLimitsViews(limits, usageNow)}
-	w := httptest.NewRecorder()
-	renderPage(w, http.StatusOK, "sessions.html", page)
-	got := w.Body.String()
+	got := renderSessions(t, sessionsPart{Limits: newLimitsViews(limits, usageNow)})
 	requireInOrder(
 		t,
 		got,

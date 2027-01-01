@@ -560,7 +560,7 @@ func (m model) renderStatus() []string {
 	limit := max(statusLines, m.height-frameHeight-4)
 	var lines []string
 	if m.confirming != noAction && m.target.ConfigDir != "" {
-		path := m.shortenHome(m.target.ConfigDir)
+		path := shortenHome(m.target.ConfigDir, m.home)
 		lines = strings.Split(style.Render(path), "\n")
 		available := limit
 		if m.status != "" {

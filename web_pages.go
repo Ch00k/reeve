@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 )
 
@@ -22,7 +24,15 @@ var webTemplates = template.Must(template.ParseFS(webFiles, "web/templates/*.htm
 func webPages(shared *snapshots, commands startCommands) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-		renderPage(w, http.StatusOK, "sessions.html", newSessionsPage(shared.current()))
+		part, _, err := renderPart("sessions", newSessionsPart(shared.current()))
+		if err != nil {
+			renderError(w, err)
+			return
+		}
+		renderPage(w, http.StatusOK, "sessions.html", part)
+	})
+	mux.HandleFunc("GET /updates", func(w http.ResponseWriter, r *http.Request) {
+		renderUpdate(w, r, "Sessions", "sessions", newSessionsPart(shared.current()))
 	})
 	mux.HandleFunc("GET /panes/{id}", func(w http.ResponseWriter, r *http.Request) {
 		servePane(w, r, shared.current(), commands)
@@ -95,96 +105,138 @@ func renderUpdate(w http.ResponseWriter, r *http.Request, title, name string, da
 	_, _ = fmt.Fprintf(w, "<title>%s</title>%s", template.HTMLEscapeString(title), part)
 }
 
-// sessionsPage lists the windows of each tmux session with their panes, in
+// messageLength is how many characters of an agent's last message the list has. The
+// browser shows as many of them as fit in a line.
+const messageLength = 300
+
+// sessionsPart lists the windows of each tmux session with their panes, in
 // tmux's order.
-type sessionsPage struct {
+type sessionsPart struct {
 	Notices  []string
 	Error    error
 	Limits   []limitsView
 	Sessions []sessionView
 }
 
+// sessionView is a tmux session and how many agents in it wait or work.
 type sessionView struct {
+	ID      string
 	Name    string
+	Waiting int
+	Working int
 	Windows []windowView
 }
 
 type windowView struct {
-	Index int
-	Name  string
-	Panes []paneView
+	ID     string
+	Index  int
+	Name   string
+	Agents int
+	Panes  []paneView
 }
 
-// paneView is a pane with the agent in it or else its Command. Matched is set
-// if the agent's session is known. Command is empty if the program in the
-// foreground can't be read.
+// paneView is a pane, and if it IsAgent the state of its session. Matched is set if
+// that is known. Age is that of the last message, or else of what last happened in
+// the window.
 type paneView struct {
+	ID        string
 	Index     int
 	Address   string
+	Label     string
 	Directory string
-	Command   string
-	Exited    bool
 
-	Agent   string
-	Matched bool
-	State   string
-	Title   string
-	Message string
-	Role    string
+	IsAgent    bool
+	Matched    bool
+	Status     string
+	WaitingFor string
+	Title      string
+	Message    string
+	Age        string
 }
 
-func newSessionsPage(s snapshot) sessionsPage {
-	page := sessionsPage{Error: s.err, Limits: newLimitsViews(s.limits, time.Now())}
+func newSessionsPart(s snapshot) sessionsPart {
+	now := time.Now()
+	part := sessionsPart{Error: s.err, Limits: newLimitsViews(s.limits, now)}
 	if notice := s.tmuxNotice(); notice != "" {
-		page.Notices = append(page.Notices, notice)
+		part.Notices = append(part.Notices, notice)
 	}
 	switch {
 	case s.missing["claude"] && s.missing["codex"]:
-		page.Notices = append(page.Notices, "Neither Claude Code nor Codex was found in the PATH of this server.")
+		part.Notices = append(part.Notices, "Neither Claude Code nor Codex was found in the PATH of this server.")
 	case s.missing["claude"] && s.runsClaude():
-		page.Notices = append(page.Notices, "Claude Code was not found in the PATH of this server.")
+		part.Notices = append(part.Notices, "Claude Code was not found in the PATH of this server.")
 	}
 
+	home, _ := os.UserHomeDir()
 	for _, session := range s.tmux {
-		view := sessionView{Name: session.name}
+		view := sessionView{ID: strings.TrimPrefix(session.id, "$"), Name: session.name}
 		for _, window := range session.windows {
-			panes := make([]paneView, len(window.panes))
-			for i, pane := range window.panes {
-				panes[i] = newPaneView(s, pane)
+			// A window can be in several sessions.
+			shownWindow := windowView{
+				ID:    view.ID + "-" + strings.TrimPrefix(window.id, "@"),
+				Index: window.index,
+				Name:  window.name,
 			}
-			view.Windows = append(view.Windows, windowView{Index: window.index, Name: window.name, Panes: panes})
+			for _, pane := range window.panes {
+				shownPane := newPaneView(s, window, pane, now)
+				shownPane.ID = view.ID + "-" + paneNumber(pane.id)
+				shownPane.Directory = shortenHome(pane.directory, home)
+				if shownPane.IsAgent {
+					shownWindow.Agents++
+				}
+				switch shownPane.Status {
+				case "waiting":
+					view.Waiting++
+				case "busy":
+					view.Working++
+				}
+				shownWindow.Panes = append(shownWindow.Panes, shownPane)
+			}
+			view.Windows = append(view.Windows, shownWindow)
 		}
-		page.Sessions = append(page.Sessions, view)
+		part.Sessions = append(part.Sessions, view)
 	}
-	return page
+	return part
 }
 
-func newPaneView(s snapshot, pane tmuxPane) paneView {
-	view := paneView{
-		Index:     pane.index,
-		Address:   paneAddress(pane.id),
-		Directory: pane.directory,
-		Exited:    pane.pid == 0,
-	}
+func newPaneView(s snapshot, window tmuxWindow, pane tmuxPane, now time.Time) paneView {
 	foreground := s.panes[pane.id].foreground
-	if !foreground.isAgent() {
-		view.Command = foreground.name
+	view := paneView{
+		Index:   pane.index,
+		Address: paneAddress(pane.id),
+		Label:   paneLabel(pane, foreground),
+		IsAgent: foreground.isAgent(),
+	}
+	if !view.IsAgent {
 		return view
 	}
 
-	view.Agent = "Claude Code"
-	if foreground.name == "codex" {
-		view.Agent = "Codex"
-	}
+	view.Age = formatAge(window.activity, now)
 	session, ok := s.shown[pane.id]
 	if !ok {
 		return view
 	}
 
-	view.Matched, view.State, view.Title = true, session.Activity(), session.Title
+	view.Matched, view.Title = true, session.Title
+	view.Status, view.WaitingFor = session.Status, session.WaitingFor
 	if count := len(session.Messages); count > 0 {
 		last := session.Messages[count-1]
-		view.Role, view.Message = session.roleLabel(last.Role), last.Text
+		view.Message = startOf(last)
+		if !last.Time.IsZero() {
+			view.Age = formatAge(last.Time, now)
+		}
 	}
 	return view
+}
+
+// startOf returns the start of a message in one line, and says if it is the user's.
+func startOf(message Message) string {
+	text := strings.Join(strings.Fields(message.Text), " ")
+	if message.Role == "user" {
+		text = "You: " + text
+	}
+	if characters := []rune(text); len(characters) > messageLength {
+		text = string(characters[:messageLength])
+	}
+	return text
 }

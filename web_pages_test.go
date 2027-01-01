@@ -67,6 +67,16 @@ func openPage(t *testing.T, shared *snapshots) string {
 	return w.Body.String()
 }
 
+// renderSessions returns the text of a list of sessions.
+func renderSessions(t *testing.T, content sessionsPart) string {
+	t.Helper()
+	part, _, err := renderPart("sessions", content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(part)
+}
+
 // expire makes the next page read the state again.
 func expire(shared *snapshots) {
 	shared.last.readAt = time.Now().Add(-2 * snapshotAge)
@@ -141,7 +151,7 @@ func TestSessionsPage(t *testing.T) {
 	writeSessionFile(t, filepath.Join(a.claude, "projects", "api", "one.jsonl"),
 		record(t, map[string]any{"type": "ai-title", "aiTitle": "Fix <img src=x onerror=alert(1)>"})+"\n"+
 			record(t, assistantBlocks("2026-11-04T05:01:00Z", map[string]any{
-				"type": "text", "text": "Use <script>alert(2)</script>",
+				"type": "text", "text": "Use <script>alert(2)</script>\n\nand  then stop",
 			})))
 
 	lockThread(t, a.codex, talk)
@@ -160,34 +170,36 @@ func TestSessionsPage(t *testing.T) {
 	)
 	runTmux(t, "select-pane", "-t", codexPane, "-T", shortID(talk))
 
-	claudeTexts := []string{
-		"Fix &lt;img src=x onerror=alert(1)&gt;",
-		"claude: Use &lt;script&gt;alert(2)&lt;/script&gt;",
-	}
-	codexTexts := []string{"Parts list", "you: Sort the parts"}
-	texts := func(claudeState, codexState string) []string {
-		all := []string{
-			"<h2>other</h2>",
-			"0: trial",
-			`value="0"`,
-			`<a href="/panes/3">Claude Code</a>: no conversation found`,
-			"7: ended",
-			`<a href="/panes/4">exited</a>`,
+	texts := func(counts, claudeState, codexState string) []string {
+		return []string{
+			`data-name="other"`,
+			"<b>other</b> <small>2 windows</small>",
+			`<i>0</i> <span class="nm">trial</span> <small>1 agent</small>`,
+			`href="/panes/3"`,
+			"<b>0 Claude</b> <span>No conversation found</span>",
+			`<span class="age">`,
+			`<i>7</i> <span class="nm">ended</span> <small></small>`,
+			`href="/panes/4"><span>0 exited</span> <code>`,
+			`data-name="work"`,
+			"<b>work</b> <small>" + counts + "</small>",
+			`<i>0</i> <span class="nm">&lt;b&gt;api&lt;/b&gt;</span> <small>2 agents</small>`,
+			`href="/panes/0"`,
+			"<b>0 Claude</b> <span>" + claudeState + "</span>",
+			"Fix &lt;img src=x onerror=alert(1)&gt;",
+			`<p class="m">Use &lt;script&gt;alert(2)&lt;/script&gt; and then stop</p>`,
+			`href="/panes/1"`,
+			"<b>1 Codex</b> <span>" + codexState + "</span>",
+			"Parts list",
+			`<p class="m">You: Sort the parts</p>`,
+			`<i>5</i> <span class="nm">logs</span> <small></small>`,
+			`href="/panes/2"><span>0 cat</span> <code>`,
 		}
-		all = append(
-			all,
-			"<h2>work</h2>",
-			"0: &lt;b&gt;api&lt;/b&gt;",
-			`value="0"`,
-			`<a href="/panes/0">Claude Code</a>: `+claudeState,
-		)
-		all = append(append(all, claudeTexts...), `value="1"`, `<a href="/panes/1">Codex</a>: `+codexState)
-		return append(append(all, codexTexts...), "5: logs", `<a href="/panes/2">cat</a>`)
 	}
+	const working = `<span class="working"></span>Working`
 
 	shared := &snapshots{}
 	page := openPage(t, shared)
-	requireInOrder(t, page, texts("idle", "busy")...)
+	requireInOrder(t, page, texts("1 working", "Idle", working)...)
 	if strings.Contains(page, `role="alert"`) {
 		t.Errorf("unexpected error in %s", page)
 	}
@@ -197,7 +209,7 @@ func TestSessionsPage(t *testing.T) {
 	}
 	expire(shared)
 	page = openPage(t, shared)
-	requireInOrder(t, page, texts("unknown", "busy")...)
+	requireInOrder(t, page, texts("1 working", "Unknown", working)...)
 	requireInOrder(t, page, `role="alert"`, "claude agents --json")
 
 	writeSessionFile(t, a.list, list)
@@ -208,7 +220,7 @@ func TestSessionsPage(t *testing.T) {
 	writeSessionFile(t, locks, "")
 	expire(shared)
 	page = openPage(t, shared)
-	requireInOrder(t, page, texts("idle", "unknown")...)
+	requireInOrder(t, page, texts("2 windows", "Idle", "Unknown")...)
 	requireInOrder(t, page, `role="alert"`, "thread-writer-locks")
 }
 
@@ -245,7 +257,7 @@ func TestSharedSnapshot(t *testing.T) {
 // TestMissingProgramsPage says that tmux and both agents are missing, that
 // tmux has no session, or that it does not answer.
 func TestMissingProgramsPage(t *testing.T) {
-	notices := regexp.MustCompile(`<p>(.*)</p>`)
+	notices := regexp.MustCompile(`<p class="note">(.*)</p>`)
 	for _, name := range []string{"HOME", "CODEX_HOME"} {
 		t.Setenv(name, t.TempDir())
 	}
@@ -289,13 +301,13 @@ func TestMissingProgramsPage(t *testing.T) {
 // it, as Codex alone is enough.
 func TestMissingClaudeNotice(t *testing.T) {
 	for name, want := range map[string]int{"claude": 1, "codex": 0} {
-		page := newSessionsPage(snapshot{
+		part := newSessionsPart(snapshot{
 			tmux:    []tmuxSession{{name: "work"}},
 			panes:   map[string]terminalPane{"%0": {foreground: process{name: name}}},
 			missing: map[string]bool{"claude": true},
 		})
-		if len(page.Notices) != want {
-			t.Errorf("%s in the pane: notices %q", name, page.Notices)
+		if len(part.Notices) != want {
+			t.Errorf("%s in the pane: notices %q", name, part.Notices)
 		}
 	}
 }
@@ -303,7 +315,87 @@ func TestMissingClaudeNotice(t *testing.T) {
 // TestUnreadableCommand shows a pane whose program can't be read.
 func TestUnreadableCommand(t *testing.T) {
 	windows := []tmuxWindow{{panes: []tmuxPane{{id: "%0", pid: 1, directory: "/parts"}}}}
-	w := httptest.NewRecorder()
-	renderPage(w, http.StatusOK, "sessions.html", newSessionsPage(snapshot{tmux: []tmuxSession{{windows: windows}}}))
-	requireInOrder(t, w.Body.String(), "unknown command", "/parts")
+	page := renderSessions(t, newSessionsPart(snapshot{tmux: []tmuxSession{{windows: windows}}}))
+	requireInOrder(t, page, "<span>0 unknown</span> <code>/parts</code>")
+}
+
+// TestSessionsStates counts the agents of each tmux session that wait and work, and
+// shows what each one waits for.
+func TestSessionsStates(t *testing.T) {
+	now := time.Now()
+	s := snapshot{panes: make(map[string]terminalPane), shown: make(map[string]Session)}
+	window := tmuxWindow{id: "@4", name: "api", index: 2, activity: now.Add(-3*time.Hour - time.Minute)}
+	for i, session := range []Session{
+		{Status: "waiting", WaitingFor: "permission prompt", Title: "Fix the rounding", Messages: []Message{
+			{Role: "assistant", Text: strings.Repeat("é", 400), Time: now.Add(-12*time.Minute - 30*time.Second)},
+		}},
+		{Status: "waiting"},
+		{Status: "busy", Codex: true},
+		{Status: "idle"},
+		{Status: "shell"},
+	} {
+		id := fmt.Sprintf("%%%d", i)
+		name := "claude"
+		if session.Codex {
+			name = "codex"
+		}
+		window.panes = append(window.panes, tmuxPane{id: id, index: i + 1, pid: 1})
+		s.panes[id] = terminalPane{foreground: process{name: name}}
+		s.shown[id] = session
+	}
+	// A window can be in two sessions.
+	s.tmux = []tmuxSession{
+		{id: "$1", name: "work", windows: []tmuxWindow{window}},
+		{id: "$2", name: "shared", windows: []tmuxWindow{window}},
+		{id: "$3", name: "calm", windows: []tmuxWindow{{id: "@5", panes: []tmuxPane{{id: "%9"}}}}},
+	}
+
+	page := renderSessions(t, newSessionsPart(s))
+	requireInOrder(
+		t,
+		page,
+		`<small><span class="w">2 waiting</span>, 1 working</small>`,
+		`id="window-1-4"`,
+		"<small>5 agents</small>",
+		`id="pane-1-0" href="/panes/0" data-waiting>`,
+		`<b>1 Claude</b> <span><span class="w">Waiting: permission prompt</span></span> <span class="age">12m</span>`,
+		"Fix the rounding",
+		`<p class="m">`+strings.Repeat("é", messageLength)+"</p>",
+		`<span class="w">Waiting</span></span> <span class="age">3h1m</span>`,
+		`href="/panes/2">`,
+		"<b>3 Codex</b>",
+		"Idle",
+		"Unknown",
+		`<small><span class="w">2 waiting</span>, 1 working</small>`,
+		`id="window-2-4"`,
+		`id="pane-2-0"`,
+		"<small>1 window</small>",
+	)
+}
+
+// TestSessionsUpdates answers with the list only if it is another one than the
+// browser shows.
+func TestSessionsUpdates(t *testing.T) {
+	installAgents(t)
+	shared := &snapshots{}
+	shared.last.tmux = []tmuxSession{{id: "$1", name: "<work>"}}
+	hold(shared)
+	digest := regexp.MustCompile(`id="shown" name="shown" value="([0-9a-f]+)"`)
+	shown := digest.FindStringSubmatch(openPage(t, shared))
+	if shown == nil {
+		t.Fatal("no digest on the page")
+	}
+	if w := get(shared, "/updates?shown="+shown[1]); w.Code != http.StatusNoContent || w.Body.Len() != 0 {
+		t.Errorf("unchanged: status %d, %s", w.Code, w.Body)
+	}
+
+	shared.last.tmux[0].name = "<parts>"
+	w := get(shared, "/updates?shown="+shown[1])
+	if w.Code != http.StatusOK {
+		t.Errorf("changed: status %d", w.Code)
+	}
+	requireInOrder(t, w.Body.String(), "<title>Sessions</title>", "<b>&lt;parts&gt;</b>", `name="shown"`)
+	if strings.Contains(w.Body.String(), "<main") {
+		t.Errorf("a whole page in %s", w.Body)
+	}
 }
