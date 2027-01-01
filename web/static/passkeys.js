@@ -15,7 +15,7 @@ const post = async (path, body) => {
   let response, text;
   try {
     response = await fetch(path, { method: 'POST', body, signal: AbortSignal.timeout(10_000) });
-    text = await response.text();
+    if (response.status < 500) text = await response.text();
   } catch {
     throw new RequestError('No answer from the server. Try again.');
   }
@@ -37,9 +37,15 @@ const create = async () => {
   await post('/enroll', JSON.stringify(await navigator.credentials.create({ publicKey })));
   finish('Passkey created.');
 };
+// If the next page is slow or fails to load, another tap asks only for the page again.
+let isSignedIn = false;
 const signIn = async () => {
-  const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(await readOptions('/sign-in/options'));
-  await post('/sign-in', JSON.stringify(await navigator.credentials.get({ publicKey })));
+  if (!isSignedIn) {
+    const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(await readOptions('/sign-in/options'));
+    await post('/sign-in', JSON.stringify(await navigator.credentials.get({ publicKey })));
+    isSignedIn = true;
+  }
+  note.textContent = 'Signed in.';
   location.replace(button.dataset.next);
 };
 
@@ -57,8 +63,8 @@ button.addEventListener('click', async () => {
     await (isCreating ? create() : signIn());
   } catch (error) {
     showError(error);
-    button.ariaBusy = null;
   }
+  button.ariaBusy = null;
 });
 
 const stop = (text) => {

@@ -231,8 +231,8 @@ it needs a reverse proxy that serves the address over HTTPS, passes requests on 
 reeve web -url https://reeve.example.com
 ```
 
-- **Give it a host name of its own.** Browsers send the cookie of the sign-in to every port of a host, so another service
-  there could use it.
+- **Give it a host name of its own.** Browsers send the cookie of the sign-in to the HTTPS services on every port of a
+  host, so another one there could use it.
 - Run the proxy on the same computer, or connect it over an encrypted link. What it passes on to Reeve is not encrypted.
 
 Then enrol each device. Any device that has passkeys and a recent browser works, such as a phone:
