@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -136,7 +137,12 @@ func storeClaudeUsage(data []byte, now time.Time) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	if err := writeAtomically(path, content); err != nil || found {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	if err := writeAtomically(root, filepath.Base(path), content, false); err != nil || found {
 		return err
 	}
 	return deleteOldFiles(dir, now)
@@ -162,21 +168,38 @@ func (w *claudeWindow) since(previous, current *limitWindow, now time.Time) *lim
 	return window
 }
 
-// writeAtomically replaces a file, so that readers see the old or the new one.
-func writeAtomically(path string, content []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
+// writeAtomically replaces a file in dir, so that readers see the old or the new
+// one. If durable is set, the change also survives a power cut.
+func writeAtomically(dir *os.Root, name string, content []byte, durable bool) error {
+	temporary := name + "." + rand.Text()
+	f, err := dir.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return err
+		return fmt.Errorf("write to %s: %w", dir.Name(), err)
 	}
 	_, err = f.Write(content)
+	if err == nil && durable {
+		err = f.Sync()
+	}
 	err = errors.Join(err, f.Close())
 	if err == nil {
-		err = os.Rename(f.Name(), path)
+		err = dir.Rename(temporary, name)
 	}
 	if err != nil {
-		_ = os.Remove(f.Name())
+		_ = dir.Remove(temporary)
+		return fmt.Errorf("write to %s: %w", dir.Name(), err)
 	}
-	return err
+	if !durable {
+		return nil
+	}
+
+	entries, err := dir.Open(".")
+	if err == nil {
+		err = errors.Join(entries.Sync(), entries.Close())
+	}
+	if err != nil {
+		return fmt.Errorf("%s in %s is changed, but may not survive a power cut: %w", name, dir.Name(), err)
+	}
+	return nil
 }
 
 func deleteOldFiles(dir string, now time.Time) error {

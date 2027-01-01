@@ -33,10 +33,14 @@ func awaitShell(t *testing.T, id string) shownShell {
 	t.Helper()
 	var pane terminalPane
 	waitFor(t, "the prompt of the shell", func() bool {
+		// fish looks idle before its first prompt, but still runs commands for it. And
+		// tmux knows no directory until the shell runs, so it has to be read later.
+		if strings.TrimSpace(screenText(t, id)) == "" {
+			return false
+		}
 		var err error
 		pane, err = livePane(id)
-		// fish looks idle before its first prompt, but still runs commands for it.
-		return err == nil && pane.isIdleShell() && strings.TrimSpace(screenText(t, id)) != ""
+		return err == nil && pane.isIdleShell()
 	})
 	return shownShell{id, pane.pid, pane.directory}
 }
