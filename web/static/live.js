@@ -86,13 +86,14 @@ const dropOffers = () => {
   for (const offer of ['data-enters', 'data-pastes-anyway']) answer.querySelector('p')?.removeAttribute(offer);
 };
 const showDraft = () => {
-  if (!elements.process || sending) return;
+  if (!elements.process) return;
   const process = elements.process.value;
   const conversation = elements.conversation.value;
   const draft = draftName(process, conversation);
   if (draft === shown.draft) return;
 
   dropOffers();
+  if (sending) return;
   const early = localStorage.getItem(draftName(process));
   if (conversation && early) {
     localStorage.setItem(draft, [localStorage.getItem(draft), early].filter(Boolean).join('\n'));

@@ -19,6 +19,7 @@ import (
 func startShell(t *testing.T, command ...string) shownShell {
 	t.Helper()
 	requireProgram(t, command[0])
+	t.Setenv("PS1", "$ ")
 	t.Setenv("PATH", filepath.Join(installStandIns(t), "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return awaitShell(t, startTmux(t, append([]string{"env"}, command...)...))
 }
@@ -132,7 +133,7 @@ func TestStartAfterUnfinishedKey(t *testing.T) {
 			shell.directory = t.TempDir()
 			runTmux(
 				t, "send-keys", "-t", shell.pane,
-				"cd "+shell.directory+"; "+test.setting+"; clear; echo ready", "Enter",
+				"cd '"+shell.directory+"'; "+test.setting+"; clear; echo ready", "Enter",
 			)
 			waitFor(t, "the setting", func() bool { return strings.HasPrefix(screenText(t, shell.pane), "ready\n") })
 			shell = awaitShell(t, shell.pane)
