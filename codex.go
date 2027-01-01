@@ -153,11 +153,16 @@ func indexRollouts(paths []string) (files, newest map[string]string) {
 
 // codexRollouts collects readable dated transcripts and reports directory errors.
 func codexRollouts(root string) ([]string, error) {
+	return rolloutsBelow(root, 4, 2, 2)
+}
+
+// rolloutsBelow collects the transcripts in the directories below root whose
+// names have these numbers of digits, one for each level.
+func rolloutsBelow(root string, digits ...int) ([]string, error) {
 	var paths []string
 	var errs error
 	// Date directories can be links to another volume. The fixed depth
 	// also bounds traversal when a link points back to an ancestor.
-	digits := [...]int{4, 2, 2}
 	var visit func(string, int)
 	visit = func(dir string, depth int) {
 		entries, err := os.ReadDir(dir)

@@ -234,11 +234,15 @@ func TestCodexAccountLimits(t *testing.T) {
 		t.Errorf("report too far back: %s, %v", percents(got), err)
 	}
 
+	dir = filepath.Join(t.TempDir(), "codex[1]")
 	writeRollout(t, dir, talk, last)
 	if err := os.Rename(
 		filepath.Join(dir, "sessions", "2026", "11", "04"),
 		filepath.Join(dir, "archived_sessions"),
 	); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "archived_sessions", "rollout-copy.jsonl"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := codexAccountLimits(dir, usageNow); err != nil || percents(got) != "30 60.4" {

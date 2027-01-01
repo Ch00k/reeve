@@ -129,8 +129,8 @@ const (
 // out of the transcripts in Codex's directory that were written last.
 func codexAccountLimits(dir string, now time.Time) (usageLimits, error) {
 	paths, errs := codexRollouts(filepath.Join(dir, "sessions"))
-	archived, _ := filepath.Glob(filepath.Join(dir, "archived_sessions", "rollout-*.jsonl"))
-	paths = append(paths, archived...)
+	archived, err := rolloutsBelow(filepath.Join(dir, "archived_sessions"))
+	paths, errs = append(paths, archived...), errors.Join(errs, err)
 
 	type rollout struct {
 		path    string

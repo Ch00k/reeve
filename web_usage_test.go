@@ -140,6 +140,9 @@ func TestLimitsOnSessionsPage(t *testing.T) {
 	if windows := newLimitsViews(accounts, now.Add(2*time.Hour))[0].Windows; windows[0] != nil || windows[1] == nil {
 		t.Errorf("windows after a reset: %v", windows)
 	}
+	if views := newLimitsViews(accounts, now.Add(54*time.Hour)); len(views) != 0 {
+		t.Errorf("limits after all resets: %v", views)
+	}
 
 	// An account without a window of 5 hours.
 	writeRollout(t, a.codex, talk, tokenCount(now, 20000, 212000, fmt.Sprintf(

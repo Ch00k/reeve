@@ -74,23 +74,28 @@ type windowLimitView struct {
 }
 
 func newLimitsViews(accounts []accountLimits, now time.Time) []limitsView {
-	views := make([]limitsView, len(accounts))
-	for i, account := range accounts {
-		views[i] = limitsView{Agent: account.agent}
+	var views []limitsView
+	for _, account := range accounts {
+		view := limitsView{Agent: account.agent}
+		var known bool
 		for _, window := range []struct {
 			name  string
 			value *limitWindow
 		}{{"5 hours", account.FiveHours}, {"Week", account.Week}} {
-			var view *windowLimitView
 			// A window can have reset since the limits were read.
-			if window.value != nil && window.value.ResetsAt.After(now) {
-				view = &windowLimitView{
-					Name:     window.name,
-					Used:     shareView(wholePercent(window.value.Percent)),
-					ResetsIn: formatAge(now, window.value.ResetsAt),
-				}
+			if window.value == nil || !window.value.ResetsAt.After(now) {
+				view.Windows = append(view.Windows, nil)
+				continue
 			}
-			views[i].Windows = append(views[i].Windows, view)
+			known = true
+			view.Windows = append(view.Windows, &windowLimitView{
+				Name:     window.name,
+				Used:     shareView(wholePercent(window.value.Percent)),
+				ResetsIn: formatAge(now, window.value.ResetsAt),
+			})
+		}
+		if known {
+			views = append(views, view)
 		}
 	}
 	return views
