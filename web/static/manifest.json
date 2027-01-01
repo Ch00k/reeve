@@ -1,0 +1,8 @@
+{
+  "name": "Sessions",
+  "short_name": "Sessions",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "icons": [{ "src": "/static/icon.png", "sizes": "512x512", "type": "image/png" }]
+}

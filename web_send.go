@@ -32,7 +32,7 @@ type paneActions struct {
 
 // agentActions routes the actions on agents and idle shells. One runs at a time in
 // each pane, so that two never mix.
-func agentActions(mux *http.ServeMux, shared *snapshots, commands startCommands) {
+func agentActions(mux router, shared *snapshots, commands startCommands) {
 	var panes sync.Map
 	route := func(name string, act func(shownAgent, *http.Request) actionAnswer) {
 		mux.HandleFunc("POST /panes/{id}/"+name, func(w http.ResponseWriter, r *http.Request) {

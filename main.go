@@ -6,22 +6,33 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"runtime/debug"
 
 	tea "charm.land/bubbletea/v2"
 )
 
+// commands are the subcommands that fail with an error, by their name.
+var commands = map[string]func(args []string, out io.Writer) error{
+	"web":      func(args []string, _ io.Writer) error { return serveWeb(args) },
+	"enroll":   enrollCommand,
+	"passkeys": passkeysCommand,
+	"revoke":   revokeCommand,
+}
+
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "web" {
-		if err := serveWeb(os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+	if len(os.Args) > 1 {
+		if os.Args[1] == "statusline" {
+			os.Exit(runStatusLine(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 		}
-		return
-	}
-	if len(os.Args) > 1 && os.Args[1] == "statusline" {
-		os.Exit(runStatusLine(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+		if command, found := commands[os.Args[1]]; found {
+			if err := command(os.Args[2:], os.Stdout); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
+		}
 	}
 
 	showVersion := flag.Bool("version", false, "print the version and exit")

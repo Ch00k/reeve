@@ -19,17 +19,27 @@ var webFiles embed.FS
 
 var webTemplates = template.Must(template.ParseFS(webFiles, "web/templates/*.html"))
 
-// webPages routes the requests. Every route names its method, and a change is
+// router takes routes, as http.ServeMux does.
+type router interface {
+	HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request))
+}
+
+// sessionsPage is the start page. The browser replaces its Part while it is open.
+type sessionsPage struct {
+	Part       template.HTML
+	CanSignOut bool
+}
+
+// routePages routes the requests. Every route names its method, and a change is
 // always a POST.
-func webPages(shared *snapshots, commands startCommands) http.Handler {
-	mux := http.NewServeMux()
+func routePages(mux router, shared *snapshots, commands startCommands, canSignOut bool) {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		part, _, err := renderPart("sessions", newSessionsPart(shared.current()))
 		if err != nil {
 			renderError(w, err)
 			return
 		}
-		renderPage(w, http.StatusOK, "sessions.html", part)
+		renderPage(w, http.StatusOK, "sessions.html", sessionsPage{part, canSignOut})
 	})
 	mux.HandleFunc("GET /updates", func(w http.ResponseWriter, r *http.Request) {
 		renderUpdate(w, r, "Sessions", "sessions", newSessionsPart(shared.current()))
@@ -47,16 +57,17 @@ func webPages(shared *snapshots, commands startCommands) http.Handler {
 		renderUpdate(w, r, part.title(), "pane", part)
 	})
 	agentActions(mux, shared, commands)
-	mux.HandleFunc("GET /static/{name}", func(w http.ResponseWriter, r *http.Request) {
-		name := "web/static/" + r.PathValue("name")
-		// ServeFileFS drops Cache-Control when a file is missing.
-		if _, err := fs.Stat(webFiles, name); err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		http.ServeFileFS(w, r, webFiles, name)
-	})
-	return mux
+	mux.HandleFunc("GET /static/{name}", serveStatic)
+}
+
+func serveStatic(w http.ResponseWriter, r *http.Request) {
+	name := "web/static/" + r.PathValue("name")
+	// ServeFileFS drops Cache-Control when a file is missing.
+	if _, err := fs.Stat(webFiles, name); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeFileFS(w, r, webFiles, name)
 }
 
 // renderPage answers with a whole page.

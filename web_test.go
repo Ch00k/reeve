@@ -29,20 +29,26 @@ func request(t *testing.T, method, path string, change func(*http.Request)) *htt
 	return w
 }
 
-// TestWebAddress listens on loopback only, and only with -local.
+// TestWebAddress listens on loopback only with -local, and needs that or -url.
 func TestWebAddress(t *testing.T) {
 	for arguments, want := range map[string]string{
-		"-local":                         "127.0.0.1:7433",
-		"-local -listen 127.0.0.2:8000":  "127.0.0.2:8000",
-		"-local -listen [::1]:8000":      "[::1]:8000",
-		"":                               "error: reeve web -local",
-		"-listen 127.0.0.1:8000":         "error: reeve web -local",
-		"-local -listen :8000":           "error: loopback",
-		"-local -listen 0.0.0.0:8000":    "error: loopback",
-		"-local -listen [::]:8000":       "error: loopback",
-		"-local -listen 192.0.2.10:8000": "error: loopback",
-		"-local -listen 127.0.0.1":       "error: missing port",
-		"-local false":                   `error: unexpected argument "false"`,
+		"-local":                                                 "127.0.0.1:7433",
+		"-local -listen 127.0.0.2:8000":                          "127.0.0.2:8000",
+		"-local -listen [::1]:8000":                              "[::1]:8000",
+		"-url https://agents.example.com":                        "127.0.0.1:7433",
+		"-url https://agents.example.com -listen 192.0.2.1:8000": "192.0.2.1:8000",
+		"-url http://agents.example.com":                         "error: must start with https://",
+		"-url agents.example.com":                                "error: must start with https://",
+		"-local -url https://agents.example.com":                 "error: either -local or -url",
+		"-url= -listen 127.0.0.1:8000":                           "error: either -local or -url",
+		"":                                                       "error: reeve web -local",
+		"-listen 127.0.0.1:8000":                                 "error: reeve web -local",
+		"-local -listen :8000":                                   "error: loopback",
+		"-local -listen 0.0.0.0:8000":                            "error: loopback",
+		"-local -listen [::]:8000":                               "error: loopback",
+		"-local -listen 192.0.2.10:8000":                         "error: loopback",
+		"-local -listen 127.0.0.1":                               "error: missing port",
+		"-local false":                                           `error: unexpected argument "false"`,
 	} {
 		settings, err := parseWebSettings(strings.Fields(arguments))
 		address := settings.address

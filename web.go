@@ -24,31 +24,53 @@ func serveWeb(args []string) error {
 	if err != nil {
 		return err
 	}
+	handler, mode := localWeb(&snapshots{}, settings.commands), "this computer, without sign-in"
+	if settings.public != nil {
+		if handler, err = publicWeb(settings.public, &snapshots{}, settings.commands); err != nil {
+			return fmt.Errorf("-url: %w", err)
+		}
+		mode = settings.public.String()
+	}
 	listener, err := net.ListenTCP("tcp", settings.address)
 	if err != nil {
 		return err
 	}
+	if settings.public != nil {
+		err := changePasskeys(func(data *passkeyData) error {
+			data.URL = settings.public.String()
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
 
 	logPrograms()
-	log.Printf("listening on http://%s", listener.Addr())
+	log.Printf("listening on http://%s for %s", listener.Addr(), mode)
 	server := http.Server{
-		Handler:     localWeb(&snapshots{}, settings.commands),
-		ReadTimeout: 10 * time.Second,
-		IdleTimeout: 2 * time.Minute,
+		Handler:     handler,
+		ReadTimeout: 10 * time.Second, // also for the headers
+		// The browser waits no longer for an answer.
+		WriteTimeout: time.Minute,
+		IdleTimeout:  2 * time.Minute,
 	}
 	return server.Serve(listener)
 }
 
 // webSettings is what the arguments of the web mode ask for.
 type webSettings struct {
-	address  *net.TCPAddr
+	address *net.TCPAddr
+	// public is the address at which a proxy serves the pages, or nil if they are
+	// only for this computer.
+	public   *url.URL
 	commands startCommands
 }
 
 func parseWebSettings(args []string) (webSettings, error) {
 	flags := flag.NewFlagSet("reeve web", flag.ExitOnError)
 	local := flags.Bool("local", false, "serve this computer only, without sign-in")
-	listen := flags.String("listen", "127.0.0.1:7433", "the loopback `address` and port to listen on")
+	public := flags.String("url", "", "serve the public https `address` of a proxy, with passkey sign-in")
+	listen := flags.String("listen", "127.0.0.1:7433", "the `address` and port to listen on")
 	claude := flags.String("claude", "", "the `command` that starts Claude Code in a shell (default claude)")
 	codex := flags.String("codex", "", "the `command` that starts Codex in a shell (default codex --no-daemon,\n"+
 		"with the ID of the conversation in the terminal title)")
@@ -57,22 +79,30 @@ func parseWebSettings(args []string) (webSettings, error) {
 	if flags.NArg() > 0 {
 		return webSettings{}, fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
-	if !*local {
-		return webSettings{}, errors.New("reeve web has no sign-in, so it serves only the computer it runs on.\n" +
-			"To start it, confirm this with -local: reeve web -local")
+	if *local == (*public != "") {
+		return webSettings{}, errors.New("reeve web needs either -local or -url:\n" +
+			"  reeve web -local        serves this computer only, without sign-in\n" +
+			"  reeve web -url ADDRESS  serves the public https address of a proxy, with passkey sign-in")
+	}
+	var publicAddress *url.URL
+	if *public != "" {
+		var err error
+		if publicAddress, err = parsePublicAddress(*public); err != nil {
+			return webSettings{}, fmt.Errorf("-url: %w", err)
+		}
 	}
 
 	address, err := net.ResolveTCPAddr("tcp", *listen)
 	if err != nil {
 		return webSettings{}, fmt.Errorf("-listen: %w", err)
 	}
-	if !address.IP.IsLoopback() {
+	if *local && !address.IP.IsLoopback() {
 		return webSettings{}, fmt.Errorf(
 			"-listen %s: with -local, the address must be a loopback one, such as 127.0.0.1",
 			*listen,
 		)
 	}
-	return webSettings{address, startCommands{"claude": *claude, "codex": *codex}}, nil
+	return webSettings{address, publicAddress, startCommands{"claude": *claude, "codex": *codex}}, nil
 }
 
 // logPrograms logs where tmux and the agents are, as a service often has a
@@ -90,7 +120,9 @@ func logPrograms() {
 
 // localWeb serves the pages without sign-in.
 func localWeb(shared *snapshots, commands startCommands) http.Handler {
-	return protected(localOnly(webPages(shared, commands)))
+	mux := http.NewServeMux()
+	routePages(mux, shared, commands, false)
+	return protected(localOnly(mux))
 }
 
 // protected wraps all pages. It refuses changes that another site asks for,

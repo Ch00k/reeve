@@ -298,6 +298,32 @@ func TestExpiredAttempt(t *testing.T) {
 	})
 }
 
+// Of too many attempts, only the last ones are kept, so that nobody is locked out.
+// A finished one makes room.
+func TestTooManyAttempts(t *testing.T) {
+	stateHome(t)
+	site := testSite(t)
+	phone := enrolTestDevice(t, site, "phone")
+	expectAttempts := func(want int) {
+		t.Helper()
+		if got, listed := len(site.signIns.byChallenge), site.signIns.oldestFirst.Len(); got != want || listed != want {
+			t.Errorf("%d attempts are in memory and %d in their order, want %d", got, listed, want)
+		}
+	}
+	dropped, kept := beginTestSignIn(t, site), beginTestSignIn(t, site)
+	for range maxAttempts - 1 {
+		beginTestSignIn(t, site)
+	}
+	expectAttempts(maxAttempts)
+
+	_, err := site.finishSignIn(phone.sign(t, dropped))
+	expectRefusal(t, err, errAttemptOver)
+	if _, err := site.finishSignIn(phone.sign(t, kept)); err != nil {
+		t.Error(err)
+	}
+	expectAttempts(maxAttempts - 1)
+}
+
 // A link works for 10 minutes, until its passkey is stored or another link is
 // created.
 func TestEnrolmentLink(t *testing.T) {

@@ -43,7 +43,11 @@ func paneViewAddress(id, view string) string {
 
 // requestedView returns the view that an address asks for, or "".
 func requestedView(r *http.Request) string {
-	if view := r.FormValue("view"); view == conversationView || view == screenView {
+	return knownView(r.FormValue("view"))
+}
+
+func knownView(view string) string {
+	if view == conversationView || view == screenView {
 		return view
 	}
 	return ""

@@ -825,3 +825,39 @@ section:has(> .ses [aria-expanded="false"]) .box,
 .send:has(form.htmx-request) [form] {
   opacity: 0.5;
 }
+
+/* The pages before the sign-in */
+
+.passkey {
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.passkey .button {
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+  min-height: 50px;
+  padding: 12px 15px;
+  line-height: 26px;
+}
+
+.passkey .note {
+  min-height: 42px;
+  text-align: center;
+}
+
+.button[aria-busy="true"] {
+  opacity: 0.5;
+}
+
+.out {
+  display: grid;
+  justify-content: center;
+  padding: 14px;
+}
+
+.out .switch {
+  color: var(--soft);
+}

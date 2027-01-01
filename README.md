@@ -29,6 +29,10 @@ go install github.com/Ch00k/reeve@latest
 ```
 reeve [-messages N]
 reeve web -local [-listen ADDRESS] [-claude COMMAND] [-codex COMMAND]
+reeve web -url ADDRESS [-listen ADDRESS] [-claude COMMAND] [-codex COMMAND]
+reeve enroll NAME
+reeve passkeys
+reeve revoke NAME
 reeve statusline [COMMAND...]
 ```
 
@@ -203,20 +207,57 @@ reeve web -local
 
 Then open <http://127.0.0.1:7433>. `-listen` sets another loopback address or port.
 
-**The page has no sign-in.** Reeve therefore listens only on this computer, and `-local` confirms that this is what you
-want:
+**With `-local`, the page has no sign-in.** Reeve therefore listens only on this computer:
 
 - Everyone who uses this computer, and every program on it, can open the page, read your conversations and the screens of
   your agents, send prompts to them, and start and close agents. An agent can run commands as you.
 - Never put a reverse proxy or a public tunnel before it. Reeve refuses requests that a proxy has marked, but not every
   proxy marks them.
 - To open the page from another computer, forward the port over SSH: `ssh -L 127.0.0.1:7433:127.0.0.1:7433 <host>`.
+  To open it from a phone, [use a sign-in](#sign-in-from-anywhere).
 
 It needs tmux in `PATH`, and `claude` to list Claude Code sessions. Codex sessions are listed without `codex`. A service
 often has a shorter `PATH` than your shell, so Reeve logs at its start where it found each program. The oldest tmux version tested is 3.6.
 
 Reeve reads the sessions only when a page asks for them, at most once every 2 seconds. Send, Stop and Close ask Claude
 Code for its sessions again.
+
+### Sign in from anywhere
+
+With `-url`, the page is for the internet, and every browser has to sign in with a passkey. Reeve has no TLS of its own, so
+it needs a reverse proxy that serves the address over HTTPS, passes requests on to Reeve and keeps their `Host` header:
+
+```
+reeve web -url https://reeve.example.com
+```
+
+- **Give it a host name of its own.** Browsers send the cookie of the sign-in to the HTTPS services on every port of a
+  host, so another one there could use it.
+- Run the proxy on the same computer, or connect it over an encrypted link. What it passes on to Reeve is not encrypted.
+
+Then enrol each device. Any device that has passkeys and a recent browser works, such as a phone:
+
+```
+reeve enroll "my phone"
+```
+
+This prints a link. Open it on the device within 10 minutes. It works once, and a new link replaces it.
+
+**Whoever signs in can use your agents, and an agent can run commands as you.**
+
+- `reeve passkeys` lists the passkeys. `reeve revoke "my phone"` ends all sign-ins with that passkey at once.
+- Passkeys are synced between your devices, for example by your Apple account. Whoever controls that account can sign in.
+  If you lose a device, revoke every passkey that is synced to it.
+- A sign-in lasts 12 hours, or until Reeve restarts. To end it earlier, use **Sign out** below the sessions.
+- On a phone, you can add the page to the home screen. On an iPhone, sign in there again.
+- A passkey belongs to the host in the address. If that changes, revoke the old passkeys and enrol each
+  device again.
+
+Until a browser has signed in, Reeve shows it only the pages to sign in and to create a passkey. They don't say that this
+is Reeve. Reeve logs sign-ins, refused attempts and enrolments.
+
+The passkeys are in `~/.local/state/reeve/passkeys.json`, or under `XDG_STATE_HOME` if that is set. The file has no
+secrets. Reeve refuses it if its permissions let other users change it. It does not see the access control lists of macOS.
 
 ## Session sources
 

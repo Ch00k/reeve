@@ -2,10 +2,10 @@ package main
 
 import (
 	"bytes"
+	"container/list"
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"maps"
 	"net/url"
 	"strings"
 	"sync"
@@ -18,6 +18,10 @@ import (
 // attemptLifetime is how long the browser can take to enrol a passkey or to sign
 // in with one.
 const attemptLifetime = 5 * time.Minute
+
+// maxAttempts limits the unfinished attempts in memory, as anyone can begin to sign
+// in. They take about 25 MB at most.
+const maxAttempts = 50_000
 
 // The refusals of an enrolment or a sign-in, besides errLinkInvalid. Any other
 // error is a failure of this computer.
@@ -177,39 +181,57 @@ type attempt struct {
 	linkHash []byte // only of an enrolment
 }
 
-// attempts holds the attempts that the browser has not finished, by the random
-// challenge that its response has to repeat.
-type attempts struct {
-	mutex       sync.Mutex
-	byChallenge map[string]attempt
+func (a attempt) isExpired() bool {
+	return !time.Now().Before(a.session.Expires)
 }
 
+// attempts holds the attempts that the browser has not finished, by the random
+// challenge that its response has to repeat. Adding one removes those that have expired,
+// without a look at the others.
+type attempts struct {
+	mutex       sync.Mutex
+	byChallenge map[string]*list.Element
+	// oldestFirst has the attempts in the order in which they began and expire.
+	oldestFirst list.List
+}
+
+// add drops the oldest attempts to make room. Whoever floods the site with them so
+// gets in the way of a sign-in only while the flood lasts, and a refusal would keep
+// everyone out until the attempts expire.
 func (a *attempts) add(begun attempt) {
 	a.mutex.Lock()
 	defer a.mutex.Unlock()
-	a.dropExpired()
-	if a.byChallenge == nil {
-		a.byChallenge = map[string]attempt{}
+	for oldest := a.oldestFirst.Front(); oldest != nil; oldest = a.oldestFirst.Front() {
+		if a.oldestFirst.Len() < maxAttempts && !oldest.Value.(attempt).isExpired() {
+			break
+		}
+		a.remove(oldest)
 	}
-	a.byChallenge[begun.session.Challenge] = begun
+	if a.byChallenge == nil {
+		a.byChallenge = map[string]*list.Element{}
+	}
+	a.byChallenge[begun.session.Challenge] = a.oldestFirst.PushBack(begun)
 }
 
 // take removes the attempt that it returns, so that it can be finished only once.
 func (a *attempts) take(challenge string) (attempt, error) {
 	a.mutex.Lock()
 	defer a.mutex.Unlock()
-	a.dropExpired()
-	begun, found := a.byChallenge[challenge]
+	element, found := a.byChallenge[challenge]
 	if !found {
 		return attempt{}, errAttemptOver
 	}
-	delete(a.byChallenge, challenge)
+	begun := a.remove(element)
+	if begun.isExpired() {
+		return attempt{}, errAttemptOver
+	}
 	return begun, nil
 }
 
-func (a *attempts) dropExpired() {
-	now := time.Now()
-	maps.DeleteFunc(a.byChallenge, func(_ string, begun attempt) bool { return !now.Before(begun.session.Expires) })
+func (a *attempts) remove(element *list.Element) attempt {
+	begun := a.oldestFirst.Remove(element).(attempt)
+	delete(a.byChallenge, begun.session.Challenge)
+	return begun
 }
 
 // user is the user that a passkey belongs to for the browser and go-webauthn,
