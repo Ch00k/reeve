@@ -124,12 +124,14 @@ func expectSignInPage(t *testing.T, answer *httptest.ResponseRecorder, address s
 	}
 }
 
+var randomChallenge = regexp.MustCompile(`"challenge":"[^"]*"`)
+
 // expectAnonymous checks that an answer doesn't tell which program this is.
 func expectAnonymous(t *testing.T, what string, answer *httptest.ResponseRecorder) {
 	t.Helper()
 	var content bytes.Buffer
 	_ = answer.Header().Write(&content)
-	_, _ = content.Write(answer.Body.Bytes())
+	_, _ = content.Write(randomChallenge.ReplaceAll(answer.Body.Bytes(), nil))
 	for _, name := range []string{"reeve", version()} {
 		if strings.Contains(strings.ToLower(content.String()), name) {
 			t.Errorf("%s names %q: %s", what, name, &content)
@@ -440,6 +442,20 @@ func TestRefusedPasskeys(t *testing.T) {
 	}
 }
 
+// TestSignInPageBody reads nothing of a request for the sign-in page but its address.
+func TestSignInPageBody(t *testing.T) {
+	stateHome(t)
+	web := startPublicWeb(t, "https://agents.example.com")
+	body := strings.NewReader(strings.Repeat("a", maxPasskeyAnswer))
+	answer := web.request("GET", signInPath+"?next=/panes/3", "", func(r *http.Request) {
+		r.Header.Set("Content-Type", "multipart/form-data; boundary=a")
+		r.Body = io.NopCloser(body)
+	})
+	if answer.Code != http.StatusOK || body.Len() != maxPasskeyAnswer {
+		t.Errorf("status %d, %d bytes left", answer.Code, body.Len())
+	}
+}
+
 // TestTooLargeRequest refuses a large request from a signed-in browser too, and doesn't
 // read on if its length is not known.
 func TestTooLargeRequest(t *testing.T) {
@@ -520,8 +536,8 @@ func TestSignOut(t *testing.T) {
 	logged := captureLog(t)
 	web := startPublicWeb(t, "https://agents.example.com")
 	phone := web.enrol(t, "phone")
-	web.signIn(t, phone)
 	other := *web
+	web.signIn(t, phone)
 	other.signIn(t, phone)
 
 	answer := web.request("POST", "/sign-out", "", nil)
@@ -533,6 +549,22 @@ func TestSignOut(t *testing.T) {
 	web.expectSignedIn(t, false)
 	other.expectSignedIn(t, true)
 	requireInOrder(t, logged.String(), `signed out the passkey "phone"`)
+}
+
+// TestSignInAgain ends the earlier sign-in of the browser, and no others.
+func TestSignInAgain(t *testing.T) {
+	stateHome(t)
+	captureLog(t)
+	web := startPublicWeb(t, "https://agents.example.com")
+	phone := web.enrol(t, "phone")
+	other := *web
+	other.signIn(t, phone)
+	web.signIn(t, phone)
+	earlier := *web
+	web.signIn(t, phone)
+	earlier.expectSignedIn(t, false)
+	web.expectSignedIn(t, true)
+	other.expectSignedIn(t, true)
 }
 
 // TestUnreadablePasskeysSignOut lets nobody in while the passkey file can't be read, and

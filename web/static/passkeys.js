@@ -5,19 +5,24 @@ const note = document.querySelector('[role="status"]');
 const isCreating = button.id === 'create';
 
 // The secret of the link that leads here is behind its #, which stays in the browser.
-// It goes from the address, and so from the history.
 const token = location.hash.slice(1);
-if (isCreating && token) history.replaceState(null, '', location.pathname);
 // Another link, opened in the same tab, changes only what is behind the #.
 addEventListener('hashchange', () => location.reload());
 
-class Refusal extends Error {}
+// A failed request, with the text for the page.
+class RequestError extends Error {}
 const post = async (path, body) => {
-  const response = await fetch(path, { method: 'POST', body, signal: AbortSignal.timeout(10_000) });
-  if (response.ok) return response;
-  throw new Refusal(response.status < 500 ? await response.text() : 'The server has a problem. Try again later.');
+  let response, text;
+  try {
+    response = await fetch(path, { method: 'POST', body, signal: AbortSignal.timeout(10_000) });
+    text = await response.text();
+  } catch {
+    throw new RequestError('No answer from the server. Try again.');
+  }
+  if (response.ok) return text;
+  throw new RequestError(response.status < 500 ? text : 'The server has a problem. Try again later.');
 };
-const readOptions = async (path, body) => (await (await post(path, body)).json()).publicKey;
+const readOptions = async (path, body) => JSON.parse(await post(path, body)).publicKey;
 
 // What comes after an enrolment is the sign-in.
 const finish = (text) => {
@@ -39,10 +44,9 @@ const signIn = async () => {
 };
 
 const showError = (error) => {
-  if (error instanceof Refusal) note.textContent = error.message;
+  if (error instanceof RequestError) note.textContent = error.message;
   else if (error.name === 'InvalidStateError' && isCreating) finish('This device already has a passkey for this site.');
   else if (error.name === 'NotAllowedError') note.textContent = `No passkey was ${isCreating ? 'created' : 'used'}. Try again.`;
-  else if (['TypeError', 'TimeoutError'].includes(error.name)) note.textContent = 'No answer from the server. Try again.';
   else note.textContent = `This browser could not use a passkey (${error.name}).`;
 };
 button.addEventListener('click', async () => {
@@ -53,8 +57,8 @@ button.addEventListener('click', async () => {
     await (isCreating ? create() : signIn());
   } catch (error) {
     showError(error);
+    button.ariaBusy = null;
   }
-  button.ariaBusy = null;
 });
 
 const stop = (text) => {
@@ -63,3 +67,6 @@ const stop = (text) => {
 };
 if (!window.PublicKeyCredential?.parseRequestOptionsFromJSON) stop('This browser can\'t use passkeys. Update it, or use another one.');
 else if (isCreating && !token) stop('Part of this link is missing. Open the whole link again.');
+// The secret goes from the address, and so from the history. Until here, the whole link
+// could still be opened in another browser.
+else if (isCreating) history.replaceState(null, '', location.pathname);

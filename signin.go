@@ -126,7 +126,7 @@ type signedInBrowser struct {
 func (g *signInGuard) routeOpenPages(mux router) {
 	mux.HandleFunc("GET /static/{name}", serveStatic)
 	mux.HandleFunc("GET "+signInPath, func(w http.ResponseWriter, r *http.Request) {
-		next := pageAddress(r.FormValue("next"))
+		next := pageAddress(r.URL.Query().Get("next"))
 		if g.isSignedIn(r) {
 			http.Redirect(w, r, next, http.StatusSeeOther)
 			return
@@ -147,7 +147,7 @@ func (g *signInGuard) routeOpenPages(mux router) {
 			refusePasskey(w, "a sign-in", err)
 			return
 		}
-		g.signIn(w, key)
+		g.signIn(w, r, key)
 		log.Printf("signed in with the passkey %q", key.Name)
 	})
 	// It works also while the passkeys can't be read.
@@ -262,8 +262,12 @@ func pageAddress(address string) string {
 	return page.Path
 }
 
-// signIn gives the browser a cookie that lets it to the pages.
-func (g *signInGuard) signIn(w http.ResponseWriter, key passkey) {
+// signIn gives the browser a cookie that lets it to the pages. It ends an earlier
+// sign-in of the browser, which Sign out would no longer reach.
+func (g *signInGuard) signIn(w http.ResponseWriter, r *http.Request, key passkey) {
+	if id, _, found := g.find(r); found {
+		g.forget(id)
+	}
 	token := rand.Text()
 	// Without the monotonic clock, the time in which a computer sleeps counts too.
 	now := time.Now().Round(0)
