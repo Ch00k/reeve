@@ -154,6 +154,7 @@ func TestPublicAddress(t *testing.T) {
 		"https://":                         "",
 		"https://:443":                     "",
 		"https://agents.example.com:":      "",
+		"https://agents.example.com:0443":  "",
 		"https://agents.example.com/path":  "",
 		"https://agents.example.com?a=b":   "",
 		"https://agents.example.com?":      "",
@@ -226,16 +227,17 @@ func TestRoutesNeedSignIn(t *testing.T) {
 	guard := &signInGuard{}
 	var open, guarded recordedRoutes
 	guard.routeOpenPages(&open)
-	guard.routeGuardedPages(&guarded, nil, nil)
+	routePages(&guarded, nil, nil, true)
 
 	want := []string{
 		"GET /enroll", "GET /sign-in", "GET /static/{name}",
 		"POST /enroll", "POST /enroll/options", "POST /sign-in", "POST /sign-in/options",
+		"POST /sign-out",
 	}
 	if got := slices.Sorted(slices.Values(open)); !slices.Equal(got, want) {
 		t.Errorf("open without a sign-in: %q", got)
 	}
-	if len(guarded) < 15 || !slices.Contains(guarded, "POST /sign-out") {
+	if len(guarded) < 14 || !slices.Contains(guarded, "POST /panes/{id}/prompt") {
 		t.Errorf("the other routes are %q", guarded)
 	}
 
@@ -533,7 +535,8 @@ func TestSignOut(t *testing.T) {
 	requireInOrder(t, logged.String(), `signed out the passkey "phone"`)
 }
 
-// TestUnreadablePasskeysSignOut lets nobody in while the passkey file can't be read.
+// TestUnreadablePasskeysSignOut lets nobody in while the passkey file can't be read, and
+// still signs out for good.
 func TestUnreadablePasskeysSignOut(t *testing.T) {
 	stateHome(t)
 	web := startPublicWeb(t, "https://agents.example.com")
@@ -553,12 +556,21 @@ func TestUnreadablePasskeysSignOut(t *testing.T) {
 		answer.Body.String() != "Something went wrong on the server.\n" {
 		t.Errorf("status %d, %s", answer.Code, answer.Body)
 	}
-	requireInOrder(t, logged.String(), "parse "+path, "refused an enrolment: ", "parse "+path)
+	requireInOrder(t, logged.String(), "parse "+path, "refused an enrolment: ", "parse ")
 
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	web.expectSignedIn(t, true)
+
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	web.request("POST", "/sign-out", "", nil)
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	web.expectSignedIn(t, false)
 }
 
 // TestPageAddress leads back only to pages of this site.

@@ -231,7 +231,7 @@ it needs a reverse proxy that serves the address over HTTPS, passes requests on 
 reeve web -url https://reeve.example.com
 ```
 
-Then enrol each device. Any device with passkeys works, such as a phone:
+Then enrol each device. Any device that has passkeys and a recent browser works, such as a phone:
 
 ```
 reeve enroll "my phone"
@@ -241,17 +241,19 @@ This prints a link. Open it on the device within 10 minutes. It works once, and 
 
 **Whoever signs in can use your agents, and an agent can run commands as you.**
 
-- `reeve passkeys` lists the passkeys. If you lose a device, `reeve revoke "my phone"` signs it out at once.
+- `reeve passkeys` lists the passkeys. `reeve revoke "my phone"` ends all sign-ins with that passkey at once.
 - Passkeys are synced between your devices, for example by your Apple account. Whoever controls that account can sign in.
+  If you lose a device, revoke every passkey that is synced to it.
 - A sign-in lasts 12 hours, or until Reeve restarts. To end it earlier, use **Sign out** below the sessions.
 - On a phone, you can add the page to the home screen. On an iPhone, sign in there again.
-- A passkey belongs to the host in the address. If that changes, enrol each device again.
+- A passkey belongs to the host in the address. If that changes, revoke the old passkeys and enrol each
+  device again.
 
 Until a browser has signed in, Reeve shows it only the pages to sign in and to create a passkey. They don't say that this
 is Reeve. Reeve logs sign-ins, refused attempts and enrolments.
 
 The passkeys are in `~/.local/state/reeve/passkeys.json`, or under `XDG_STATE_HOME` if that is set. The file has no
-secrets. Reeve refuses it if other users can change it.
+secrets. Reeve refuses it if its permissions let other users change it. It does not see the access control lists of macOS.
 
 ## Session sources
 

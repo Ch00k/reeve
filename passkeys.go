@@ -186,8 +186,8 @@ func (a attempt) isExpired() bool {
 }
 
 // attempts holds the attempts that the browser has not finished, by the random
-// challenge that its response has to repeat. Adding and taking one takes the same
-// short time however many there are.
+// challenge that its response has to repeat. Adding one removes those that have expired,
+// without a look at the others.
 type attempts struct {
 	mutex       sync.Mutex
 	byChallenge map[string]*list.Element

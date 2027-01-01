@@ -39,7 +39,7 @@ func parsePublicAddress(text string) (*url.URL, error) {
 	if address.Scheme != "https" && !isLocal {
 		return nil, fmt.Errorf("%q must start with https://", text)
 	}
-	if address.Hostname() == "" || strings.HasSuffix(address.Host, ":") {
+	if address.Hostname() == "" || strings.HasSuffix(address.Host, ":") || strings.HasPrefix(address.Port(), "0") {
 		return nil, fmt.Errorf("%q has no valid host", text)
 	}
 	host := withoutDefaultPort(address.Scheme, address.Host)
@@ -72,7 +72,7 @@ func publicWeb(address *url.URL, shared *snapshots, commands startCommands) (htt
 	mux := http.NewServeMux()
 	guard.routeOpenPages(mux)
 	pages := http.NewServeMux()
-	guard.routeGuardedPages(pages, shared, commands)
+	routePages(pages, shared, commands, true)
 	mux.Handle("/", guard.require(pages))
 	return protected(onlyAt(address, limitRequest(mux))), nil
 }
@@ -150,6 +150,8 @@ func (g *signInGuard) routeOpenPages(mux router) {
 		g.signIn(w, key)
 		log.Printf("signed in with the passkey %q", key.Name)
 	})
+	// It works also while the passkeys can't be read.
+	mux.HandleFunc("POST /sign-out", g.signOut)
 	mux.HandleFunc("GET "+enrolmentPath, func(w http.ResponseWriter, _ *http.Request) {
 		renderPage(w, http.StatusOK, "enroll.html", nil)
 	})
@@ -173,11 +175,6 @@ func (g *signInGuard) routeOpenPages(mux router) {
 		}
 		log.Printf("enrolled the passkey %q", key.Name)
 	})
-}
-
-func (g *signInGuard) routeGuardedPages(mux router, shared *snapshots, commands startCommands) {
-	routePages(mux, shared, commands, true)
-	mux.HandleFunc("POST /sign-out", g.signOut)
 }
 
 // readPasskeyAnswer reads what a browser sends to sign in or to enrol a passkey. If it

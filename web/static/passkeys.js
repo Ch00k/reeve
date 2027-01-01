@@ -7,7 +7,7 @@ const isCreating = button.id === 'create';
 // The secret of the link that leads here is behind its #, which stays in the browser.
 // It goes from the address, and so from the history.
 const token = location.hash.slice(1);
-if (token) history.replaceState(null, '', location.pathname);
+if (isCreating && token) history.replaceState(null, '', location.pathname);
 // Another link, opened in the same tab, changes only what is behind the #.
 addEventListener('hashchange', () => location.reload());
 
@@ -61,5 +61,5 @@ const stop = (text) => {
   note.textContent = text;
   button.hidden = true;
 };
-if (!window.PublicKeyCredential?.parseRequestOptionsFromJSON) stop('This browser can\'t use passkeys. Update it, or open this page in another one.');
+if (!window.PublicKeyCredential?.parseRequestOptionsFromJSON) stop('This browser can\'t use passkeys. Update it, or use another one.');
 else if (isCreating && !token) stop('Part of this link is missing. Open the whole link again.');
