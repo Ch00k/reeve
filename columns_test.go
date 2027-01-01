@@ -212,15 +212,13 @@ func TestSortSessions(t *testing.T) {
 
 // TestShortenHome replaces only a leading home directory component.
 func TestShortenHome(t *testing.T) {
-	m := model{home: "/home/u"}
-
 	for path, want := range map[string]string{
 		"/home/u":       "~",
 		"/home/u/tmp":   "~/tmp",
 		"/home/user2/x": "/home/user2/x",
 		"/srv":          "/srv",
 	} {
-		if got := m.shortenHome(path); got != want {
+		if got := shortenHome(path, "/home/u"); got != want {
 			t.Errorf("shortenHome(%q) = %q, want %q", path, got, want)
 		}
 	}

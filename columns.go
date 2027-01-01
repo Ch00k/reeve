@@ -45,7 +45,7 @@ const (
 func (m model) cells(s Session) [columnCount]string {
 	source := s.source()
 	if dir, ok := m.profileDirs[source]; ok && dir == "" {
-		source = filepath.Base(s.ConfigDir) + " " + m.shortenHome(filepath.Dir(s.ConfigDir))
+		source = filepath.Base(s.ConfigDir) + " " + shortenHome(filepath.Dir(s.ConfigDir), m.home)
 	}
 
 	return [columnCount]string{
@@ -53,7 +53,7 @@ func (m model) cells(s Session) [columnCount]string {
 		stateColumn:  s.Activity(),
 		sourceColumn: source,
 		nameColumn:   s.Name,
-		dirColumn:    m.shortenHome(s.Cwd),
+		dirColumn:    shortenHome(s.Cwd, m.home),
 		titleColumn:  s.Title,
 		ageColumn:    formatAge(s.Started(), time.Now()),
 	}
@@ -140,9 +140,10 @@ func (m model) rows(widths [columnCount]int) []table.Row {
 	return rows
 }
 
-func (m model) shortenHome(path string) string {
-	if m.home != "" && (path == m.home || strings.HasPrefix(path, m.home+"/")) {
-		return "~" + path[len(m.home):]
+// shortenHome writes the home directory at the start of a path as ~.
+func shortenHome(path, home string) string {
+	if home != "" && (path == home || strings.HasPrefix(path, home+"/")) {
+		return "~" + path[len(home):]
 	}
 	return path
 }

@@ -60,17 +60,27 @@ In the messages window, which opens scrolled to the end:
 
 ## Web page
 
-`reeve web` serves a page with the windows of your tmux sessions and their panes. For each pane that runs Claude Code or
-Codex, it shows the state, the title and the start of the last message. On top, it shows how much of the 5-hour and the
-weekly limit of each agent is used.
+`reeve web` serves a page with your tmux sessions and their windows, in tmux's order. Under each window you see the panes
+that run Claude Code or Codex, with their state, title, the start of the last message and its age. Without a message, the
+age is the time since anything last happened in the window. On top, the page shows how much of the 5-hour and the weekly
+limit of each agent is used.
+
+- Select a tmux session to fold it. It still shows how many of its agents wait or work. Your browser remembers which
+  sessions are folded.
+- Select a window to see its panes without an agent, with their command and directory.
+- Type in the filter to see only the windows with that text in their name or in the title of an agent.
+- If an agent waits for you, a button shows how many do. Select it to see only those agents.
+
+The list is updated every 3 seconds while it is visible and no text in it is selected.
 
 Open a pane to read the last 30 messages of its agent's conversation, or switch to the agent's screen. The screen shows
 by itself while the agent waits for your answer, and if Reeve doesn't know which conversation the pane shows. For Codex,
 Reeve needs the conversation's ID in the [terminal title](#terminal-title).
 
 Replies are rendered as Markdown. Images in them are links, and links to anything but web and mail addresses are plain
-text. The page is updated every second while it is visible and no text on it is selected. Without an agent, a pane shows
-only its directory and whether its shell is idle or which program runs. Tabs lead to the other panes of the window.
+text. The page of a pane is updated every second while it is visible and no text on it is selected. Without an agent, a
+pane shows only its directory and whether its shell is idle or which program runs. Tabs lead to the other panes of the
+window.
 
 Above a conversation you see its model, its effort and how much of its context is used, as the agent itself calculates it.
 Shares from 80% on are highlighted.
@@ -115,8 +125,8 @@ Below the conversation or the screen, you can write a prompt to the agent:
 - **Up**, **Down** and **Enter** are there on the screen. They answer the agent's questions and approvals, as in the
   terminal. If the prompt already had a text, for example one you started in the terminal, Send adds yours on a new line,
   and Enter sends both.
-- **Paste anyway** appears if Send didn't recognise the prompt on the screen, for example while a subagent is open. It
-  puts your text where the cursor is. Check the screen, then press Enter. It needs tmux 3.7 or later.
+- **Paste anyway** appears if Send didn't recognise the prompt on the screen, for example while a subagent of Claude
+  Code is open. It puts your text where the cursor is. Check the screen, then press Enter. It needs tmux 3.7 or later.
 - **Answer** replaces all of these below the conversation while the agent waits for an answer. It leads to the screen.
   The prompt box is hidden until you have answered.
 - **Insert** takes the place of Send when you select the row for an answer of your own: `Type something else` in Claude
@@ -126,7 +136,8 @@ Below the conversation or the screen, you can write a prompt to the agent:
 
 **Send** puts nothing into the pane, and says why, in these cases:
 
-- The screen shows something else than the prompt of the conversation, such as a dialog, a list or a subagent.
+- The screen shows something else than the prompt of the conversation, such as a dialog, a list or a subagent. Subagents
+  of Codex take no messages at all.
 - The agent's prompt already has a text, and the cursor is not at its end.
 - The pane has another agent or another conversation than your page showed. If Reeve doesn't know the conversation, it
   sends the text to the one on the screen.
@@ -204,7 +215,7 @@ want:
 It needs tmux in `PATH`, and `claude` to list Claude Code sessions. Codex sessions are listed without `codex`. A service
 often has a shorter `PATH` than your shell, so Reeve logs at its start where it found each program. The oldest tmux version tested is 3.6.
 
-Reeve reads the sessions only when a page asks for them, at most once every 3 seconds. Send, Stop and Close ask Claude
+Reeve reads the sessions only when a page asks for them, at most once every 2 seconds. Send, Stop and Close ask Claude
 Code for its sessions again.
 
 ## Session sources
@@ -231,8 +242,8 @@ the profile refreshes successfully. Codex sessions stay visible in the same way.
   `projects/*/<session id>.jsonl`. The title is the latest one Claude Code generated for the conversation
   (its `ai-title` records), the same one the Mac notifications show. A session has no title until Claude Code writes
   the first one. Tool calls and results, subagent messages and
-  harness-injected messages (slash-command output, task notifications, reminders) are not counted as messages. A
-  session whose transcript has been deleted shows no title or messages.
+  harness-injected messages (slash-command output, interrupt notices, task notifications, reminders) are not counted as
+  messages. A session whose transcript has been deleted shows no title or messages.
 - The age is the time since the session started, as `claude agents` reports it.
 - A session that waits for you shows why, for example `waiting: permission prompt`.
 - An interactive session's tmux pane is the one whose terminal its process has. If you suspend a session and start

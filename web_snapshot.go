@@ -8,8 +8,10 @@ import (
 	"time"
 )
 
-// snapshotAge is how long the pages use a snapshot before they need another.
-const snapshotAge = 3 * time.Second
+// snapshotAge is how long the pages use a snapshot before they need another. It is
+// shorter than the 3 seconds between two updates of the list, as it counts from the
+// end of the reading.
+const snapshotAge = 2 * time.Second
 
 // snapshot is what the pages show of tmux and the agents, all read at once.
 type snapshot struct {
@@ -22,7 +24,9 @@ type snapshot struct {
 	shown    map[string]Session
 	sessions []Session
 	limits   []accountLimits
-	err      error
+	// mayWait is set if an error can hide that an agent waits.
+	mayWait bool
+	err     error
 	// missing has the programs that are not installed: tmux, claude or codex.
 	missing map[string]bool
 	readAt  time.Time
@@ -77,6 +81,7 @@ func readSnapshot(previous []Session) snapshot {
 		shown:      make(map[string]Session),
 		sessions:   listed.sessions,
 		limits:     limits,
+		mayWait:    listed.err != nil,
 		err:        errors.Join(listed.err, limitsErr),
 		missing:    make(map[string]bool),
 	}

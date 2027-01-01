@@ -136,6 +136,35 @@ func TestTranscriptTailSkipsNonConversationalRecords(t *testing.T) {
 	}
 }
 
+// TestTranscriptTailSkipsInterruptNotices passes over what Claude Code writes as the
+// user's message after an interrupt, but not over a message that mentions it.
+func TestTranscriptTailSkipsInterruptNotices(t *testing.T) {
+	const question = "What does [Request interrupted by user] mean?"
+	notice := func(text string) string {
+		return record(t, map[string]any{
+			"type": "user", "timestamp": "2026-11-04T05:02:00Z",
+			"message": map[string]any{
+				"role":    "user",
+				"content": []map[string]any{{"type": "text", "text": text}},
+			},
+		})
+	}
+	path := writeTranscript(t,
+		record(t, userText("first", "2026-11-04T05:00:00Z")),
+		record(t, userText(question, "2026-11-04T05:01:00Z")),
+		notice("[Request interrupted by user]"),
+		notice("[Request interrupted by user for tool use]"),
+	)
+
+	_, messages, err := transcriptTail(path, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 1 || messages[0].Text != question {
+		t.Errorf("got %+v, want only %q", messages, question)
+	}
+}
+
 // TestTranscriptTailTitleAndMessages returns the latest generated title and
 // the last count messages, oldest first.
 func TestTranscriptTailTitleAndMessages(t *testing.T) {

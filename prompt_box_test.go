@@ -165,8 +165,8 @@ func TestFindNoPrompt(t *testing.T) {
 		"Claude's list of agents, with a text": {
 			"claude", "parts · claude agents", []string{"---", "❯ Sort▮", "---"},
 		},
-		"a subagent of Codex that takes no input": {
-			"codex", "", []string{"---", "› ▮" + dim + "Direct input is disabled for this agent" + plain, "---"},
+		"another box of Codex with a hint": {
+			"codex", "", []string{"---", "› ▮" + dim + "Name this conversation" + plain, "---"},
 		},
 		"the agents of Codex": {
 			"codex", "", []string{"  Agents", "› ▮sorter   working", "  packer   idle"},
@@ -198,6 +198,40 @@ func TestFindNoPrompt(t *testing.T) {
 			screen.title = test.title
 			if got, found := findPrompt(test.agent, screen); found {
 				t.Errorf("found %+v", got)
+			}
+		})
+	}
+}
+
+// TestCodexSubagent knows the box of a subagent, which takes no input, by its hint or
+// by the path of the subagent below it. Enter has nothing to act on there. What only
+// mentions such a path is no subagent.
+func TestCodexSubagent(t *testing.T) {
+	const hint = "\x1b[2mViewing sub-agent — direct input is disabled\x1b[0m"
+	for title, test := range map[string]struct {
+		box    string
+		below  []string
+		isSeen bool
+	}{
+		"empty, in a narrow pane": {"› ▮\x1b[2mViewing sub-agent — di…\x1b[0m", []string{"  GPT · Cont…"}, true},
+		"with a hint that is cut": {"› ▮\x1b[2mViewing su…\x1b[0m", []string{"  GPT…"}, true},
+		"empty":                   {"› ▮" + hint, []string{"  GPT · `/root/sorter`"}, true},
+		"with a text":             {"› Sort▮", []string{"  GPT · Context 0% used · `/root/sorter`", "  f2 to view"}, true},
+		"with a path that is cut": {"› Sort▮", []string{"  GPT · Context 0% used · `/root/so…"}, true},
+		"without a status line":   {"› Sort▮", []string{"      `/root/sorter` · 100% context left"}, true},
+		"the main conversation":   {"› Sort▮", []string{"  GPT · /root/parts · Main [default]"}, false},
+		"a path in the text":      {"› Sort · `/root/sorter`▮", []string{"  GPT · ~/parts"}, false},
+	} {
+		t.Run(title, func(t *testing.T) {
+			lines := append([]string{"Started · `/root/sorter`", "---", test.box, "---"}, test.below...)
+			screen := drawnScreen(t, lines...)
+			box, found := findPrompt("codex", screen)
+			if box.takesNoInput != test.isSeen || found == test.isSeen {
+				t.Errorf("found %t, %+v", found, box)
+			}
+			digest, target := enterDigest("codex", screen)
+			if (digest == "") != test.isSeen || target != promptTarget {
+				t.Errorf("digest %q of the %s", digest, target)
 			}
 		})
 	}

@@ -1,29 +1,46 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sessions</title>
-<link rel="stylesheet" href="/static/style.css">
+{{template "head" "Sessions"}}
+<script src="/static/sessions.js" defer></script>
 </head>
 <body>
-<main class="page">
-<h1>Sessions</h1>
-{{range .Notices}}<p>{{.}}</p>
-{{end}}{{with .Error}}<p class="error" role="alert">{{.}}</p>
-{{end}}{{with .Limits}}{{template "limits" .}}
-{{end}}{{range .Sessions}}
-<h2>{{.Name}}</h2>
-{{range .Windows}}
-<h3>{{.Index}}: {{.Name}}</h3>
-<ol>
-{{range .Panes}}<li value="{{.Index}}">
-{{if .Agent}}<a href="{{.Address}}">{{.Agent}}</a>: {{if .Matched}}{{.State}}{{else}}no conversation found{{end}}
-{{with .Title}}<p>{{.}}</p>
-{{end}}{{if .Message}}<p class="message">{{.Role}}: {{.Message}}</p>
-{{end}}{{else}}<a href="{{.Address}}">{{if .Exited}}exited{{else}}{{or .Command "unknown command"}}{{end}}</a> <span class="directory">{{.Directory}}</span>
-{{end}}</li>
-{{end}}</ol>
-{{end}}{{end}}</main>
+<main class="app">
+<div class="top"><input type="search" id="filter" placeholder="Filter windows" aria-label="Filter windows" autocomplete="off"><button class="jump" type="button" hidden></button></div>
+<div class="scroll" tabindex="-1">
+<div data-every="3000" hx-get="/updates" hx-trigger="update" hx-swap="innerMorph" hx-include="#shown" hx-sync="this:queue last" hx-config="timeout:10s">{{.}}</div>
+<p class="none" role="status"></p>
+</div>
+<div role="status"><p class="note offline" hidden>Connection lost. Trying again.</p></div>
+</main>
 </body>
 </html>
+
+{{define "sessions"}}
+{{- range .Notices}}<p class="note">{{.}}</p>
+{{end}}{{with .Error}}<p class="note error" role="alert"{{if $.MayWait}} data-may-wait{{end}}>{{.}}</p>
+{{end}}{{with .Limits}}{{template "limits" .}}
+{{end}}{{range .Sessions}}<section id="session-{{.ID}}" data-name="{{.Name}}">
+<h2 class="ses"><button type="button" aria-expanded="true"><span class="chev"></span><b>{{.Name}}</b> <small>
+{{- if .Waiting}}<span class="w">{{.Waiting}} waiting</span>{{if .Working}}, {{end}}{{end}}
+{{- if .Working}}{{.Working}} working{{end}}
+{{- if not (or .Waiting .Working)}}{{len .Windows}} window{{if gt (len .Windows) 1}}s{{end}}{{end}}</small></button></h2>
+{{range .Windows}}<div class="box">
+{{if eq .Agents (len .Panes)}}<div class="win">{{template "window" .}}</div>
+{{- else}}<button class="win" id="window-{{.ID}}" type="button" aria-expanded="false">{{template "window" .}}<span class="chev"></span></button>{{end}}
+{{range .Panes}}{{if .IsAgent}}<a class="ag" id="pane-{{.ID}}" href="{{.Address}}"{{if eq .Status "waiting"}} data-waiting{{end}}>
+<div class="h"><b>{{.Index}} {{.Label}}</b> <span>
+{{- if not .Matched}}No conversation found
+{{- else if eq .Status "waiting"}}<span class="w">Waiting{{with .WaitingFor}}: {{.}}{{end}}</span>
+{{- else if eq .Status "busy"}}<span class="working"></span>Working
+{{- else if eq .Status "idle"}}Idle
+{{- else}}Unknown{{end}}</span> <span class="age">{{.Age}}</span></div>
+{{with .Title}}<p class="title">{{.}}</p>
+{{end}}{{with .Message}}<p class="m">{{.}}</p>
+{{end}}</a>
+{{else}}<a class="sh" id="pane-{{.ID}}" href="{{.Address}}"><span>{{.Index}} {{.Label}}</span> <code>{{.Directory}}</code></a>
+{{end}}{{end}}</div>
+{{end}}</section>
+{{end}}{{end}}
+
+{{define "window"}}<i>{{.Index}}</i> <span class="nm">{{.Name}}</span> <small>{{with .Agents}}{{.}} agent{{if gt . 1}}s{{end}}{{end}}</small>{{end}}

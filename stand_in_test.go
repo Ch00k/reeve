@@ -108,6 +108,7 @@ func runPrompt(args []string) {
 	streams := flags.Bool("streams", false, "add a line of output every 50 milliseconds")
 	plain := flags.Bool("plain", false, "leave bracketed paste off")
 	form := flags.Bool("form", false, "ask for the text in a place that is not the box")
+	subagent := flags.Bool("subagent", false, "show a subagent of Codex, which takes no input")
 	var commands []string
 	flags.BoolFunc(
 		"dialog",
@@ -169,7 +170,7 @@ func runPrompt(args []string) {
 			drawQuestion(output.String(), *asks, asksAbout[0], text, selected)
 			return
 		}
-		drawPrompt(text, *after, asksFor, selected, *unknown, *form, output.String())
+		drawPrompt(text, *after, asksFor, selected, *unknown, *form, *subagent, output.String())
 	}
 	change := func(to string) {
 		mu.Lock()
@@ -327,7 +328,7 @@ func runPrompt(args []string) {
 
 // drawPrompt draws the screen of an agent in one go: its output, and the box with
 // the prompt, or a form, or the question if a command may run.
-func drawPrompt(text, after, command string, selected int, unknown, form bool, output string) {
+func drawPrompt(text, after, command string, selected int, unknown, form, subagent bool, output string) {
 	size, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ)
 	if err != nil {
 		panic(err)
@@ -335,6 +336,10 @@ func drawPrompt(text, after, command string, selected int, unknown, form bool, o
 	agent, marker, hint := filepath.Base(os.Args[0]), "❯", `Try "fix the tests"`
 	if agent == "codex" {
 		marker, hint = "›", codexHints[0]
+	}
+	status := "? for shortcuts"
+	if subagent {
+		hint, status = codexSubagentHint, status+" · `/root/sorter`"
 	}
 
 	var screen strings.Builder
@@ -352,13 +357,14 @@ func drawPrompt(text, after, command string, selected int, unknown, form bool, o
 		box := strings.ReplaceAll(text, "\n", "\n  ")
 		fmt.Fprintf(
 			&screen,
-			"%s\n%s %s\x1b7%s\x1b[2m%s\x1b[0m\n%s\n  ? for shortcuts\x1b8",
+			"%s\n%s %s\x1b7%s\x1b[2m%s\x1b[0m\n%s\n  %s\x1b8",
 			rule,
 			marker,
 			box,
 			after,
 			hint,
 			rule,
+			status,
 		)
 	}
 	fmt.Print(strings.ReplaceAll(screen.String(), "\n", "\r\n"))

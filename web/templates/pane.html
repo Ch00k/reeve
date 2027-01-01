@@ -1,12 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}}</title>
-<link rel="stylesheet" href="/static/style.css">
-<meta name="htmx-config" content='{"history": false, "noSwap": [204, 304, "4xx", "5xx"]}'>
-<script src="/static/htmx.min.js" defer></script>
+{{template "head" .Title}}
 <script src="/static/live.js" defer></script>
 </head>
 <body>
@@ -81,7 +76,7 @@
 <input type="hidden" name="process" value="{{.Process}}">
 <input type="hidden" name="conversation" value="{{.SessionID}}">
 {{with .Closing}}<h2>Close {{.Agent}}?</h2>
-{{with .Title}}<p><b>{{.}}</b></p>
+{{with or .Title $.Window}}<p><b>{{.}}</b></p>
 {{end}}<p>{{.Effect}}</p>
 <button class="button main" type="submit">Close {{.Agent}}</button>
 {{end}}</div>

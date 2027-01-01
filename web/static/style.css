@@ -6,6 +6,7 @@
   --rule: light-dark(#e2e5e6, #2a2f32);
   --fill: light-dark(#f1f3f3, #1c2022);
   --wait: light-dark(#c2410c, #ff9a5c);
+  --onwait: light-dark(#fff, #1a0d04);
 }
 
 *,
@@ -28,7 +29,12 @@ p {
   margin: 0;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 button,
+input,
 textarea {
   color: inherit;
   font: inherit;
@@ -95,14 +101,44 @@ pre {
 
 /* The page of all sessions */
 
-.page {
-  max-width: 60rem;
-  margin: 0 auto;
-  padding: 1rem;
+.top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--rule);
 }
 
-.page li {
-  margin-bottom: 0.5rem;
+.top input {
+  flex: 1;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid transparent; /* visible with forced colours */
+  border-radius: 10px;
+  background: var(--fill);
+}
+
+.jump {
+  flex: none;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid transparent; /* visible with forced colours */
+  border-radius: 10px;
+  background: var(--wait);
+  color: var(--onwait);
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.jump.on {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.jump:focus-visible {
+  outline-offset: 2px;
 }
 
 .lim {
@@ -110,6 +146,7 @@ pre {
   grid-template-columns: fit-content(20%) 1fr 1fr;
   gap: 10px 14px;
   margin: 0;
+  padding: 12px 14px 14px;
   font-size: 14px;
 }
 
@@ -143,20 +180,175 @@ pre {
   font-size: 13px;
 }
 
-.directory,
-.message {
+.ses {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: -1px 0 0;
+  border-top: 1px solid var(--rule);
+  background: var(--fill);
+  font: inherit;
+}
+
+.ses button,
+.win {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+:is(.ses button, .win)[aria-disabled="true"],
+div.win {
+  cursor: default;
+}
+
+.ses b {
+  flex: 1;
+  font-size: 17px;
+}
+
+:is(.ses, .win) small {
+  flex: none;
   color: var(--soft);
+  font-size: 14px;
 }
 
-.directory {
-  white-space: pre-wrap;
+.chev {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border: solid var(--soft);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
 }
 
-.message {
-  display: -webkit-box;
+[aria-expanded="true"] > .chev {
+  transform: rotate(45deg);
+}
+
+section:has(> .ses [aria-expanded="false"]) .box,
+.win[aria-expanded="false"] ~ .sh {
+  display: none;
+}
+
+.w {
+  color: var(--wait);
+  font-weight: 600;
+}
+
+.win i {
+  width: 20px;
+  color: var(--soft);
+  font-size: 14px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.win .nm {
+  flex: 1;
+}
+
+.ses b,
+.win .nm,
+.ag p,
+.sh :is(span, code) {
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.box {
+  border-bottom: 1px solid var(--rule);
+}
+
+/* The heading of the session stays above them. */
+.win,
+.ag,
+.sh {
+  scroll-margin-top: 46px;
+}
+
+.ag,
+.sh {
+  color: inherit;
+  text-decoration: none;
+  touch-action: manipulation;
+}
+
+.ag {
+  display: block;
+  min-height: 44px;
+  padding: 2px 14px 12px 44px;
+}
+
+:is(.ag, button.win, .sh):active {
+  background: var(--fill);
+}
+
+.ag .h,
+.ag .h > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ag .h {
+  color: var(--soft);
+  font-size: 14px;
+}
+
+.ag .h b {
+  flex: none;
+  color: var(--ink);
+}
+
+.ag .working {
+  flex: none;
+}
+
+.ag .age {
+  flex: none;
+  margin-inline-start: auto;
+}
+
+.ag .m {
+  color: var(--soft);
+  font-size: 14px;
+}
+
+.sh {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 14px 0 44px;
+  font-size: 15px;
+}
+
+.sh span {
+  flex: none;
+  max-width: 50%;
+}
+
+.sh code {
+  color: var(--soft);
+  font-size: 13px;
+  white-space: pre;
+}
+
+.none:not(:empty) {
+  padding: 40px 24px;
+  color: var(--soft);
+  text-align: center;
 }
 
 /* The page of a pane */
@@ -184,6 +376,10 @@ pre {
   overflow: hidden auto;
   overflow-anchor: none; /* live.js keeps the place */
   overscroll-behavior: contain;
+}
+
+.top + .scroll {
+  overflow-anchor: auto;
 }
 
 .bar {

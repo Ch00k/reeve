@@ -32,11 +32,21 @@ type agentPrompt struct {
 	// completes is set while a list of completions is open, from which Enter
 	// would take one.
 	completes bool
+	// takesNoInput is set for the box of a subagent of Codex. It shows a text that is
+	// typed, but refuses Enter.
+	takesNoInput bool
 }
 
 // The hints that Codex shows in the empty prompt of a conversation and of a side
-// chat. That of a subagent, which takes no input, has another one.
+// chat.
 var codexHints = []string{"Ask Codex to do anything", "Ask a follow-up question"}
+
+// codexSubagentHint starts the hint in the empty box of a subagent.
+const codexSubagentHint = "Viewing sub-agent"
+
+// codexSubagent matches the path of the subagent that the screen shows, as an item of
+// the lines below its box. A narrow pane cuts it, or has no place for it.
+var codexSubagent = regexp.MustCompile("(?:^ +|· )`/root/[^`]*(?:`|…)(?: ·|$)")
 
 // claudeOtherHint matches the hints of prompts whose text doesn't go to the
 // session of the pane: that of a subagent, and that of the list of agents, which
@@ -55,7 +65,8 @@ var completion = map[string]*regexp.Regexp{
 
 // findPrompt finds the prompt of an agent on its screen: a box between two
 // rules, with the marker of the agent at its start and the cursor in it. A dialog
-// takes the place of the box or of the cursor.
+// takes the place of the box or of the cursor. A box that takes no input is returned
+// as not found.
 func findPrompt(agent string, screen paneScreen) (agentPrompt, bool) {
 	marker := "❯"
 	if agent == "codex" {
@@ -137,7 +148,9 @@ func findPrompt(agent string, screen paneScreen) (agentPrompt, bool) {
 			// A narrow pane cuts the hint.
 			return len(hint) >= 10 && strings.HasPrefix(known, strings.TrimSuffix(hint, "…"))
 		}
-		return box, !box.empty || slices.ContainsFunc(codexHints, known)
+		box.takesNoInput = strings.HasPrefix(hint, codexSubagentHint) || known(codexSubagentHint) ||
+			slices.ContainsFunc(below, codexSubagent.MatchString)
+		return box, !box.takesNoInput && (!box.empty || slices.ContainsFunc(codexHints, known))
 	}
 
 	elsewhere := claudeOtherHint.MatchString(hint) || strings.HasSuffix(screen.title, "claude agents") ||
@@ -277,13 +290,14 @@ const (
 
 // enterDigest identifies what Enter acts on: the prompt with its text, or a dialog,
 // or the whole screen if a list of completions is open, or neither is recognised
-// from its first line to its last. It is "" for an empty prompt.
+// from its first line to its last. It is "" for an empty prompt, and for a box that
+// takes no input.
 func enterDigest(agent string, screen paneScreen) (digest string, target enterTarget) {
 	box, hasPrompt := findPrompt(agent, screen)
 	_, dialog, hasDialog := findDialog(agent, screen)
 	var shown string
 	switch {
-	case hasPrompt && box.empty:
+	case hasPrompt && box.empty, box.takesNoInput:
 		return "", promptTarget
 	case hasPrompt:
 		target = promptTarget

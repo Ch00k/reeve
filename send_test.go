@@ -263,6 +263,7 @@ func TestRefusedPrompt(t *testing.T) {
 		"a permission prompt of Claude": {"claude", []string{"-dialog"}, nil, agentWaits},
 		"another question of Claude":    {"claude", []string{"-dialog", "-unknown"}, nil, noPrompt},
 		"an approval of Codex":          {"codex", []string{"-dialog"}, nil, agentWaits},
+		"a subagent of Codex":           {"codex", []string{"-subagent"}, nil, noInput},
 		"a question in Claude's list": {"claude", nil, func(t *testing.T, p *promptPane, a agents) {
 			writeSessionFile(t, a.list, claudeList(p.process, talk, "waiting"))
 		}, agentWaits},
@@ -463,6 +464,7 @@ func TestPasteAnyway(t *testing.T) {
 		}, noBracketedPaste, false, nil},
 		"a known prompt":       {"claude", nil, nil, promptKnown, false, nil},
 		"an approval of Codex": {"codex", []string{"-dialog"}, nil, agentWaits, false, nil},
+		"a subagent of Codex":  {"codex", []string{"-subagent", "-draft", "Tidy"}, nil, noInput, false, nil},
 		"another conversation, opened meanwhile": {"claude", []string{"-form"}, func(t *testing.T, _ *promptPane, a agents) {
 			a.changeOnCall(t, 2, "sed -i.old s/"+talk+"/"+fresh+"/ '"+a.list+"'")
 		}, agentChanged, false, []string{`paste "Sort\nthe parts "`}},
