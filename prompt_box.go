@@ -206,9 +206,9 @@ func splitHint(styled string) (typed, hint string) {
 }
 
 // pastePlaceholder matches what the agents show for a long paste, as compactText
-// has it: Claude Code its line breaks, if any, and Codex its length, and a number from
-// the second of the same length on.
-var pastePlaceholder = regexp.MustCompile(`\[Pasted(?:text#\d+(?:\+(\d+)lines)?|Content(\d+)chars)\](?:#\d+)?`)
+// has it: Claude Code its line breaks, if any, and Codex its length, with a number
+// after it from the second of the same length on.
+var pastePlaceholder = regexp.MustCompile(`\[Pasted(?:text#\d+(?:\+(\d+)lines)?\]|Content(\d+)chars\](?:#\d+)?)`)
 
 // shortestPlaceholder is a length below which no agent shows a placeholder for a
 // text without line breaks.

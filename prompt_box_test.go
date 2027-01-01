@@ -298,6 +298,7 @@ func TestPromptHolds(t *testing.T) {
 		{agentPrompt{text: "byweight", cut: true}, false},
 		{agentPrompt{text: whole, more: true}, false},
 		{agentPrompt{text: "[Pastedtext#1+1lines]"}, true},
+		{agentPrompt{text: "[Pastedtext#1+1lines]#2"}, false},
 		{agentPrompt{text: "[Pastedtext#1+3lines]"}, false},
 		{agentPrompt{text: "[Pastedtext#12]"}, false},
 		{agentPrompt{text: "[PastedContent28chars]"}, true},
