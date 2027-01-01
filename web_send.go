@@ -16,6 +16,10 @@ type actionAnswer struct {
 	Arrived bool
 	// ShowsScreen makes the page show the screen of the agent.
 	ShowsScreen bool
+	// PastesAnyway offers to paste the text where no prompt is recognised, and
+	// Enters to press Enter there.
+	PastesAnyway bool
+	Enters       bool
 }
 
 // agentActions routes the actions on agents. One runs at a time, so that two
@@ -54,10 +58,33 @@ func agentActions(mux *http.ServeMux, shared *snapshots) {
 	}
 
 	route("prompt", func(agent shownAgent, r *http.Request) actionAnswer {
-		arrived, err := agent.sendPrompt(r.FormValue("text"))
+		send := agent.sendPrompt
+		if r.FormValue("anyway") != "" {
+			send = agent.pasteAnyway
+		}
+		arrived, err := send(r.FormValue("text"))
 		// The conversation says enough about these.
 		plain := slices.Contains([]error{nil, emptyPrompt, otherAgent, otherConversation, synchronizedPane}, err)
-		return actionAnswer{Note: actionNote(err), Arrived: arrived, ShowsScreen: !plain}
+		answer := actionAnswer{
+			Note:        actionNote(err),
+			Arrived:     arrived,
+			ShowsScreen: !plain,
+			Enters:      errors.Is(err, pastedAnyway) || errors.Is(err, pastedUnseen),
+		}
+		if errors.Is(err, noPrompt) {
+			known, err := hasPasteFlag(agent.pane)
+			if err != nil {
+				log.Print(err)
+			}
+			if answer.PastesAnyway = known; known {
+				answer.Note = actionNote(noKnownPrompt)
+			}
+		}
+		return answer
+	})
+	route("enter", func(agent shownAgent, r *http.Request) actionAnswer {
+		err := agent.pressEnter(r.FormValue("digest"))
+		return actionAnswer{Note: actionNote(err), ShowsScreen: true, Enters: errors.Is(err, screenChanged)}
 	})
 	route("stop", func(agent shownAgent, _ *http.Request) actionAnswer {
 		err := agent.stop()

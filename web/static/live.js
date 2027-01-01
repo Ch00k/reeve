@@ -114,7 +114,8 @@ const fitText = () => {
 };
 elements.text.addEventListener('input', () => {
   keepDraft();
-  answer.replaceChildren();
+  // Enter stays for a text that was pasted anyway.
+  if (!answer.querySelector('[data-enters]')) answer.replaceChildren();
   fitText();
 });
 addEventListener('resize', fitText);

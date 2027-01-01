@@ -27,15 +27,24 @@ const (
 	agentWaits refusal = "Nothing was sent: the agent waits for an answer. Answer it in its terminal."
 	noPrompt   refusal = "Nothing was sent: the screen does not show the prompt of this conversation. " +
 		"Open it in the terminal, then send again."
-	promptInUse refusal = "Nothing was sent: the agent's prompt already has a text. " +
-		"Send or clear it in the terminal, then send yours again."
+	noKnownPrompt refusal = "Nothing was sent: Reeve does not recognise the agent's prompt on the screen. " +
+		"If your text belongs there, paste it anyway. Enter is not pressed."
+	noBracketedPaste refusal = "Nothing was sent: the program on the screen takes no pasted text now. " +
+		"Check the screen before you try again."
 
+	besideDraft refusal = "Enter was not pressed, as the agent's prompt already had a text. " +
+		"Yours now follows it. Check both on the screen, then press Enter."
 	notEntered refusal = "Enter was not pressed, but your text is in the agent's prompt. " +
-		"Check the screen, then send it in the terminal."
+		"Check the screen, then press Enter."
 	notArrived refusal = "Enter was not pressed, as your text does not show in the agent's prompt. " +
 		"Check the screen before you send it again."
 	agentChanged refusal = "Enter was not pressed, as the agent or its conversation changed meanwhile. " +
 		"Check the screen before you send your text again."
+
+	pastedAnyway refusal = "Your text was pasted without Enter. Check the screen, then press Enter."
+	pastedUnseen refusal = "Your text was pasted without Enter, but the screen does not show it. " +
+		"Check the screen before you paste it again."
+	screenChanged refusal = "Enter was not pressed, as the screen changed meanwhile. Check it, then press Enter again."
 )
 
 // shownAgent is an agent as a page showed it. Its session has no id if its
@@ -103,16 +112,23 @@ func (a shownAgent) checkReady(ctx context.Context) (terminalPane, error) {
 	return a.check()
 }
 
+// readScreen reads the screen of the agent. It refuses if Codex waits for an
+// answer there.
+func (a shownAgent) readScreen(name string) (paneScreen, error) {
+	screen, err := readScreen(a.pane)
+	if err == nil && name == "codex" && codexWaitsFor(screen.joined) != "" {
+		err = agentWaits
+	}
+	return screen, err
+}
+
 // awaitPrompt looks at the screen until it shows a prompt that is as wanted, or
 // until the deadline.
 func (a shownAgent) awaitPrompt(name string, deadline time.Time, wanted func(agentPrompt) bool) (agentPrompt, error) {
 	for {
-		screen, err := readScreen(a.pane)
+		screen, err := a.readScreen(name)
 		if err != nil {
 			return agentPrompt{}, err
-		}
-		if name == "codex" && codexWaitsFor(screen.text()) != "" {
-			return agentPrompt{}, agentWaits
 		}
 		if box, found := findPrompt(name, screen); found && wanted(box) {
 			return box, nil
@@ -124,18 +140,15 @@ func (a shownAgent) awaitPrompt(name string, deadline time.Time, wanted func(age
 	}
 }
 
-// awaitEmptyPrompt refuses if the prompt does not show soon or has a text.
-func (a shownAgent) awaitEmptyPrompt(name string) error {
-	box, err := a.awaitPrompt(name, time.Now().Add(promptLimit), func(agentPrompt) bool { return true })
-	if err == nil && !box.empty {
-		return promptInUse
-	}
-	return err
+// awaitAnyPrompt refuses if the prompt does not show soon.
+func (a shownAgent) awaitAnyPrompt(name string) (agentPrompt, error) {
+	return a.awaitPrompt(name, time.Now().Add(promptLimit), func(agentPrompt) bool { return true })
 }
 
-// sendPrompt pastes a text into the empty prompt of an agent and presses Enter
-// once the prompt shows it. It reports whether the text is in the prompt or sent,
-// also if it returns an error.
+// sendPrompt pastes a text into the prompt of an agent and presses Enter once the
+// prompt shows it. If the prompt already has a text, it adds a line with the other
+// one and leaves Enter to the user. It reports whether the text is in the prompt
+// or sent, also if it returns an error.
 func (a shownAgent) sendPrompt(text string) (arrived bool, err error) {
 	if text = cleanPrompt(text); text == "" {
 		return false, emptyPrompt
@@ -147,22 +160,26 @@ func (a shownAgent) sendPrompt(text string) (arrived bool, err error) {
 		return false, err
 	}
 	name := pane.foreground.name
-	if err := a.awaitEmptyPrompt(name); err != nil {
+	if _, err := a.awaitAnyPrompt(name); err != nil {
 		return false, err
 	}
 	// The prompt can have taken a while to show, and these checks take a while too.
 	if _, err := a.checkReady(ctx); err != nil {
 		return false, err
 	}
-	if err := a.awaitEmptyPrompt(name); err != nil {
+	draft, err := a.awaitAnyPrompt(name)
+	if err != nil {
 		return false, err
+	}
+	if !draft.empty {
+		text = "\n" + text
 	}
 
 	deadline := time.Now().Add(enterLimit)
-	if err := pasteText(a.pane, text); err != nil {
+	if err := a.paste(text, unlessPlain); err != nil {
 		return false, err
 	}
-	arrived, err = a.enterPasted(name, text, deadline)
+	arrived, err = a.enterPasted(name, draft, text, deadline)
 	if err != nil {
 		log.Printf("pasted a prompt into pane %s without Enter", a.pane)
 		return arrived, err
@@ -171,10 +188,24 @@ func (a shownAgent) sendPrompt(text string) (arrived bool, err error) {
 	return true, nil
 }
 
-// enterPasted presses Enter if the prompt shows the pasted text, and the agent and
-// its conversation are still the same, before the deadline.
-func (a shownAgent) enterPasted(name, text string, deadline time.Time) (arrived bool, err error) {
-	holds := func(box agentPrompt) bool { return box.holds(text) }
+// paste is pasteText that refuses if the condition did not hold.
+func (a shownAgent) paste(text, condition string) error {
+	pasted, err := pasteText(a.pane, text, condition)
+	if err == nil && !pasted {
+		return noBracketedPaste
+	}
+	return err
+}
+
+// enterPasted presses Enter if the prompt was empty and shows the pasted text, and
+// the agent and its conversation are still the same, before the deadline.
+func (a shownAgent) enterPasted(
+	name string,
+	draft agentPrompt,
+	text string,
+	deadline time.Time,
+) (arrived bool, err error) {
+	holds := func(box agentPrompt) bool { return box.holds(draft, text) }
 	awaitText := func(deadline time.Time) error {
 		_, err := a.awaitPrompt(name, deadline, holds)
 		if errors.As(err, new(refusal)) {
@@ -184,6 +215,9 @@ func (a shownAgent) enterPasted(name, text string, deadline time.Time) (arrived 
 	}
 	if err := awaitText(deadline); err != nil {
 		return false, err
+	}
+	if !draft.empty {
+		return true, besideDraft
 	}
 	// The text can be gone again since it showed.
 	withoutEnter := func() (bool, error) {
@@ -214,6 +248,87 @@ func (a shownAgent) enterPasted(name, text string, deadline time.Time) (arrived 
 		return false, err
 	}
 	return true, nil
+}
+
+// pasteAnyway pastes a text without Enter wherever the cursor of the agent is, if
+// tmux knows that the program there marks a paste. It reports whether the screen
+// shows the text. Its error is never nil, and says what to do next.
+func (a shownAgent) pasteAnyway(text string) (arrived bool, err error) {
+	if text = cleanPrompt(text); text == "" {
+		return false, emptyPrompt
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
+	defer cancel()
+	pane, err := a.checkReady(ctx)
+	if err != nil {
+		return false, err
+	}
+	name := pane.foreground.name
+	before, err := a.readScreen(name)
+	if err != nil {
+		return false, err
+	}
+
+	if err := a.paste(text, ifBracketed); err != nil {
+		return false, err
+	}
+	log.Printf("pasted a prompt into pane %s without Enter", a.pane)
+	shown, err := a.awaitScreen(func(screen paneScreen) bool {
+		return screen.countPasted(text) > before.countPasted(text)
+	})
+	if err != nil {
+		return false, err
+	}
+	if !shown {
+		return false, pastedUnseen
+	}
+	return true, pastedAnyway
+}
+
+// awaitScreen looks at the screen until it is as wanted, and reports whether it was
+// before promptLimit.
+func (a shownAgent) awaitScreen(wanted func(paneScreen) bool) (bool, error) {
+	for deadline := time.Now().Add(promptLimit); ; time.Sleep(20 * time.Millisecond) {
+		screen, err := readScreen(a.pane)
+		if err != nil || wanted(screen) {
+			return err == nil, err
+		}
+		if time.Now().After(deadline) {
+			return false, nil
+		}
+	}
+}
+
+// pressEnter presses Enter if it still acts on what the page showed, by the digest
+// of enterDigest. It waits a while for the screen to change, so that a second Enter
+// right after it is refused.
+func (a shownAgent) pressEnter(digest string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
+	defer cancel()
+	pane, err := a.checkReady(ctx)
+	if err != nil {
+		return err
+	}
+	name := pane.foreground.name
+	changed := func(screen paneScreen) bool {
+		current, _ := enterDigest(name, screen)
+		return current == "" || current != digest
+	}
+	screen, err := a.readScreen(name)
+	if err != nil {
+		return err
+	}
+	if changed(screen) {
+		return screenChanged
+	}
+	if err := pressKey(a.pane, "Enter"); err != nil {
+		return err
+	}
+	log.Printf("pressed Enter in pane %s", a.pane)
+
+	// The agent can end on Enter, and its pane with it.
+	_, _ = a.awaitScreen(changed)
+	return nil
 }
 
 // stop presses Escape, with which both agents stop their work or close a dialog.

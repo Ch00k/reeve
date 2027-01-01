@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -97,6 +98,62 @@ func requireOwnBuffer(t *testing.T) {
 	}
 }
 
+// hidePasteFlag gives the test a tmux that does not know whether a program asks
+// for bracketed paste, as before tmux 3.7.
+func hidePasteFlag(t *testing.T) {
+	t.Helper()
+	tmux, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	script := fmt.Sprintf(`#!/bin/sh
+for arg; do
+	shift
+	set -- "$@" "$(printf '%%s' "$arg" | sed s/bracket_paste_flag/unknown_flag/g)"
+done
+exec '%s' "$@"
+`, tmux)
+	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// requirePasteFlag skips a test that needs a tmux from 3.7 on.
+func (p promptPane) requirePasteFlag(t *testing.T) {
+	t.Helper()
+	known, err := hasPasteFlag(p.pane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !known {
+		t.Skip("this tmux does not know whether a program asks for bracketed paste")
+	}
+}
+
+// stopMarkingPastes turns off bracketed paste, as the agent does when it ends.
+func (p promptPane) stopMarkingPastes(t *testing.T) {
+	t.Helper()
+	if err := os.WriteFile(findPane(t, p.pane).terminal, []byte("\x1b[?2004l"), 0); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the end of bracketed paste", func() bool {
+		return runTmux(t, "display-message", "-p", "-t", p.pane, pasteFlag) == "0"
+	})
+}
+
+// digest returns what the page sends along with Enter.
+func (p promptPane) digest(t *testing.T, agent string) string {
+	t.Helper()
+	screen, err := readScreen(p.pane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, _ := enterDigest(agent, screen)
+	return digest
+}
+
 // showConversation gives the agent the conversation "talk", as its page knows it.
 func (p *promptPane) showConversation(t *testing.T, a agents, codex bool) {
 	t.Helper()
@@ -129,8 +186,8 @@ func claudeList(process int, session, status string) string {
 }
 
 // TestSendPrompt sends a prompt as one message with its line breaks, and presses
-// Enter once it shows: to both agents, in copy mode, while output streams, and to
-// a program without bracketed paste.
+// Enter once it shows: to both agents, in copy mode, while output streams, and,
+// where tmux can't tell, to a program without bracketed paste.
 func TestSendPrompt(t *testing.T) {
 	waitLongForPrompt(t)
 	const text = "  Sort the parts:\n- by size\r\n- by weight\x1b[201~\n"
@@ -149,6 +206,10 @@ func TestSendPrompt(t *testing.T) {
 		t.Run(title, func(t *testing.T) {
 			p := startPrompt(t, test.agent, test.flags...)
 			p.showConversation(t, installAgents(t), test.agent == "codex")
+			isPlain := slices.Contains(test.flags, "-plain")
+			if isPlain {
+				hidePasteFlag(t)
+			}
 			if test.copyMode {
 				runTmux(t, "copy-mode", "-t", p.pane)
 			}
@@ -157,7 +218,7 @@ func TestSendPrompt(t *testing.T) {
 			if arrived, err := p.sendPrompt(text); err != nil || !arrived {
 				t.Errorf("arrived %t, error %v", arrived, err)
 			}
-			if test.flags != nil && test.flags[0] == "-plain" {
+			if isPlain {
 				runTmux(t, "send-keys", "-t", p.pane, "Escape")
 				waitFor(t, "the message", func() bool {
 					data, err := os.ReadFile(p.record)
@@ -180,8 +241,8 @@ func TestSendPrompt(t *testing.T) {
 	}
 }
 
-// TestRefusedPrompt pastes nothing if the prompt has a draft, a dialog has its
-// place, the agent waits or is another one by now, or the pane passes its input on.
+// TestRefusedPrompt pastes nothing if a dialog has the place of the prompt, the
+// agent waits or is another one by now, or the pane passes its input on.
 func TestRefusedPrompt(t *testing.T) {
 	for title, test := range map[string]struct {
 		agent  string
@@ -189,8 +250,6 @@ func TestRefusedPrompt(t *testing.T) {
 		change func(*testing.T, *promptPane, agents)
 		want   error
 	}{
-		"a draft while output streams":  {"claude", []string{"-draft", "Sort", "-streams"}, nil, promptInUse},
-		"a draft in Codex":              {"codex", []string{"-draft", "Sort"}, nil, promptInUse},
 		"a permission prompt of Claude": {"claude", []string{"-dialog"}, nil, noPrompt},
 		"an approval of Codex":          {"codex", []string{"-dialog"}, nil, agentWaits},
 		"a question in Claude's list": {"claude", nil, func(t *testing.T, p *promptPane, a agents) {
@@ -251,22 +310,14 @@ func TestRefusedPrompt(t *testing.T) {
 		other.requireEvents(t)
 	})
 
-	t.Run("a draft started meanwhile", func(t *testing.T) {
-		p := startPrompt(t, "claude", "-plain")
-		a := installAgents(t)
-		p.showConversation(t, a, false)
-		a.changeOnCall(
-			t,
-			2,
-			"tmux send-keys -t %0 -l Tidy; until tmux capture-pane -p -t %0 | grep Tidy; do sleep 0.01; done >&2",
-		)
-		if arrived, err := p.sendPrompt("Sort"); arrived || !errors.Is(err, promptInUse) {
+	t.Run("a program that stopped to mark pastes", func(t *testing.T) {
+		p := startPrompt(t, "claude")
+		p.requirePasteFlag(t)
+		p.stopMarkingPastes(t)
+		if arrived, err := p.sendPrompt("Sort\nthe parts"); arrived || !errors.Is(err, noBracketedPaste) {
 			t.Errorf("arrived %t, error %v", arrived, err)
 		}
-		if data, err := os.ReadFile(p.record); err != nil || string(data) != "paste \"Tidy\"\n" {
-			t.Errorf("events %s, error %v", data, err)
-		}
-		requireOwnBuffer(t)
+		p.requireEvents(t)
 	})
 
 	t.Run("a list that fails", func(t *testing.T) {
@@ -280,6 +331,227 @@ func TestRefusedPrompt(t *testing.T) {
 			t.Errorf("arrived %t, error %v", arrived, err)
 		}
 		p.requireEvents(t)
+	})
+}
+
+// TestPromptWithDraft pastes after the text that the prompt has already, and
+// presses no Enter, also while output streams. Enter on the page then sends both.
+func TestPromptWithDraft(t *testing.T) {
+	waitLongForPrompt(t)
+	for _, agent := range []string{"claude", "codex"} {
+		t.Run(agent, func(t *testing.T) {
+			p := startPrompt(t, agent, "-draft", "Sort", "-streams")
+			p.showConversation(t, installAgents(t), agent == "codex")
+			logged := captureLog(t)
+
+			if arrived, err := p.sendPrompt("the parts"); !arrived || !errors.Is(err, besideDraft) {
+				t.Errorf("arrived %t, error %v", arrived, err)
+			}
+			if err := p.pressEnter(p.digest(t, agent)); err != nil {
+				t.Errorf("Enter: %v", err)
+			}
+			p.requireEvents(t, `paste "\nthe parts "`, `enter "Sort\nthe parts"`)
+			want := "pasted a prompt into pane %0 without Enter\n"
+			if text := logged.String(); !strings.Contains(text, want) ||
+				!strings.HasSuffix(text, "pressed Enter in pane %0\n") || strings.Contains(text, "parts") {
+				t.Errorf("logged %q", text)
+			}
+		})
+	}
+
+	t.Run("a paste that is ignored", func(t *testing.T) {
+		enterLimit = 100 * time.Millisecond
+		p := startPrompt(t, "claude", "-draft", "Sort", "-on-paste", "swallow")
+		captureLog(t)
+		if arrived, err := p.sendPrompt("Sort"); arrived || !errors.Is(err, notArrived) {
+			t.Errorf("arrived %t, error %v", arrived, err)
+		}
+		p.requireEvents(t, `paste "\nSort "`)
+	})
+
+	t.Run("a draft started meanwhile", func(t *testing.T) {
+		p := startPrompt(t, "claude")
+		a := installAgents(t)
+		p.showConversation(t, a, false)
+		a.changeOnCall(
+			t,
+			2,
+			"tmux set-buffer -b desk Tidy \\; paste-buffer -d -p -b desk -t %0; until tmux capture-pane -p -t %0 | grep Tidy; do sleep 0.01; done >&2",
+		)
+		captureLog(t)
+		if arrived, err := p.sendPrompt("Sort"); !arrived || !errors.Is(err, besideDraft) {
+			t.Errorf("arrived %t, error %v", arrived, err)
+		}
+		p.requireEvents(t, `paste "Tidy"`, `paste "\nSort "`)
+	})
+}
+
+// TestPasteAnyway pastes where no prompt is recognised, without Enter, and only if
+// tmux knows that the program marks a paste and the agent does not wait.
+func TestPasteAnyway(t *testing.T) {
+	for title, test := range map[string]struct {
+		agent   string
+		flags   []string
+		change  func(*testing.T, *promptPane, agents)
+		want    error
+		arrived bool
+		events  []string
+	}{
+		"a form": {"claude", []string{"-form"}, nil, pastedAnyway, true, []string{`paste "Sort\nthe parts "`}},
+		"a form of Codex while output streams": {
+			"codex", []string{"-form", "-streams"}, nil, pastedAnyway, true, []string{`paste "Sort\nthe parts "`},
+		},
+		"copy mode": {"claude", []string{"-form"}, func(t *testing.T, p *promptPane, _ agents) {
+			runTmux(t, "copy-mode", "-t", p.pane)
+		}, pastedAnyway, true, []string{`paste "Sort\nthe parts "`}},
+		"a form that has the same text already": {
+			"claude", []string{"-form", "-draft", "Sort\nthe parts", "-on-paste", "swallow"},
+			nil, pastedUnseen, false, []string{`paste "Sort\nthe parts "`},
+		},
+		"a dialog that takes no text": {
+			"claude", []string{"-dialog"}, nil, pastedUnseen, false, []string{`paste "Sort\nthe parts "`},
+		},
+		"a program that stopped to mark pastes": {"claude", []string{"-form"}, func(t *testing.T, p *promptPane, _ agents) {
+			p.stopMarkingPastes(t)
+		}, noBracketedPaste, false, nil},
+		"an approval of Codex": {"codex", []string{"-dialog"}, nil, agentWaits, false, nil},
+		"a question in Claude's list": {"claude", []string{"-form"}, func(t *testing.T, p *promptPane, a agents) {
+			writeSessionFile(t, a.list, claudeList(p.process, talk, "waiting"))
+		}, agentWaits, false, nil},
+		"another process": {"claude", []string{"-form"}, func(_ *testing.T, p *promptPane, _ agents) {
+			p.process++
+			p.session = Session{}
+		}, otherAgent, false, nil},
+	} {
+		t.Run(title, func(t *testing.T) {
+			if test.arrived {
+				waitLongForPrompt(t)
+			}
+			p := startPrompt(t, test.agent, test.flags...)
+			p.requirePasteFlag(t)
+			a := installAgents(t)
+			p.showConversation(t, a, test.agent == "codex")
+			shown := p
+			if test.change != nil {
+				test.change(t, &shown, a)
+			}
+			logged := captureLog(t)
+
+			arrived, err := shown.pasteAnyway("Sort\nthe parts")
+			if arrived != test.arrived || !errors.Is(err, test.want) {
+				t.Errorf("arrived %t, error %v, want %t, %v", arrived, err, test.arrived, test.want)
+			}
+			p.requireEvents(t, test.events...)
+			if test.events != nil != (logged.String() != "") || strings.Contains(logged.String(), "parts") {
+				t.Errorf("logged %q", logged)
+			}
+		})
+	}
+
+	t.Run("a tmux that can't tell", func(t *testing.T) {
+		p := startPrompt(t, "claude", "-form")
+		hidePasteFlag(t)
+		if known, err := hasPasteFlag(p.pane); known || err != nil {
+			t.Errorf("knows the flag: %t, error %v", known, err)
+		}
+		if arrived, err := p.pasteAnyway("Sort"); arrived || !errors.Is(err, noBracketedPaste) {
+			t.Errorf("arrived %t, error %v", arrived, err)
+		}
+		p.requireEvents(t)
+	})
+
+	t.Run("nothing to paste", func(t *testing.T) {
+		if arrived, err := (shownAgent{}).pasteAnyway("\n"); arrived || !errors.Is(err, emptyPrompt) {
+			t.Errorf("arrived %t, error %v", arrived, err)
+		}
+	})
+}
+
+// TestPressEnter presses Enter only while the screen has what the digest stands
+// for: the prompt with its text, or the whole screen without a known prompt. Right
+// after it, the same digest is refused.
+func TestPressEnter(t *testing.T) {
+	const sort = `enter "Sort"`
+	changeScreen := func(agent, text string) func(*testing.T, *promptPane, agents) {
+		return func(t *testing.T, p *promptPane, _ agents) {
+			before := p.digest(t, agent)
+			if text != "" {
+				runTmux(t, "set-buffer", "-b", "desk", text)
+				runTmux(t, "paste-buffer", "-d", "-p", "-b", "desk", "-t", p.pane)
+			}
+			waitFor(t, "another screen", func() bool { return p.digest(t, agent) != before })
+		}
+	}
+	for title, test := range map[string]struct {
+		agent  string
+		flags  []string
+		change func(*testing.T, *promptPane, agents)
+		want   error
+		events []string
+	}{
+		"a draft while output streams": {"claude", []string{"-draft", "Sort", "-streams"}, nil, nil, []string{sort}},
+		"a draft in Codex":             {"codex", []string{"-draft", "Sort"}, nil, nil, []string{sort}},
+		"a form":                       {"claude", []string{"-draft", "Sort", "-form"}, nil, nil, []string{sort}},
+		"copy mode": {"claude", []string{"-draft", "Sort"}, func(t *testing.T, p *promptPane, _ agents) {
+			runTmux(t, "copy-mode", "-t", p.pane)
+		}, nil, []string{sort}},
+		"an empty prompt": {"claude", nil, nil, screenChanged, nil},
+		"another text": {
+			"claude", []string{"-draft", "Sort"}, changeScreen("claude", " all"),
+			screenChanged, []string{`paste " all"`},
+		},
+		"a form while output streams": {
+			"codex", []string{"-draft", "Sort", "-form", "-streams"}, changeScreen("codex", ""), screenChanged, nil,
+		},
+		"an approval of Codex": {"codex", []string{"-dialog"}, nil, agentWaits, nil},
+		"a question in Claude's list": {"claude", []string{"-draft", "Sort"}, func(t *testing.T, p *promptPane, a agents) {
+			writeSessionFile(t, a.list, claudeList(p.process, talk, "waiting"))
+		}, agentWaits, nil},
+		"another conversation": {"claude", []string{"-draft", "Sort"}, func(t *testing.T, p *promptPane, a agents) {
+			writeSessionFile(t, a.list, claudeList(p.process, fresh, "idle"))
+		}, otherConversation, nil},
+		"another process": {"codex", []string{"-draft", "Sort"}, func(_ *testing.T, p *promptPane, _ agents) {
+			p.process++
+		}, otherAgent, nil},
+	} {
+		t.Run(title, func(t *testing.T) {
+			waitLongForPrompt(t)
+			p := startPrompt(t, test.agent, test.flags...)
+			a := installAgents(t)
+			p.showConversation(t, a, test.agent == "codex")
+			digest := p.digest(t, test.agent)
+			shown := p
+			if test.change != nil {
+				test.change(t, &shown, a)
+			}
+			logged := captureLog(t)
+
+			if err := shown.pressEnter(digest); !errors.Is(err, test.want) {
+				t.Errorf("error %v, want %v", err, test.want)
+			}
+			if test.want == nil {
+				if err := shown.pressEnter(digest); !errors.Is(err, screenChanged) {
+					t.Errorf("a second Enter: error %v", err)
+				}
+				if got, want := logged.String(), "pressed Enter in pane %0\n"; !strings.HasSuffix(got, want) ||
+					strings.Count(got, "\n") != 1 {
+					t.Errorf("logged %q, want %q once", got, want)
+				}
+			} else if logged.Len() > 0 {
+				t.Errorf("logged %q, want nothing", logged)
+			}
+			p.requireEvents(t, test.events...)
+		})
+	}
+
+	t.Run("an agent that ends", func(t *testing.T) {
+		waitLongForPrompt(t)
+		p := startPrompt(t, "claude", "-draft", "/exit")
+		captureLog(t)
+		if err := p.pressEnter(p.digest(t, "claude")); err != nil {
+			t.Errorf("error %v", err)
+		}
+		waitFor(t, "the end of the pane", func() bool { return len(listSessions(t)) == 0 })
 	})
 }
 
@@ -385,14 +657,19 @@ func TestFailedPaste(t *testing.T) {
 	startTmux(t, "cat")
 	runTmux(t, "set-buffer", "-b", "mine", "a buffer of the user")
 	logged := captureLog(t)
-	if err := pasteText("%99", "Sort the parts"); err == nil || strings.Contains(err.Error(), "parts") {
-		t.Errorf("error %v", err)
+	if pasted, err := pasteText("%99", "Sort the parts", "1"); pasted || err == nil ||
+		strings.Contains(err.Error(), "parts") {
+		t.Errorf("pasted %t, error %v", pasted, err)
+	}
+	requireOwnBuffer(t)
+	if pasted, err := pasteText("%0", "Sort the parts", "0"); pasted || err != nil {
+		t.Errorf("without its condition: pasted %t, error %v", pasted, err)
 	}
 	requireOwnBuffer(t)
 
 	// Without a server, there is no buffer either.
 	runTmux(t, "kill-server")
-	if err := pasteText("%0", "Sort the parts"); err == nil {
+	if _, err := pasteText("%0", "Sort the parts", "1"); err == nil {
 		t.Error("no error without a server")
 	}
 	if logged.Len() > 0 {
@@ -462,11 +739,11 @@ func TestStop(t *testing.T) {
 }
 
 // post sends a form to the local web mode.
-func post(shared *snapshots, path string, form url.Values) *httptest.ResponseRecorder {
+func post(web http.Handler, path string, form url.Values) *httptest.ResponseRecorder {
 	r := httptest.NewRequest("POST", "http://localhost"+path, strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
-	localWeb(shared).ServeHTTP(w, r)
+	web.ServeHTTP(w, r)
 	return w
 }
 
@@ -495,7 +772,7 @@ func TestActionsPage(t *testing.T) {
 
 	require := func(action, conversation, text, want string) {
 		t.Helper()
-		w := post(shared, "/panes/0/"+action, url.Values{
+		w := post(localWeb(shared), "/panes/0/"+action, url.Values{
 			"process": {process}, "conversation": {conversation}, "text": {text},
 		})
 		if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != want {
@@ -544,7 +821,94 @@ func TestActionsPage(t *testing.T) {
 	require("stop", talk, "", `<p class="note">`+string(otherConversation)+`</p>`)
 	process = "1"
 	require("stop", talk, "", `<p class="note">`+string(otherAgent)+`</p>`)
-	if w := post(shared, "/panes/0/stop", nil); w.Code != http.StatusBadRequest {
+	if w := post(localWeb(shared), "/panes/0/stop", nil); w.Code != http.StatusBadRequest {
 		t.Errorf("without a process: status %d", w.Code)
+	}
+}
+
+// TestEnterPage offers Paste anyway where no prompt is recognised and tmux can tell
+// that it is safe, and has a digest for Enter in the screen that it shows. Of two
+// requests for Enter at once, as by a double tap, only one presses it.
+func TestEnterPage(t *testing.T) {
+	waitLongForPrompt(t)
+	p := startPrompt(t, "claude", "-form")
+	p.showConversation(t, installAgents(t), false)
+	captureLog(t)
+	shared := &snapshots{}
+	web := localWeb(shared)
+	send := func(action, digest, anyway string) string {
+		t.Helper()
+		w := post(web, "/panes/0/"+action, url.Values{
+			"process": {strconv.Itoa(p.process)}, "conversation": {talk},
+			"text": {"Sort"}, "anyway": {anyway}, "digest": {digest},
+		})
+		if w.Code != http.StatusOK {
+			t.Errorf("%s: status %d", action, w.Code)
+		}
+		return strings.TrimSpace(w.Body.String())
+	}
+	require := func(got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("answer %s, want %s", got, want)
+		}
+	}
+	note := func(attributes string, text refusal) string {
+		return `<p class="note"` + attributes + `>` + strings.ReplaceAll(string(text), "'", "&#39;") + `</p>`
+	}
+
+	enterLimit, promptLimit = 100*time.Millisecond, 100*time.Millisecond
+	t.Run("a tmux that can't tell", func(t *testing.T) {
+		hidePasteFlag(t)
+		require(send("prompt", "", ""), note(" data-shows-screen", noPrompt))
+	})
+	p.requirePasteFlag(t)
+	require(send("prompt", "", ""), note(" data-shows-screen data-pastes-anyway", noKnownPrompt))
+	waitLongForPrompt(t)
+	require(send("prompt", "", "true"), note(" data-arrived data-shows-screen data-enters", pastedAnyway))
+
+	if page := get(shared, "/panes/0").Body.String(); strings.Contains(page, `id="digest"`) {
+		t.Errorf("a digest without the screen: %s", page)
+	}
+	page := get(shared, "/panes/0?view=screen").Body.String()
+	requireInOrder(
+		t,
+		page,
+		"&gt; Sort",
+		`id="digest" name="digest" value="`+p.digest(t, "claude")+`" data-lacks-prompt>`,
+		`hx-post="/panes/0/enter" hx-include="#process, #conversation, #digest"`,
+	)
+	changed := note(" data-shows-screen data-enters", screenChanged)
+	require(send("enter", "another", ""), changed)
+
+	digest := p.digest(t, "claude")
+	answers := make(chan string, 2)
+	for range cap(answers) {
+		go func() { answers <- send("enter", digest, "") }()
+	}
+	got := []string{<-answers, <-answers}
+	slices.Sort(got)
+	if want := []string{changed, `<p class="note" data-shows-screen hidden></p>`}; !slices.Equal(got, want) {
+		t.Errorf("answers %q, want %q", got, want)
+	}
+	p.requireEvents(t, `paste "Sort "`, `enter "Sort"`)
+}
+
+// TestDraftPage has a digest for Enter while the prompt has a text, and none while
+// it is empty.
+func TestDraftPage(t *testing.T) {
+	waitLongForPrompt(t)
+	p := startPrompt(t, "claude", "-draft", "Sort")
+	p.showConversation(t, installAgents(t), false)
+	captureLog(t)
+	shared := &snapshots{}
+
+	page := get(shared, "/panes/0?view=screen").Body.String()
+	requireInOrder(t, page, `id="digest" name="digest" value="`+p.digest(t, "claude")+`">`)
+	if err := p.pressEnter(p.digest(t, "claude")); err != nil {
+		t.Errorf("error %v", err)
+	}
+	if page := get(shared, "/panes/0?view=screen").Body.String(); strings.Contains(page, `id="digest"`) {
+		t.Errorf("a digest for an empty prompt: %s", page)
 	}
 }

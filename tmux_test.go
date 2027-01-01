@@ -314,7 +314,8 @@ func TestParseTmuxSessionsRejectsMalformedOutput(t *testing.T) {
 }
 
 // TestCapturePane reads a screen with accents and a line that tmux wrapped,
-// also while the pane is in copy mode and without a UTF-8 locale.
+// also while the pane is in copy mode and without a UTF-8 locale. readScreen
+// returns the same next to the lines as they show.
 func TestCapturePane(t *testing.T) {
 	t.Setenv("LC_ALL", "C")
 	long := strings.Repeat("déjà vu ", 20) + "fin"
@@ -334,6 +335,10 @@ func TestCapturePane(t *testing.T) {
 	runTmux(t, "copy-mode", "-t", pane)
 	if behind, err := capturePane(pane); err != nil || behind != screen {
 		t.Errorf("in copy mode: %q, %v", behind, err)
+	}
+	if read, err := readScreen(pane); err != nil || read.joined != screen || len(read.rows) != 30 ||
+		read.rows[0]+read.rows[1] != long || read.rows[2] != "│ box │" || read.cursorRow != 3 {
+		t.Errorf("read %+v, %v", read, err)
 	}
 	if _, err := capturePane("%99"); err == nil || !strings.Contains(err.Error(), "can't find pane") {
 		t.Errorf("missing pane: %v", err)

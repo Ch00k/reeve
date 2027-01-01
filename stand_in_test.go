@@ -36,6 +36,7 @@ func runPrompt(args []string) {
 	draft := flags.String("draft", "", "a `text` that is in the prompt already")
 	streams := flags.Bool("streams", false, "add a line of output every 50 milliseconds")
 	plain := flags.Bool("plain", false, "leave bracketed paste off")
+	form := flags.Bool("form", false, "ask for the text in a place that is not the box")
 	dialog := flags.Bool("dialog", false, "show a permission prompt in place of the box")
 	onPaste := flags.String("on-paste", "", "swallow, hide, late, dialog or exit")
 	then := flags.String("then", "", "a shell `command` to run before a paste shows")
@@ -61,7 +62,7 @@ func runPrompt(args []string) {
 	draw := func() {
 		mu.Lock()
 		defer mu.Unlock()
-		drawPrompt(text, *dialog, lines)
+		drawPrompt(text, *dialog, *form, lines)
 	}
 	change := func(to string) {
 		mu.Lock()
@@ -150,6 +151,9 @@ func runPrompt(args []string) {
 			switch {
 			case keys == "\r":
 				log("enter", text)
+				if text == "/exit" {
+					return
+				}
 				change("")
 			case keys == "\x15":
 				log("clear", text)
@@ -169,8 +173,8 @@ func runPrompt(args []string) {
 }
 
 // drawPrompt draws the screen of an agent in one go: its output, and the box with
-// the prompt or a dialog.
-func drawPrompt(text string, dialog bool, lines int) {
+// the prompt, a dialog or a form.
+func drawPrompt(text string, dialog, form bool, lines int) {
 	size, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ)
 	if err != nil {
 		panic(err)
@@ -185,9 +189,12 @@ func drawPrompt(text string, dialog bool, lines int) {
 	for i := max(1, lines-5); i <= lines; i++ {
 		fmt.Fprintf(&screen, "Sorted %d parts\n", i)
 	}
-	if dialog {
+	switch {
+	case dialog:
 		screen.WriteString(permission)
-	} else {
+	case form:
+		fmt.Fprintf(&screen, "  ? for shortcuts\n\n  Name of the list:\n  > %s", text)
+	default:
 		rule := strings.Repeat("─", int(size.Col))
 		if text != "" {
 			hint = ""

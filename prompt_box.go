@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -24,6 +26,8 @@ type agentPrompt struct {
 	cut bool
 	// more is set if typed text follows the cursor.
 	more bool
+	// shown is the whole box as it shows, or "" if its first line does not.
+	shown string
 	// completes is set while a list of completions is open, from which Enter
 	// would take one.
 	completes bool
@@ -42,8 +46,11 @@ var claudeOtherHint = regexp.MustCompile(`^(?:Message @|describe a task for a ne
 // prompt while the screen shows a subagent.
 var claudeOtherAgent = regexp.MustCompile(`^(?:❯ |  )◯ main\b`)
 
-// claudeCompletion matches the selected row in a list of completions.
-var claudeCompletion = regexp.MustCompile(`^ +❯ `)
+// completion matches the selected row in a list of completions, by agent.
+var completion = map[string]*regexp.Regexp{
+	"claude": regexp.MustCompile(`^ +❯ `),
+	"codex":  regexp.MustCompile(`^› `),
+}
 
 // findPrompt finds the prompt of an agent on its screen: a box between two
 // rules, with the marker of the agent at its start and the cursor in it. A dialog
@@ -92,6 +99,9 @@ func findPrompt(agent string, screen paneScreen) (agentPrompt, bool) {
 	}
 
 	box := agentPrompt{cut: end-first >= 3}
+	if hasMarker {
+		box.shown = strings.Join(rows[first:end], "\n")
+	}
 	content := slices.Clone(screen.rows[first:end])
 	if hasMarker {
 		content[0] = strings.Replace(content[0], start, " ", 1)
@@ -108,6 +118,12 @@ func findPrompt(agent string, screen paneScreen) (agentPrompt, bool) {
 		box.text = "!" + box.text
 	}
 
+	below := rows[end+1:]
+	box.completes = slices.ContainsFunc(below, completion[agent].MatchString)
+	for i := top - 1; at(i) != ""; i-- {
+		box.completes = box.completes || completion[agent].MatchString(at(i))
+	}
+
 	if agent == "codex" {
 		known := func(known string) bool {
 			// A narrow pane cuts the hint.
@@ -116,11 +132,6 @@ func findPrompt(agent string, screen paneScreen) (agentPrompt, bool) {
 		return box, !box.empty || slices.ContainsFunc(codexHints, known)
 	}
 
-	below := rows[end+1:]
-	box.completes = slices.ContainsFunc(below, claudeCompletion.MatchString)
-	for i := top - 1; at(i) != ""; i-- {
-		box.completes = box.completes || claudeCompletion.MatchString(at(i))
-	}
 	elsewhere := claudeOtherHint.MatchString(hint) || strings.HasSuffix(screen.title, "claude agents") ||
 		slices.ContainsFunc(below, claudeOtherAgent.MatchString)
 	return box, !elsewhere
@@ -188,33 +199,78 @@ func splitHint(styled string) (typed, hint string) {
 
 // pastePlaceholder matches what the agents show for a long paste, as compactText
 // has it: Claude Code its line breaks, if any, and Codex its length.
-var pastePlaceholder = regexp.MustCompile(`^\[Pasted(?:text#\d+(?:\+(\d+)lines)?|Content(\d+)chars)\]$`)
+var pastePlaceholder = regexp.MustCompile(`\[Pasted(?:text#\d+(?:\+(\d+)lines)?|Content(\d+)chars)\]`)
 
 // shortestPlaceholder is a length below which no agent shows a placeholder for a
 // text without line breaks.
 const shortestPlaceholder = 200
 
-// holds reports whether the box shows a text that was pasted into it while it was
-// empty, and nothing else.
-func (b agentPrompt) holds(text string) bool {
-	if b.more {
+// holds reports whether the box shows a text that was pasted into it, after the
+// draft that it had before, and nothing else.
+func (b agentPrompt) holds(draft agentPrompt, text string) bool {
+	if b.more != draft.more || b.text == draft.text {
 		return false
 	}
-	want := compactText(text)
+	want := compactText(draft.text + text)
 	if b.text == want {
 		return true
 	}
-	if match := pastePlaceholder.FindStringSubmatch(b.text); match != nil {
-		length, breaks := utf8.RuneCountInString(text), strings.Count(text, "\n")
-		switch {
-		case match[2] != "":
-			return match[2] == strconv.Itoa(length)
-		case match[1] != "":
-			return match[1] == strconv.Itoa(breaks)
-		}
-		return breaks == 0 && length >= shortestPlaceholder
+	if before, found := cutPlaceholder(b.text, text); found {
+		return before == draft.text || b.cut && strings.HasSuffix(draft.text, before)
 	}
 	return b.cut && b.text != "" && strings.HasSuffix(want, b.text)
+}
+
+// cutPlaceholder returns what a compact text has before the placeholder of a paste
+// at its end.
+func cutPlaceholder(shown, pasted string) (before string, found bool) {
+	matches := pastePlaceholder.FindAllStringSubmatchIndex(shown, -1)
+	if len(matches) == 0 {
+		return "", false
+	}
+	last := matches[len(matches)-1]
+	return shown[:last[0]], last[1] == len(shown) && standsFor(shown, last, pasted)
+}
+
+// standsFor reports whether a match of pastePlaceholder in a text can be that of
+// what was pasted.
+func standsFor(shown string, match []int, pasted string) bool {
+	length, breaks := utf8.RuneCountInString(pasted), strings.Count(pasted, "\n")
+	switch {
+	case match[4] >= 0:
+		return shown[match[4]:match[5]] == strconv.Itoa(length)
+	case match[2] >= 0:
+		return shown[match[2]:match[3]] == strconv.Itoa(breaks)
+	}
+	return breaks == 0 && length >= shortestPlaceholder
+}
+
+// countPasted returns how often a screen shows a pasted text or its placeholder,
+// wherever that is.
+func (s paneScreen) countPasted(text string) int {
+	shown := compactText(s.text())
+	count := strings.Count(shown, compactText(text))
+	for _, match := range pastePlaceholder.FindAllStringSubmatchIndex(shown, -1) {
+		if standsFor(shown, match, text) {
+			count++
+		}
+	}
+	return count
+}
+
+// enterDigest identifies what Enter acts on: the prompt with its text, or the whole
+// screen if a list of completions is open, or the prompt is not recognised or does
+// not show from its first line. It is "" for an empty prompt.
+func enterDigest(agent string, screen paneScreen) (digest string, hasPrompt bool) {
+	box, found := findPrompt(agent, screen)
+	if box.empty && found {
+		return "", true
+	}
+	target := "prompt\n" + box.shown
+	if !found || box.completes || box.shown == "" {
+		target = fmt.Sprintf("screen %d %d\n%s", screen.cursorRow, screen.cursorColumn, strings.Join(screen.rows, "\n"))
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(target))), found
 }
 
 // compactText removes white space and invisible characters, and composes letters

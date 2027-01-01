@@ -82,6 +82,10 @@ type panePart struct {
 	Process   int
 	SessionID string
 	Waits     bool
+	// Digest identifies what Enter acts on in the Screen. It is "" if that has an
+	// empty prompt, and LacksPrompt is set if it has none that is recognised.
+	Digest      string
+	LacksPrompt bool
 }
 
 // messageView is a message of a conversation: the reply of an agent as Markdown,
@@ -176,14 +180,18 @@ func newPanePart(s snapshot, number, view string) panePart {
 			return part
 		}
 
-		screen, captureErr := capturePane(pane.id)
+		screen, captureErr := readScreen(pane.id)
 		if isPaneGone(captureErr) {
 			return missingPane(s)
 		}
 		if current, err = currentPane(pane); err == nil && current.showsAgent() && current.foreground.pid == agent {
 			part.View, part.Process = screenView, agent
-			part.Screen, part.Error = strings.TrimRight(withoutBoxLines(screen), " \n"), captureErr
-			part.Waits = part.Waits || current.foreground.name == "codex" && codexWaitsFor(screen) != ""
+			part.Screen, part.Error = strings.TrimRight(withoutBoxLines(screen.joined), " \n"), captureErr
+			part.Waits = part.Waits || current.foreground.name == "codex" && codexWaitsFor(screen.joined) != ""
+			if captureErr == nil {
+				digest, hasPrompt := enterDigest(current.foreground.name, screen)
+				part.Digest, part.LacksPrompt = digest, !hasPrompt
+			}
 			part.LacksThread = known && current.foreground.name == "codex" && len(threadsInTitle(pane.title)) == 0
 			switch {
 			case matched && waits:
