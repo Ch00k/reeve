@@ -76,7 +76,7 @@
 <input type="hidden" name="process" value="{{.Process}}">
 <input type="hidden" name="conversation" value="{{.SessionID}}">
 {{with .Closing}}<h2>Close {{.Agent}}?</h2>
-{{with .Title}}<p><b>{{.}}</b></p>
+{{with or .Title $.Window}}<p><b>{{.}}</b></p>
 {{end}}<p>{{.Effect}}</p>
 <button class="button main" type="submit">Close {{.Agent}}</button>
 {{end}}</div>

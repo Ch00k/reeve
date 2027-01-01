@@ -423,14 +423,26 @@ func TestStartAndClosePage(t *testing.T) {
 		"Start Codex</button>",
 	)
 	act("start/claude", shell.process, `<p class="note" data-started hidden></p>`)
+	runTmux(t, "rename-window", "-t", shell.pane, "parts")
 	act("start/codex", shell.process, `<p class="note">`+string(shellBusy)+`</p>`)
 	agent := waitForAgent(t, shell.pane, "claude", 0)
 
 	expire(shared)
 	page := openPane(t, shared, shell.pane)
 	requireInOrder(
-		t, page, `id="close"`, `id="screen"`, `id="digest"`, `id="question" hidden`,
-		fmt.Sprintf(`name="process" value="%d"`, agent.pid), "Close Claude?", "It may still be working.",
+		t,
+		page,
+		`id="close"`,
+		`id="screen"`,
+		`id="digest"`,
+		`id="question" hidden`,
+		fmt.Sprintf(
+			`name="process" value="%d"`,
+			agent.pid,
+		),
+		"Close Claude?",
+		"<b>parts</b>",
+		"It may still be working.",
 	)
 	if strings.Contains(page, `id="shell"`) || strings.Contains(page, `id="waits"`) {
 		t.Errorf("a shell or an agent that waits in %s", page)
