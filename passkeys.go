@@ -48,6 +48,8 @@ func newPasskeySite(address *url.URL) (*passkeySite, error) {
 			UserVerification:   protocol.VerificationRequired,
 		},
 		Timeouts: webauthn.TimeoutsConfig{Login: timeout, Registration: timeout},
+		// Nothing here uses extensions, so a browser may answer some unasked.
+		ExtensionsUnsolicitedOutputPolicy: protocol.UnsolicitedOutputPolicyIgnore,
 	})
 	if err != nil {
 		return nil, err
@@ -71,6 +73,8 @@ func (s *passkeySite) beginEnrolment(token string) (*protocol.CredentialCreation
 	enrolled := make([]protocol.CredentialDescriptor, len(data.Passkeys))
 	for i, key := range data.Passkeys {
 		enrolled[i] = key.Credential.Descriptor()
+		// A browser can ignore the entry if it reaches the device in another way.
+		enrolled[i].Transport = nil
 	}
 	options, session, err := s.relyingParty.BeginRegistration(
 		s.user([]byte(rand.Text())),

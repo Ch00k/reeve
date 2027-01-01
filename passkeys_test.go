@@ -136,6 +136,34 @@ func TestSignInOnLocalhost(t *testing.T) {
 	expectRefusal(t, err, errNotVerified)
 }
 
+// An address can have the default port, which browsers leave out.
+func TestDefaultPort(t *testing.T) {
+	stateHome(t)
+	site, err := newPasskeySite(&url.URL{Scheme: "https", Host: "agents.example.com:443"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone := enrolTestDevice(t, site, "phone")
+	if _, err := site.finishSignIn(phone.sign(t, beginTestSignIn(t, site))); err != nil {
+		t.Error(err)
+	}
+}
+
+// A browser can answer extensions that the options don't ask for.
+func TestUnrequestedExtensions(t *testing.T) {
+	stateHome(t)
+	site := testSite(t)
+	device := newTestDevice(t)
+	device.extensions = map[string]any{"credProps": map[string]any{"rk": true}, "appid": false, "other": 1}
+	options := beginTestEnrolment(t, site, createTestLink(t, "phone"))
+	if _, err := site.finishEnrolment(device.create(t, options)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := site.finishSignIn(device.sign(t, beginTestSignIn(t, site))); err != nil {
+		t.Error(err)
+	}
+}
+
 // Each change to what an enrolled device answers makes the sign-in fail.
 func TestSignInRefusesOtherAnswers(t *testing.T) {
 	stateHome(t)
@@ -399,7 +427,8 @@ func TestOptions(t *testing.T) {
 		received.User.Name != host || received.User.DisplayName != host {
 		t.Errorf("the options name %+v and %+v", received.RelyingParty, received.User)
 	}
-	if len(received.Excluded) != 1 || received.Excluded[0].ID != encode(phone.id) {
+	if len(received.Excluded) != 1 || received.Excluded[0].ID != encode(phone.id) ||
+		len(received.Excluded[0].Transports) != 0 {
 		t.Errorf("the options exclude %+v", received.Excluded)
 	}
 	if other := receive(

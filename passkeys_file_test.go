@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // stateHome gives a test a state directory of its own.
@@ -115,12 +116,46 @@ func TestPasskeysOthersCanChange(t *testing.T) {
 	}
 }
 
+// A change is refused, and doesn't wait for a lock that another user can hold.
+func TestLockOthersCanHold(t *testing.T) {
+	stateHome(t)
+	createTestLink(t, "phone")
+	path, err := passkeyPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := openOwnDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dir.Close() }()
+	lock, err := lockFile(dir, "passkeys.lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Close() }()
+	if err := os.Chmod(filepath.Dir(path), 0o777); err != nil {
+		t.Fatal(err)
+	}
+
+	refused := make(chan error, 1)
+	go func() { refused <- revokePasskey("phone") }()
+	select {
+	case err := <-refused:
+		if err == nil || !strings.Contains(err.Error(), "other users can write to") {
+			t.Errorf("got the error %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the change waits for the lock")
+	}
+}
+
 // The files of another user don't count. Each system has some at its root.
 func TestFilesOfAnotherUser(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("the root directory belongs to this user")
 	}
-	if err := checkOwner("/"); err == nil || !strings.Contains(err.Error(), "belongs to another user") {
+	if _, err := openOwnDir("/"); err == nil || !strings.Contains(err.Error(), "belongs to another user") {
 		t.Errorf("got the error %v", err)
 	}
 }

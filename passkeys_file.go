@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -118,15 +120,7 @@ func passkeyPath() (string, error) {
 
 // readPasskeys reads the passkey file. Without one, there are no passkeys.
 func readPasskeys() (passkeyData, error) {
-	path, err := passkeyPath()
-	if err != nil {
-		return passkeyData{}, err
-	}
-	err = errors.Join(checkOwner(filepath.Dir(path)), checkOwner(path))
-	if err != nil {
-		return passkeyData{}, err
-	}
-	content, err := os.ReadFile(path)
+	content, err := readPasskeyFile()
 	if errors.Is(err, fs.ErrNotExist) {
 		return passkeyData{}, nil
 	}
@@ -136,26 +130,64 @@ func readPasskeys() (passkeyData, error) {
 
 	var data passkeyData
 	if err := json.Unmarshal(content, &data); err != nil {
+		path, _ := passkeyPath()
 		return passkeyData{}, fmt.Errorf("parse %s: %w", path, err)
 	}
 	return data, nil
 }
 
-// checkOwner refuses a file or directory that another user can write to or owns,
-// and so can have put a passkey of their own there. A missing one is fine.
-func checkOwner(path string) error {
-	var info unix.Stat_t
-	err := unix.Stat(path, &info)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+// readPasskeyFile checks the file that it has open, as another one can be at its
+// path a moment later.
+func readPasskeyFile() ([]byte, error) {
+	path, err := passkeyPath()
+	if err != nil {
+		return nil, err
+	}
+	dir, err := openOwnDir(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = dir.Close() }()
+	f, err := dir.Open(filepath.Base(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if err := checkOwner(path, info); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(f)
+}
+
+// openOwnDir opens a directory if no other user can change what is in it.
+func openOwnDir(path string) (*os.Root, error) {
+	dir, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	info, err := dir.Stat(".")
+	if err == nil {
+		err = checkOwner(path, info)
 	}
 	if err != nil {
-		return fmt.Errorf("check %s: %w", path, err)
+		_ = dir.Close()
+		return nil, err
 	}
-	if int(info.Uid) != os.Getuid() {
+	return dir, nil
+}
+
+// checkOwner refuses a file or directory that another user can write to or owns,
+// and so can have put a passkey of their own there. It can't see access that an
+// access control list of macOS gives.
+func checkOwner(path string, info fs.FileInfo) error {
+	if int(info.Sys().(*syscall.Stat_t).Uid) != os.Getuid() {
 		return fmt.Errorf("%s belongs to another user, so its passkeys don't count", path)
 	}
-	if info.Mode&0o022 != 0 {
+	if info.Mode()&0o022 != 0 {
 		return fmt.Errorf("other users can write to %s, so its passkeys don't count", path)
 	}
 	return nil
@@ -168,11 +200,15 @@ func changePasskeys(change func(*passkeyData) error) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	lock, err := lockFile(filepath.Join(dir, "passkeys.lock"))
+	dir, err := openOwnDir(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	lock, err := lockFile(dir, "passkeys.lock")
 	if err != nil {
 		return err
 	}
@@ -192,10 +228,10 @@ func changePasskeys(change func(*passkeyData) error) error {
 	return writeAtomically(path, content, true)
 }
 
-// lockFile waits until it has the only lock on a file, which it creates if
+// lockFile waits until it has the only lock on a file in dir, which it creates if
 // needed. Closing the file releases the lock.
-func lockFile(path string) (*os.File, error) {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+func lockFile(dir *os.Root, name string) (*os.File, error) {
+	f, err := dir.OpenFile(name, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +243,7 @@ func lockFile(path string) (*os.File, error) {
 	}
 	if err != nil {
 		_ = f.Close()
-		return nil, fmt.Errorf("lock %s: %w", path, err)
+		return nil, fmt.Errorf("lock %s: %w", f.Name(), err)
 	}
 	return f, nil
 }

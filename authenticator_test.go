@@ -30,6 +30,7 @@ type testDevice struct {
 	flags        protocol.AuthenticatorFlags
 	key          *ecdsa.PrivateKey
 	id, userID   []byte
+	extensions   map[string]any // its answers, though the options ask for none
 	uses         uint32
 }
 
@@ -39,7 +40,13 @@ func newTestDevice(t *testing.T) *testDevice {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &testDevice{origin: "https://agents.example.com", flags: phoneFlags, key: key, id: []byte(rand.Text())}
+	return &testDevice{
+		origin:     "https://agents.example.com",
+		flags:      phoneFlags,
+		key:        key,
+		id:         []byte(rand.Text()),
+		extensions: map[string]any{},
+	}
 }
 
 // browserOptions is what the browser reads of the options, as they arrive there.
@@ -57,7 +64,8 @@ type browserOptions struct {
 			DisplayName string `json:"displayName"`
 		} `json:"user"`
 		Excluded []struct {
-			ID string `json:"id"`
+			ID         string   `json:"id"`
+			Transports []string `json:"transports"`
 		} `json:"excludeCredentials"`
 	} `json:"publicKey"`
 }
@@ -165,6 +173,7 @@ func (d *testDevice) respond(t *testing.T, response map[string]any) []byte {
 	t.Helper()
 	content, err := json.Marshal(map[string]any{
 		"id": encode(d.id), "rawId": encode(d.id), "type": "public-key", "response": response,
+		"clientExtensionResults": d.extensions,
 	})
 	if err != nil {
 		t.Fatal(err)
