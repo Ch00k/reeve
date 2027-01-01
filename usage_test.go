@@ -190,7 +190,7 @@ func TestCodexAccountLimits(t *testing.T) {
 			"- 36",
 		},
 		"another length":               {[][]report{{{time.Hour, limits("codex", codexWindowJSON(5, 43200, 72*time.Hour), "null")}}}, "- -"},
-		"account without limits":       {[][]report{{{time.Hour, usual}, {time.Minute, "null"}}}, "- -"},
+		"later report without limits":  {[][]report{{{2 * time.Hour, idle}}, {{time.Hour, usual}, {time.Minute, "null"}}}, "30 60.4"},
 		"conversation without any":     {[][]report{{{time.Hour, usual}}, {{time.Minute, "null"}}}, "30 60.4"},
 		"report without any values":    {[][]report{{{time.Hour, usual}, {time.Minute, ""}}}, "30 60.4"},
 		"reports of old conversations": {append([][]report{{{time.Hour, usual}}}, withoutAny...), "- -"},
@@ -216,19 +216,33 @@ func TestCodexAccountLimits(t *testing.T) {
 				}
 			}
 
-			got, err := codexAccountLimits(filepath.Join(dir, "sessions"), usageNow)
+			got, err := codexAccountLimits(dir, usageNow)
 			if err != nil || percents(got) != test.want {
 				t.Errorf("got %s, want %s, %v", percents(got), test.want, err)
 			}
 		})
 	}
 
-	if got, err := codexAccountLimits(
-		filepath.Join(t.TempDir(), "sessions"),
-		usageNow,
-	); err != nil ||
-		percents(got) != "- -" {
+	if got, err := codexAccountLimits(t.TempDir(), usageNow); err != nil || percents(got) != "- -" {
 		t.Errorf("without Codex: %s, %v", percents(got), err)
+	}
+
+	dir := t.TempDir()
+	last := tokenCount(usageNow, 20000, 212000, usual)
+	writeRollout(t, dir, talk, last, strings.Repeat("x", codexLimitBytes), tokenCount(usageNow, 20000, 212000, other))
+	if got, err := codexAccountLimits(dir, usageNow); err != nil || percents(got) != "- -" {
+		t.Errorf("report too far back: %s, %v", percents(got), err)
+	}
+
+	writeRollout(t, dir, talk, last)
+	if err := os.Rename(
+		filepath.Join(dir, "sessions", "2026", "11", "04"),
+		filepath.Join(dir, "archived_sessions"),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := codexAccountLimits(dir, usageNow); err != nil || percents(got) != "30 60.4" {
+		t.Errorf("archived conversation: %s, %v", percents(got), err)
 	}
 }
 

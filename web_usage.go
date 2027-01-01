@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 )
 
@@ -55,7 +54,7 @@ func readLimits(now time.Time) ([]accountLimits, error) {
 	if home == "" && os.Getenv("CODEX_HOME") == "" {
 		return nil, nil
 	}
-	limits, err := codexAccountLimits(filepath.Join(codexDir(home), "sessions"), now)
+	limits, err := codexAccountLimits(codexDir(home), now)
 	if limits == (usageLimits{}) {
 		return nil, err
 	}
@@ -83,7 +82,8 @@ func newLimitsViews(accounts []accountLimits, now time.Time) []limitsView {
 			value *limitWindow
 		}{{"5 hours", account.FiveHours}, {"Week", account.Week}} {
 			var view *windowLimitView
-			if window.value != nil {
+			// A window can have reset since the limits were read.
+			if window.value != nil && window.value.ResetsAt.After(now) {
 				view = &windowLimitView{
 					Name:     window.name,
 					Used:     shareView(wholePercent(window.value.Percent)),

@@ -132,6 +132,15 @@ func TestLimitsOnSessionsPage(t *testing.T) {
 		"<small>resets in 2d5h</small></dd>",
 	)
 
+	// The window of 5 hours resets after the limits were read.
+	accounts, err := readLimits(now)
+	if err != nil || len(accounts) != 1 {
+		t.Fatalf("limits %v, %v", accounts, err)
+	}
+	if windows := newLimitsViews(accounts, now.Add(2*time.Hour))[0].Windows; windows[0] != nil || windows[1] == nil {
+		t.Errorf("windows after a reset: %v", windows)
+	}
+
 	// An account without a window of 5 hours.
 	writeRollout(t, a.codex, talk, tokenCount(now, 20000, 212000, fmt.Sprintf(
 		`{"limit_id":"codex","primary":{"used_percent":36,"window_minutes":10080,"resets_at":%d}}`,

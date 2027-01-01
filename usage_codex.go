@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 )
@@ -116,14 +117,21 @@ func codexUsageEvent(line []byte) (codexEvent, bool) {
 	return event, event.Type == "turn_context"
 }
 
-// codexLimitFiles is how many transcripts are searched for the limits. An
-// account without limits has them in none, and would have all of them read.
-const codexLimitFiles = 20
+// The limits are searched for in the last codexLimitBytes of codexLimitFiles
+// transcripts. For an account without limits, all transcripts would otherwise be
+// read completely.
+const (
+	codexLimitFiles = 20
+	codexLimitBytes = 1024 * 1024
+)
 
-// codexAccountLimits returns the limits in the newest token_count of the
-// transcripts that were written last.
-func codexAccountLimits(sessionsDir string, now time.Time) (usageLimits, error) {
-	paths, errs := codexRollouts(sessionsDir)
+// codexAccountLimits returns the limits in the newest token_count that has them,
+// out of the transcripts in Codex's directory that were written last.
+func codexAccountLimits(dir string, now time.Time) (usageLimits, error) {
+	paths, errs := codexRollouts(filepath.Join(dir, "sessions"))
+	archived, _ := filepath.Glob(filepath.Join(dir, "archived_sessions", "rollout-*.jsonl"))
+	paths = append(paths, archived...)
+
 	type rollout struct {
 		path    string
 		written time.Time
@@ -146,23 +154,19 @@ func codexAccountLimits(sessionsDir string, now time.Time) (usageLimits, error) 
 		if file.written.Before(newest.Timestamp) {
 			break
 		}
+		var searched int
 		err := scanTranscriptTail(file.path, wholeFile, func(line []byte) bool {
-			event, ok := codexUsageEvent(line)
-			if !ok || event.Payload.Type != "token_count" {
-				return false
+			if event, ok := codexUsageEvent(line); ok && event.Payload.Type == "token_count" {
+				if !event.Timestamp.After(newest.Timestamp) {
+					return true
+				}
+				if limits := event.Payload.Limits; limits != nil && limits.ID == "codex" {
+					newest = event
+					return true
+				}
 			}
-			if !event.Timestamp.After(newest.Timestamp) {
-				return true
-			}
-			limits := event.Payload.Limits
-			if limits != nil && limits.ID == "codex" {
-				newest = event
-			}
-			if limits == nil {
-				// An account without limits has them in none of its events.
-				return event.Payload.Info != nil
-			}
-			return limits.ID == "codex"
+			searched += len(line)
+			return searched >= codexLimitBytes
 		})
 		if !errors.Is(err, fs.ErrNotExist) {
 			errs = errors.Join(errs, err)
