@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -210,7 +211,7 @@ func TestSessionsPage(t *testing.T) {
 	expire(shared)
 	page = openPage(t, shared)
 	requireInOrder(t, page, texts("1 working", "Unknown", working)...)
-	requireInOrder(t, page, `role="alert"`, "claude agents --json")
+	requireInOrder(t, page, `role="alert" data-may-wait>`, "claude agents --json")
 
 	writeSessionFile(t, a.list, list)
 	locks := filepath.Join(a.codex, "thread-writer-locks")
@@ -221,7 +222,7 @@ func TestSessionsPage(t *testing.T) {
 	expire(shared)
 	page = openPage(t, shared)
 	requireInOrder(t, page, texts("2 windows", "Idle", "Unknown")...)
-	requireInOrder(t, page, `role="alert"`, "thread-writer-locks")
+	requireInOrder(t, page, `role="alert" data-may-wait>`, "thread-writer-locks")
 }
 
 // TestSharedSnapshot reads the sessions once for many requests at the same
@@ -290,7 +291,7 @@ func TestMissingProgramsPage(t *testing.T) {
 			t.Fatal(err)
 		}
 		page := openPage(t, &snapshots{})
-		requireInOrder(t, page, `role="alert"`, "tmux list-panes: context deadline exceeded")
+		requireInOrder(t, page, `role="alert" data-may-wait>`, "tmux list-panes: context deadline exceeded")
 		if found := notices.FindAllString(page, -1); len(found) != 0 {
 			t.Errorf("notices %q", found)
 		}
@@ -321,9 +322,14 @@ func TestUnreadableCommand(t *testing.T) {
 
 // TestSessionsStates counts the agents of each tmux session that wait and work, and
 // shows what each one waits for. A window opens only if it has a pane without an agent.
+// An error of something else than the sessions does not put their states in doubt.
 func TestSessionsStates(t *testing.T) {
 	now := time.Now()
-	s := snapshot{panes: make(map[string]terminalPane), shown: make(map[string]Session)}
+	s := snapshot{
+		panes: make(map[string]terminalPane),
+		shown: make(map[string]Session),
+		err:   errors.New("the limits can't be read"),
+	}
 	window := tmuxWindow{id: "@4", name: "api", index: 2, activity: now.Add(-3*time.Hour - time.Minute)}
 	for i, session := range []Session{
 		{Status: "waiting", WaitingFor: "permission prompt", Title: "Fix the rounding", Messages: []Message{
@@ -359,6 +365,7 @@ func TestSessionsStates(t *testing.T) {
 	requireInOrder(
 		t,
 		page,
+		`role="alert">the limits`,
 		`<small><span class="w">2 waiting</span>, 1 working</small>`,
 		`id="window-1-4"`,
 		"<small>5 agents</small>",

@@ -18,7 +18,7 @@
 
 {{define "sessions"}}
 {{- range .Notices}}<p class="note">{{.}}</p>
-{{end}}{{with .Error}}<p class="note error" role="alert">{{.}}</p>
+{{end}}{{with .Error}}<p class="note error" role="alert"{{if $.MayWait}} data-may-wait{{end}}>{{.}}</p>
 {{end}}{{with .Limits}}{{template "limits" .}}
 {{end}}{{range .Sessions}}<section id="session-{{.ID}}" data-name="{{.Name}}">
 <h2 class="ses"><button type="button" aria-expanded="true"><span class="chev"></span><b>{{.Name}}</b> <small>

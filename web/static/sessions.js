@@ -21,8 +21,7 @@ const isWaiting = (agent) => 'waiting' in agent.dataset;
 const showChoices = (focused = document.activeElement) => {
   // A window in two sessions has the same agents.
   const waiting = new Set([...list.querySelectorAll('[data-waiting]')].map(({ href }) => href)).size;
-  // If the sessions could not be read, they can still wait.
-  if (!waiting && !list.querySelector('.error')) onlyWaiting = false;
+  if (!waiting && !list.querySelector('[data-may-wait]')) onlyWaiting = false;
   jump.hidden = !waiting && !onlyWaiting;
   jump.textContent = onlyWaiting ? 'Show all' : `${waiting} waiting`;
   jump.classList.toggle('on', onlyWaiting);

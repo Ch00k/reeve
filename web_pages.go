@@ -112,8 +112,10 @@ const messageLength = 300
 // sessionsPart lists the windows of each tmux session with their panes, in
 // tmux's order.
 type sessionsPart struct {
-	Notices  []string
-	Error    error
+	Notices []string
+	Error   error
+	// MayWait is set if the Error can hide that an agent waits.
+	MayWait  bool
 	Limits   []limitsView
 	Sessions []sessionView
 }
@@ -156,7 +158,7 @@ type paneView struct {
 
 func newSessionsPart(s snapshot) sessionsPart {
 	now := time.Now()
-	part := sessionsPart{Error: s.err, Limits: newLimitsViews(s.limits, now)}
+	part := sessionsPart{Error: s.err, MayWait: s.tmuxFailed, Limits: newLimitsViews(s.limits, now)}
 	if notice := s.tmuxNotice(); notice != "" {
 		part.Notices = append(part.Notices, notice)
 	}
@@ -187,6 +189,7 @@ func newSessionsPart(s snapshot) sessionsPart {
 				shownPane := newPaneView(s, window, pane, now)
 				shownPane.ID = view.ID + "-" + paneNumber(pane.id) + link
 				shownPane.Directory = shortenHome(pane.directory, home)
+				part.MayWait = part.MayWait || shownPane.Status == "unknown"
 				if shownPane.IsAgent {
 					shownWindow.Agents++
 				}
