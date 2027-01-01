@@ -109,8 +109,15 @@ func TestFindDialog(t *testing.T) {
 				"",
 			}
 			screen := drawnScreen(t, slices.Concat(left, dialog.lines, []string{"▮"})...)
-			if _, got := enterDigest("codex", screen); got != dialogTarget || hasCollapsedQuestion(screen.joined) {
-				t.Errorf("%s below a collapsed question of another Codex: target %s", title, got)
+			start, _, found := findDialog("codex", screen)
+			if want := len(left); !found || start != want || hasCollapsedQuestion(screen.joined) {
+				t.Errorf(
+					"%s below a collapsed question of another Codex: found %t at %d, want %d",
+					title,
+					found,
+					start,
+					want,
+				)
 			}
 		}
 

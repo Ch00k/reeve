@@ -51,9 +51,12 @@ func findDialog(agent string, screen paneScreen) (start int, lines []string, fou
 		}
 		start = -1
 		for i := range end - 1 {
-			if codexDialogStart.MatchString(rows[i] + " " + strings.TrimLeft(rows[i+1], " ")) {
+			switch {
+			case codexPromptStart.MatchString(rows[i] + "\n" + rows[i+1]):
+				// A Codex that ended left this prompt box and what is above it.
+				start = -1
+			case start < 0 && codexDialogStart.MatchString(rows[i]+" "+strings.TrimLeft(rows[i+1], " ")):
 				start = i
-				break
 			}
 		}
 		if start > 0 && rows[start-1] != "" {

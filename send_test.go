@@ -778,7 +778,7 @@ func TestInsertAnswer(t *testing.T) {
 			!errors.Is(err, pastedUnseen) {
 			t.Errorf("arrived %t, error %v", arrived, err)
 		}
-		p.requireEvents(t, `paste "Medium "`)
+		p.requireEvents(t, `paste "\tMedium "`)
 	})
 
 	t.Run("another conversation after the paste", func(t *testing.T) {
@@ -792,6 +792,10 @@ func TestInsertAnswer(t *testing.T) {
 		a.changeOnCall(t, 3, "sed -i.old s/"+talk+"/"+helper+"/ '"+a.list+"'")
 		if arrived, err := p.insertAnswer("Medium", p.digest(t, "claude")); arrived || !errors.Is(err, agentChanged) {
 			t.Errorf("arrived %t, error %v", arrived, err)
+		}
+		p.session.SessionID = helper
+		if err := p.pressEnter(p.digest(t, "claude"), true); !errors.Is(err, noReaction) {
+			t.Errorf("Enter: error %v", err)
 		}
 		p.requireEvents(t, `row "1"`, `paste "Medium "`)
 	})

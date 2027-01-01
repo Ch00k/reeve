@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -373,10 +374,13 @@ func (a shownAgent) pasteAnyway(text string) (arrived bool, err error) {
 // and that row are still what the page showed, by the digest of enterDigest. Enter is
 // left to the user. It reports whether the row shows the text.
 func (a shownAgent) insertAnswer(text, digest string) (arrived bool, err error) {
-	// An answer that starts with an empty line would hide its row from findOwnAnswer.
-	if text = strings.TrimLeftFunc(cleanPrompt(text), unicode.IsSpace); text == "" {
+	if text = cleanPrompt(text); text == "" {
 		return false, emptyPrompt
 	}
+	// An answer that starts with an empty line would hide its row from findOwnAnswer.
+	lines := strings.Split(text, "\n")
+	start := slices.IndexFunc(lines, func(line string) bool { return compactText(line) != "" })
+	text = strings.Join(lines[start:], "\n")
 	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
 	defer cancel()
 	_, name, screen, err := a.look(ctx)
@@ -397,23 +401,27 @@ func (a shownAgent) insertAnswer(text, digest string) (arrived bool, err error) 
 	}
 	log.Printf("pasted an answer into pane %s without Enter", a.pane)
 	// A shell or another conversation can have got the text, and show it too.
-	if _, _, _, err := a.look(ctx); isOther(err) {
-		return false, agentChanged
+	_, _, _, err = a.look(ctx)
+	isChanged, shown := isOther(err), false
+	if !isChanged {
+		shown, err = a.awaitScreen(func(screen paneScreen) bool {
+			// A long answer can push the start of its question off the screen.
+			now, isSelected := findOwnAnswer(name, screen)
+			current, target := enterDigest(name, screen)
+			isSame := isSelected && now == question || target == unknownTarget
+			return isSame && current != digest && screen.endsWith(text)
+		})
 	}
-	shown, err := a.awaitScreen(func(screen paneScreen) bool {
-		// A long answer can push the start of its question off the screen.
-		now, isSelected := findOwnAnswer(name, screen)
-		current, target := enterDigest(name, screen)
-		isSame := isSelected && now == question || target == unknownTarget
-		return isSame && current != digest && screen.endsWith(text)
-	})
 	if !shown {
 		// Enter would submit the text without having shown it, and another Insert would
 		// add it again.
 		now := time.Now()
 		*a.pending = pendingKey{digest: digest, until: now.Add(enterPending), untilAnywhere: now.Add(keyPending)}
 	}
-	if err == nil && !shown {
+	switch {
+	case isChanged:
+		err = agentChanged
+	case err == nil && !shown:
 		err = pastedUnseen
 	}
 	return shown, err

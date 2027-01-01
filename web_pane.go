@@ -234,7 +234,7 @@ func newPanePart(s snapshot, number, view string) panePart {
 				part.Digest, part.LacksPrompt = digest, target != promptTarget
 				part.Waits = part.Waits || screen.asks(current.foreground.name)
 			}
-			part.MayWait = captureErr != nil && !part.Waits
+			part.MayWait = !part.Waits && (captureErr != nil || waits && part.LacksPrompt)
 			if part.Waits {
 				session.Status = "waiting"
 			}

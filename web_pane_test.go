@@ -205,6 +205,7 @@ func TestConversationPage(t *testing.T) {
 	expire(shared)
 	requireView("/panes/0", "/panes/0/updates", "/panes/0?view=conversation", screen)
 	requireInOrder(t, get(shared, "/panes/0?view=conversation").Body.String(), mayWait)
+	requireInOrder(t, get(shared, "/panes/0?view=screen").Body.String(), mayWait)
 
 	list("waiting")
 	expire(shared)
