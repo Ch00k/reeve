@@ -68,7 +68,7 @@ func (s snapshot) runsClaude() bool {
 // fails are the previous ones.
 func readSnapshot(previous []Session) snapshot {
 	listed := loadSessions(1)
-	limits, limitsErr := readLimits(time.Now())
+	limits, limitsErr := readLimits(listed, time.Now())
 	s := snapshot{
 		tmux:       listed.tmux,
 		tmuxFailed: listed.tmuxFailed,

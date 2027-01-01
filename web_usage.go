@@ -1,8 +1,11 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -22,12 +25,14 @@ type usageView struct {
 	Model   string
 	Context *shareView
 	Tokens  string
-	Error   error
+	// LacksStatusLine is set if Claude Code doesn't report this session.
+	LacksStatusLine bool
+	Error           error
 }
 
 func newUsageView(session Session) usageView {
-	usage, err := session.usage()
-	view := usageView{Model: usage.Model, Error: err}
+	usage, reported, err := session.usage()
+	view := usageView{Model: usage.Model, LacksStatusLine: !reported && err == nil, Error: err}
 	if usage.Effort != "" {
 		view.Model += ", " + usage.Effort
 	}
@@ -41,30 +46,57 @@ func newUsageView(session Session) usageView {
 	return view
 }
 
-// accountLimits are the limits of an agent.
+// accountLimits are the limits of an agent, for Claude Code those of a profile.
 type accountLimits struct {
 	agent string
 	usageLimits
+	// lacksStatusLine is set if Claude Code doesn't report the limits of a
+	// profile that is in use.
+	lacksStatusLine bool
 }
 
-// readLimits reads the limits of the agents that have some. The transcripts of
-// Claude Code don't have them.
-func readLimits(now time.Time) ([]accountLimits, error) {
+// readLimits reads the limits of the agents that have some, or that could show
+// them.
+func readLimits(listed sessionsMsg, now time.Time) ([]accountLimits, error) {
+	var accounts []accountLimits
+	var errs error
+	add := func(account accountLimits) {
+		if account.FiveHours != nil || account.Week != nil || account.lacksStatusLine {
+			accounts = append(accounts, account)
+		}
+	}
+
+	for _, profile := range listed.profiles {
+		limits, reported, err := claudeAccountLimits(profile, now)
+		errs = errors.Join(errs, err)
+		inUse := slices.ContainsFunc(
+			listed.sessions,
+			func(s Session) bool { return !s.Codex && s.ConfigDir == profile },
+		)
+		add(accountLimits{profileLabel(profile), limits, inUse && !reported && err == nil})
+	}
+
 	home, _ := os.UserHomeDir()
 	if home == "" && os.Getenv("CODEX_HOME") == "" {
-		return nil, nil
+		return accounts, errs
 	}
 	limits, err := codexAccountLimits(codexDir(home), now)
-	if limits == (usageLimits{}) {
-		return nil, err
-	}
-	return []accountLimits{{"Codex", limits}}, err
+	add(accountLimits{agent: "Codex", usageLimits: limits})
+	return accounts, errors.Join(errs, err)
+}
+
+// profileLabel names a profile of Claude Code by its source, for example
+// "Claude work" for claude-work.
+func profileLabel(configDir string) string {
+	name := strings.TrimPrefix(Session{ConfigDir: configDir}.source(), "claude")
+	return strings.TrimSpace("Claude " + strings.TrimLeft(name, "-/"))
 }
 
 // limitsView has the windows of an agent's limits. One without a value is nil.
 type limitsView struct {
-	Agent   string
-	Windows []*windowLimitView
+	Agent           string
+	Windows         []*windowLimitView
+	LacksStatusLine bool
 }
 
 type windowLimitView struct {
@@ -76,8 +108,8 @@ type windowLimitView struct {
 func newLimitsViews(accounts []accountLimits, now time.Time) []limitsView {
 	var views []limitsView
 	for _, account := range accounts {
-		view := limitsView{Agent: account.agent}
-		var known bool
+		view := limitsView{Agent: account.agent, LacksStatusLine: account.lacksStatusLine}
+		known := account.lacksStatusLine
 		for _, window := range []struct {
 			name  string
 			value *limitWindow

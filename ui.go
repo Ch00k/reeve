@@ -42,6 +42,8 @@ type sessionsMsg struct {
 	tmux       []tmuxSession
 	tmuxFailed bool
 	panes      []terminalPane
+	// profiles has the config directories of Claude Code.
+	profiles []string
 	// failedProfiles and codexFailed say whose sessions could not be listed.
 	failedProfiles []string
 	codexFailed    bool

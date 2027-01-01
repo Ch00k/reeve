@@ -51,6 +51,7 @@
 {{- with .Context}}<span>Context {{template "share" .}}</span>{{template "meter" .}}{{end}}
 {{- with .Tokens}}<span>Context <b>{{.}}</b> tokens</span>{{end}}</div>
 {{end}}{{if and .Error (not $.Error)}}<p class="note error" role="alert">{{.Error}}</p>
+{{end}}{{if .LacksStatusLine}}<p class="note">To see how full the context is, <a href="https://github.com/Ch00k/reeve#status-line-of-claude-code" target="_blank">set up the status line</a>.</p>
 {{end}}{{end}}{{with .Error}}<p class="note error" role="alert">{{.}}</p>
 {{end}}{{if .LacksThread}}<p class="note">To read the conversation here, <a href="https://github.com/Ch00k/reeve#terminal-title" target="_blank">add its ID to Codex's terminal title</a>.</p>
 {{end}}<div class="scroll" id="{{or .View "state"}}{{if eq .View "conversation"}}-{{.SessionID}}{{end}}" tabindex="0">

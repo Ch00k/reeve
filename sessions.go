@@ -266,6 +266,7 @@ func loadSessions(messageCount int) sessionsMsg {
 	var dirErr error
 	if _, err := exec.LookPath("claude"); !errors.Is(err, exec.ErrNotFound) {
 		dirs, result.failedProfiles, dirErr = claudeConfigDirs(home)
+		result.profiles = dirs
 	}
 
 	var paneErr error

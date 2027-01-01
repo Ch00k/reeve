@@ -1,5 +1,6 @@
 // reeve lists running Claude Code and Codex sessions and stops Claude Code
-// sessions on request. Its web mode lists them by their tmux windows.
+// sessions on request. Its web mode lists them by their tmux windows, with what
+// Claude Code reports to it as its status line.
 package main
 
 import (
@@ -18,6 +19,9 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "statusline" {
+		os.Exit(runStatusLine(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 
 	showVersion := flag.Bool("version", false, "print the version and exit")

@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,8 @@ import (
 const standInVariable = "REEVE_TEST_STAND_IN"
 
 // TestMain keeps the tests away from the tmux server they may run in: they
-// see no server unless they start their own with startTmux.
+// see no server unless they start their own with startTmux. It also keeps them
+// away from what the user's status line stored.
 func TestMain(m *testing.M) {
 	if os.Getenv(standInVariable) != "" {
 		runStandIn()
@@ -36,6 +38,7 @@ func runTests(m *testing.M) int {
 		os.Unsetenv("TMUX"),
 		os.Unsetenv("TMUX_PANE"),
 		os.Setenv("TMUX_TMPDIR", dir),
+		os.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state")),
 	} {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
