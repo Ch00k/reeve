@@ -86,13 +86,14 @@ const dropOffers = () => {
   for (const offer of ['data-enters', 'data-pastes-anyway']) answer.querySelector('p')?.removeAttribute(offer);
 };
 const showDraft = () => {
-  if (!elements.process || sending) return;
+  if (!elements.process) return;
   const process = elements.process.value;
   const conversation = elements.conversation.value;
   const draft = draftName(process, conversation);
   if (draft === shown.draft) return;
 
   dropOffers();
+  if (sending) return;
   const early = localStorage.getItem(draftName(process));
   if (conversation && early) {
     localStorage.setItem(draft, [localStorage.getItem(draft), early].filter(Boolean).join('\n'));
@@ -106,6 +107,16 @@ const dropDraft = (sent) => {
   // It can have changed since, also in another tab.
   if (localStorage.getItem(shown.draft) === sent) localStorage.removeItem(shown.draft);
   elements.text.value = localStorage.getItem(shown.draft) ?? '';
+};
+
+// A note from the page itself keeps the offer to press Enter, as the text that it
+// is for can still be there.
+const showNote = (text) => {
+  const note = document.createElement('p');
+  note.className = 'note';
+  note.textContent = text;
+  note.toggleAttribute('data-enters', Boolean(answer.querySelector('[data-enters]')));
+  answer.replaceChildren(note);
 };
 
 const fitText = () => {
@@ -138,18 +149,63 @@ addEventListener('storage', ({ key }) => {
   fitText();
 });
 
-const showScreen = () => {
-  live.setAttribute('hx-get', `${live.getAttribute('hx-get').split('?')[0]}?view=screen`);
-  history.replaceState(null, '', '?view=screen');
+const showView = (query) => {
+  live.setAttribute('hx-get', live.getAttribute('hx-get').split('?')[0] + query);
+  history.replaceState(null, '', location.pathname + query);
   live.dispatchEvent(new Event('update'));
 };
+
+// The question before an agent is closed. While it is open, it follows what the
+// agent does, and it goes once the pane has another agent or conversation.
+const closing = document.querySelector('#closing');
+const asked = closing.querySelector('div');
+const askToClose = () => {
+  const question = live.querySelector('#question');
+  // A button that is replaced while it is pressed gets no click.
+  if (question.innerHTML !== asked.innerHTML) asked.replaceChildren(...question.cloneNode(true).childNodes);
+};
+document.addEventListener('click', ({ target }) => {
+  if (target.closest('#close')) {
+    askToClose();
+    closing.showModal();
+  } else if (target === closing || target.closest('#closing [type="button"]')) closing.close();
+});
+// The draft waits as for a text on its way.
+closing.addEventListener('htmx:before:request', () => {
+  sending = true;
+  closing.close();
+  showNote('Closing the agent.');
+  keepPlace();
+});
+closing.addEventListener('htmx:finally:request', () => {
+  sending = false;
+  showDraft();
+  fitText();
+});
+const followAgent = () => {
+  if (!closing.open) return;
+  const field = (name) => asked.querySelector(`[name="${name}"]`).value;
+  const isSame = live.querySelector('#process')?.value === field('process')
+    && ['', live.querySelector('#conversation').value].includes(field('conversation'));
+  if (isSame) askToClose();
+  else closing.close();
+};
+const dropClosed = (process, conversation) => {
+  const drafts = [draftName(process), draftName(process, conversation)];
+  drafts.forEach((draft) => localStorage.removeItem(draft));
+  if (drafts.includes(shown.draft)) elements.text.value = '';
+};
 document.addEventListener('htmx:after:swap', ({ target, detail }) => {
-  if (target === live) showDraft();
-  else {
+  if (target === live) {
+    showDraft();
+    followAgent();
+  } else {
     const { body } = detail.ctx.request;
     if (draftName(body.get('process'), body.get('conversation')) !== shown.draft) dropOffers();
     if (answer.querySelector('[data-arrived]')) dropDraft(body.get('text'));
-    if (answer.querySelector('[data-shows-screen]')) showScreen();
+    if (answer.querySelector('[data-closed]')) dropClosed(body.get('process'), body.get('conversation'));
+    if (answer.querySelector('[data-shows-screen]')) showView('?view=screen');
+    if (answer.querySelector('[data-started], [data-closed]')) showView('');
   }
   fitText();
 });
@@ -157,11 +213,7 @@ document.addEventListener('htmx:after:swap', ({ target, detail }) => {
 const showFailure = ({ target }, failed) => {
   if (target === live) showOffline(failed);
   else if (failed) {
-    const note = document.createElement('p');
-    note.className = 'note';
-    note.toggleAttribute('data-enters', Boolean(answer.querySelector('[data-enters]')));
-    note.textContent = 'No answer from the server. Check the screen before you try again.';
-    answer.replaceChildren(note);
+    showNote('No answer from the server. Check the screen before you try again.');
     keepPlace();
   }
 };

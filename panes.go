@@ -72,6 +72,20 @@ func currentPane(pane tmuxPane) (terminalPane, error) {
 	return current, err
 }
 
+// livePane finds a pane in tmux and reads it as currentPane does. It is empty if
+// the pane is gone or its program has ended.
+func livePane(id string) (terminalPane, error) {
+	sessions, err := tmuxSessions()
+	if err != nil {
+		return terminalPane{}, err
+	}
+	_, _, pane, _ := snapshot{tmux: sessions}.findPane(id)
+	if pane.pid == 0 {
+		return terminalPane{}, nil
+	}
+	return currentPane(pane)
+}
+
 // showsAgent reports whether an agent has the screen. Its interface turns
 // canonical mode off. One that only prints an answer, such as claude -p, doesn't,
 // but a program beside it can.

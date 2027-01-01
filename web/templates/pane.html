@@ -23,7 +23,16 @@
 <button class="button" type="button" hx-post="{{.Address}}/stop" hx-include="#process, #conversation" hx-target="#answer" hx-sync="this:drop">Stop</button>
 <button class="button main" type="submit" form="send">Send</button>
 </div>
-</main>
+{{with .Starts}}<div class="start">
+{{range .}}<button class="button main" type="button" hx-post="{{$.Address}}/start/{{.Agent}}" hx-include="#shell, #directory" hx-target="#answer" hx-sync="closest .start:drop">Start {{.Label}}</button>
+{{end}}</div>
+{{end}}</main>
+<dialog id="closing" aria-label="Close the agent">
+<form method="post" action="{{.Address}}/close" hx-post="{{.Address}}/close" hx-target="#answer" hx-sync="this:drop">
+<div></div>
+<button class="button" type="button" autofocus>Cancel</button>
+</form>
+</dialog>
 </body>
 </html>
 
@@ -32,7 +41,8 @@
 {{with .Error}}<p class="error" role="alert">{{.}}</p>
 {{end}}<p><a href="/">All sessions</a></p></div>
 {{else}}<header class="bar"><a class="back" href="/" aria-label="All sessions"></a><div><b>{{.Window}}</b><small>{{.Session}}</small></div>
-{{- with .OtherView}}<a class="switch" href="{{.}}">{{if eq $.View "screen"}}Conversation{{else}}Screen{{end}}</a>{{end}}</header>
+{{- with .OtherView}}<a class="switch" href="{{.}}">{{if eq $.View "screen"}}Conversation{{else}}Screen{{end}}</a>{{end}}
+{{- if .Process}}<button class="switch" id="close" type="button">Close</button>{{end}}</header>
 <nav class="tabs" aria-label="Panes">
 {{- range .Tabs}}<a id="tab-{{.Number}}" href="{{.Address}}"{{if .Current}} aria-current="page"{{end}}>
 {{- if .Waiting}}<span class="waiting" role="img" aria-label="Waiting"></span>
@@ -51,6 +61,17 @@
 <input type="hidden" id="conversation" form="send" name="conversation" value="{{.SessionID}}">
 {{with .Digest}}<input type="hidden" id="digest" name="digest" value="{{.}}"{{if $.LacksPrompt}} data-lacks-prompt{{end}}>
 {{end}}{{if .Waits}}<p class="note" id="waits">The agent waits for an answer. Answer it in its terminal.</p>
-{{end}}{{end}}{{end}}{{end}}
+{{else if .MayWait}}<p class="note">If the agent asks something here, answer it in its terminal.</p>
+{{end}}<div id="question" hidden>
+<input type="hidden" name="process" value="{{.Process}}">
+<input type="hidden" name="conversation" value="{{.SessionID}}">
+{{with .Closing}}<h2>Close {{.Agent}}?</h2>
+{{with .Title}}<p><b>{{.}}</b></p>
+{{end}}<p>{{.Effect}}</p>
+<button class="button main" type="submit">Close {{.Agent}}</button>
+{{end}}</div>
+{{end}}{{if .Shell}}<input type="hidden" id="shell" name="process" value="{{.Shell}}">
+<input type="hidden" id="directory" name="directory" value="{{.Directory}}">
+{{end}}{{end}}{{end}}
 
-{{define "answer"}}<p class="note"{{if .Arrived}} data-arrived{{end}}{{if .ShowsScreen}} data-shows-screen{{end}}{{if .PastesAnyway}} data-pastes-anyway{{end}}{{if .Enters}} data-enters{{end}}{{if not .Note}} hidden{{end}}>{{.Note}}</p>{{end}}
+{{define "answer"}}<p class="note"{{if .Arrived}} data-arrived{{end}}{{if .ShowsScreen}} data-shows-screen{{end}}{{if .PastesAnyway}} data-pastes-anyway{{end}}{{if .Enters}} data-enters{{end}}{{if .Started}} data-started{{end}}{{if .Closed}} data-closed{{end}}{{if not .Note}} hidden{{end}}>{{.Note}}</p>{{end}}

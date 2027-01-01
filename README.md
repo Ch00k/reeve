@@ -1,7 +1,7 @@
 # reeve
 
 A terminal UI for running Claude Code and Codex sessions on this machine. It refreshes every 3 seconds. There is also a
-[web page](#web-page) that lists the sessions by their tmux windows, and sends prompts to them.
+[web page](#web-page) that lists the sessions by their tmux windows, sends prompts to them, and starts and closes agents.
 
 The table shows each session's kind, state, source, name, working directory, title and age. Sort by any column, youngest
 first by default. In narrow terminals, the table keeps the source and name visible. Open a session's last messages to
@@ -27,7 +27,7 @@ go install github.com/Ch00k/reeve@latest
 
 ```
 reeve [-messages N]
-reeve web -local [-listen ADDRESS]
+reeve web -local [-listen ADDRESS] [-claude COMMAND] [-codex COMMAND]
 ```
 
 `-messages` sets how many of a session's last messages the messages window shows (3 by default). `-version` prints the
@@ -80,7 +80,7 @@ Below the conversation or the screen, you can write a prompt to the agent:
   Send then adds yours on a new line, and Enter sends both.
 - **Paste anyway** appears if Send didn't recognise the prompt on the screen, for example while a subagent is open. It
   puts your text where the cursor is. Check the screen, then press Enter. It needs tmux 3.7 or later.
-- While an agent waits for an answer, there is only Stop. Answer it in its terminal.
+- While an agent waits for an answer, there are only Stop and Close. Answer it in its terminal.
 
 **Send** puts nothing into the pane, and says why, in these cases:
 
@@ -103,6 +103,31 @@ Enter, Enter confirms the answer that the dialog has preselected.
 Your browser keeps an unsent text for each conversation, also after you close the page. Reeve logs which pane got a
 prompt, Enter or Escape, never the text.
 
+### Start and close agents
+
+If the shell of a pane is idle, **Start Claude** and **Start Codex** start an agent in it. Reeve presses Ctrl-C to clear a
+half-typed line, waits for the prompt, then types the command and presses Enter. It types nothing if the shell is busy or in
+another directory than your page showed. Only shells that edit their command line count, such as bash, zsh and fish.
+
+- A shell that waits in `read -e` or `read -n`, or in fish in any `read`, looks idle too. It loses that input.
+- If Ctrl-C doesn't interrupt in your shell (`stty intr`), a half-typed line stays, and the agent's command is added to it.
+- If the agent asks whether you trust the directory, answer it in the terminal.
+
+These are the default commands:
+
+```
+claude
+codex --no-daemon -c 'tui.terminal_title=["activity","thread-name","project-name","thread-id"]'
+```
+
+`-claude` and `-codex` set others, which can be aliases of your shell. If an agent's program is not in the `PATH` of Reeve,
+its button is missing unless you set its command.
+
+**Close** asks first, then ends the agent with SIGTERM. The shell is back, and you can resume the conversation later. An
+agent started without a shell can take its pane with it. Closing Codex can also stop other conversations in it, such as
+one that you left with `/new`. If its daemon keeps the conversation, Codex may go on working in the background, and the page
+says so. The browser drops the unsent text of a closed agent.
+
 ### Start the page
 
 ```
@@ -115,7 +140,7 @@ Then open <http://127.0.0.1:7433>. `-listen` sets another loopback address or po
 want:
 
 - Everyone who uses this computer, and every program on it, can open the page, read your conversations and the screens of
-  your agents, and send prompts to them. An agent can run commands as you.
+  your agents, send prompts to them, and start and close agents. An agent can run commands as you.
 - Never put a reverse proxy or a public tunnel before it. Reeve refuses requests that a proxy has marked, but not every
   proxy marks them.
 - To open the page from another computer, forward the port over SSH: `ssh -L 127.0.0.1:7433:127.0.0.1:7433 <host>`.
@@ -123,8 +148,8 @@ want:
 It needs tmux in `PATH`, and `claude` to list Claude Code sessions. Codex sessions are listed without `codex`. A service
 often has a shorter `PATH` than your shell, so Reeve logs at its start where it found each program. The oldest tmux version tested is 3.6.
 
-Reeve reads the sessions only when a page asks for them, at most once every 3 seconds. Send and Stop ask Claude Code for
-its sessions again.
+Reeve reads the sessions only when a page asks for them, at most once every 3 seconds. Send, Stop and Close ask Claude
+Code for its sessions again.
 
 ## Session sources
 
@@ -180,8 +205,8 @@ omitted. A new conversation has no transcript yet and is listed only if its tmux
 The kind identifies the client, such as `cli` or `exec`. The name is the last eight characters of the thread ID.
 The title comes from `session_index.jsonl`. Age is measured from the start of the conversation, including time before
 a resume. The directory reflects the latest thread settings or turn. The messages window reads completed user and
-assistant items. After you go back to an earlier message, it leaves out what came after that message. Codex sessions
-can't be stopped from Reeve.
+assistant items. After you go back to an earlier message, it leaves out what came after that message. The terminal UI
+can't stop Codex sessions.
 
 The latest turn determines whether a session is `busy` or `idle`. Codex doesn't record approvals, so Reeve reads them,
 and open questions, from the screen of the session's pane: `waiting: permission prompt` or `waiting: input needed`.

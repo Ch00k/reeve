@@ -18,13 +18,13 @@ var webTemplates = template.Must(template.ParseFS(webFiles, "web/templates/*.htm
 
 // webPages routes the requests. Every route names its method, and a change is
 // always a POST.
-func webPages(shared *snapshots) http.Handler {
+func webPages(shared *snapshots, commands startCommands) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		renderPage(w, http.StatusOK, "sessions.html", newSessionsPage(shared.current()))
 	})
 	mux.HandleFunc("GET /panes/{id}", func(w http.ResponseWriter, r *http.Request) {
-		servePane(w, r, shared.current())
+		servePane(w, r, shared.current(), commands)
 	})
 	mux.HandleFunc("GET /panes/{id}/updates", func(w http.ResponseWriter, r *http.Request) {
 		part := newPanePart(shared.current(), r.PathValue("id"), requestedView(r))
@@ -35,7 +35,7 @@ func webPages(shared *snapshots) http.Handler {
 		}
 		renderUpdate(w, r, part.title(), "pane", part)
 	})
-	agentActions(mux, shared)
+	agentActions(mux, shared, commands)
 	mux.HandleFunc("GET /static/{name}", func(w http.ResponseWriter, r *http.Request) {
 		name := "web/static/" + r.PathValue("name")
 		// ServeFileFS drops Cache-Control when a file is missing.

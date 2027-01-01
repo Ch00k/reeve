@@ -238,7 +238,7 @@ func TestNextAgent(t *testing.T) {
 	startAgent(t, pane, claude, first.pid)
 	page := openPane(t, shared, pane)
 	requireInOrder(t, page, `id="screen"`)
-	if strings.Contains(page, `class="switch"`) {
+	if strings.Contains(page, `<a class="switch"`) {
 		t.Errorf("a conversation in %s", page)
 	}
 }
@@ -276,7 +276,7 @@ func TestCodexConversationPage(t *testing.T) {
 	requireInOrder(t, open("Parts"), help, `id="screen"`)
 	page := open("Parts | " + shortID(helper))
 	requireInOrder(t, page, `id="screen"`)
-	if strings.Contains(page, help) || strings.Contains(page, `class="switch"`) {
+	if strings.Contains(page, help) || strings.Contains(page, `<a class="switch"`) {
 		t.Errorf("a subagent: %s", page)
 	}
 

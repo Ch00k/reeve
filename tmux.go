@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -246,6 +247,21 @@ func pressKey(pane, key string) error {
 	return err
 }
 
+// typeLine types a text into the program in a pane and presses Enter, after it has
+// ended any tmux mode. At the end of an argument, tmux takes a semicolon for the
+// end of its own command.
+func typeLine(pane, text string) error {
+	if line, ends := strings.CutSuffix(text, ";"); ends {
+		text = line + `\;`
+	}
+	_, err := tmuxOutput(
+		"copy-mode", "-q", "-t", pane, ";",
+		"send-keys", "-t", pane, "-l", "--", text, ";",
+		"send-keys", "-t", pane, "Enter",
+	)
+	return err
+}
+
 // pasteFlag is "1" if the program in a pane asks for bracketed paste, which marks
 // a pasted text, so that its line breaks don't act as Enter. In a tmux mode it is
 // "0". It is empty before tmux 3.7, which doesn't know it.
@@ -295,6 +311,11 @@ func pasteText(pane, text, condition string) (pasted bool, err error) {
 // server ends with if it was the last one.
 func isPaneGone(err error) bool {
 	return noTmuxSessions(err) || err != nil && strings.Contains(err.Error(), "can't find pane")
+}
+
+// looksLike reports whether two screens have the same text and cursor.
+func (s paneScreen) looksLike(other paneScreen) bool {
+	return slices.Equal(s.rows, other.rows) && s.cursorRow == other.cursorRow && s.cursorColumn == other.cursorColumn
 }
 
 // withoutBoxLines removes the lines of a screen that hold only box-drawing
