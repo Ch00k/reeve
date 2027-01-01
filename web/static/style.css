@@ -148,9 +148,12 @@ pre {
   align-items: center;
   height: 44px;
   padding: 0 10px;
+  border: 0;
+  background: none;
   font-size: 15px;
   font-weight: 600;
   text-decoration: none;
+  cursor: pointer;
 }
 
 .back {
@@ -395,6 +398,64 @@ pre {
   resize: none;
 }
 
+/* The buttons for an idle shell */
+
+.start {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  padding: 10px 12px 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.app:not(:has(#shell)) .start {
+  display: none;
+}
+
+.start .button {
+  flex: 1;
+}
+
+/* The question before an agent is closed */
+
+#closing {
+  width: 100%;
+  max-width: 60rem;
+  margin: auto auto 0;
+  padding: 0;
+  border: 0;
+  border-radius: 18px 18px 0 0;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+#closing::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+#closing form,
+#closing div {
+  display: grid;
+  gap: 10px;
+}
+
+#closing form {
+  padding: 20px 16px 22px;
+}
+
+#closing h2 {
+  margin: 0;
+  font-size: 19px;
+}
+
+#closing p {
+  color: var(--soft);
+}
+
+#closing b {
+  color: var(--ink);
+}
+
 .button {
   flex: none;
   height: 44px;
@@ -419,6 +480,8 @@ pre {
 }
 
 .button.htmx-request,
-.send:has(form.htmx-request) [form] {
+.start:has(.htmx-request) .button,
+.send:has(form.htmx-request) [form],
+.htmx-request [type="submit"] {
   opacity: 0.5;
 }

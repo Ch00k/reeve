@@ -36,12 +36,9 @@ func codexSessions(home string, count int, panes []terminalPane) ([]Session, err
 		return nil, err
 	}
 
-	var writers map[string][]string
-	if runtime.GOOS == "linux" {
-		writers, err = linuxWriters(locks)
-		if err != nil {
-			return nil, err
-		}
+	writers, err := lockWriters(locks)
+	if err != nil {
+		return nil, err
 	}
 
 	var errs error
@@ -188,6 +185,32 @@ func codexRollouts(root string) ([]string, error) {
 	}
 	visit(root, 0)
 	return paths, errs
+}
+
+// lockWriters reads what writerLocked needs to check the locks in a directory.
+func lockWriters(dir string) (map[string][]string, error) {
+	if runtime.GOOS != "linux" {
+		return nil, nil
+	}
+	return linuxWriters(dir)
+}
+
+// codexThreadLoaded reports whether a process holds the writer lock of a thread.
+func codexThreadLoaded(dir, thread string) (bool, error) {
+	locks := filepath.Join(dir, "thread-writer-locks")
+	path := filepath.Join(locks, thread+".lock")
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	writers, err := lockWriters(locks)
+	if err != nil {
+		return false, err
+	}
+	return writerLocked(path, info, writers)
 }
 
 // A shared lock can prevent a concurrent Codex resume. Linux reports flock

@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 )
 
@@ -52,14 +53,19 @@ func shortTempDir() (string, error) {
 
 // runStandIn shows a prompt if its first argument is "prompt", or else runs the
 // command in its arguments, if any. Without one, it handles each key itself, as
-// the interface of an agent does, and waits until its terminal closes.
+// the interface of an agent does, and waits until its terminal closes. If it has
+// options instead, it also prints them.
 func runStandIn() {
 	command := os.Args[1:]
 	if len(command) > 0 && command[0] == "prompt" {
 		runPrompt(command[1:])
 		return
 	}
-	if len(command) == 0 {
+	isInterface := len(command) == 0 || strings.HasPrefix(command[0], "-")
+	if isInterface {
+		for _, option := range command {
+			fmt.Printf("option %s\n", option)
+		}
 		command = []string{"stty", "-icanon"}
 	}
 	cmd := exec.Command(command[0], command[1:]...)
@@ -67,7 +73,7 @@ func runStandIn() {
 	if err := cmd.Run(); err != nil {
 		os.Exit(1)
 	}
-	if len(os.Args) > 1 {
+	if !isInterface {
 		return
 	}
 	_, _ = io.Copy(io.Discard, os.Stdin)

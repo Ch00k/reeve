@@ -20,11 +20,11 @@ const contentPolicy = "default-src 'self'; base-uri 'none'; form-action 'self'; 
 
 // serveWeb runs the web mode with its command line arguments.
 func serveWeb(args []string) error {
-	address, err := webAddress(args)
+	settings, err := parseWebSettings(args)
 	if err != nil {
 		return err
 	}
-	listener, err := net.ListenTCP("tcp", address)
+	listener, err := net.ListenTCP("tcp", settings.address)
 	if err != nil {
 		return err
 	}
@@ -32,39 +32,47 @@ func serveWeb(args []string) error {
 	logPrograms()
 	log.Printf("listening on http://%s", listener.Addr())
 	server := http.Server{
-		Handler:     localWeb(&snapshots{}),
+		Handler:     localWeb(&snapshots{}, settings.commands),
 		ReadTimeout: 10 * time.Second,
 		IdleTimeout: 2 * time.Minute,
 	}
 	return server.Serve(listener)
 }
 
-// webAddress returns the address that the arguments of the web mode ask for.
-func webAddress(args []string) (*net.TCPAddr, error) {
+// webSettings is what the arguments of the web mode ask for.
+type webSettings struct {
+	address  *net.TCPAddr
+	commands startCommands
+}
+
+func parseWebSettings(args []string) (webSettings, error) {
 	flags := flag.NewFlagSet("reeve web", flag.ExitOnError)
 	local := flags.Bool("local", false, "serve this computer only, without sign-in")
 	listen := flags.String("listen", "127.0.0.1:7433", "the loopback `address` and port to listen on")
+	claude := flags.String("claude", "", "the `command` that starts Claude Code in a shell (default claude)")
+	codex := flags.String("codex", "", "the `command` that starts Codex in a shell (default codex --no-daemon,\n"+
+		"with the ID of the conversation in the terminal title)")
 	_ = flags.Parse(args) // exits on an error
 
 	if flags.NArg() > 0 {
-		return nil, fmt.Errorf("unexpected argument %q", flags.Arg(0))
+		return webSettings{}, fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	}
 	if !*local {
-		return nil, errors.New("reeve web has no sign-in, so it serves only the computer it runs on.\n" +
+		return webSettings{}, errors.New("reeve web has no sign-in, so it serves only the computer it runs on.\n" +
 			"To start it, confirm this with -local: reeve web -local")
 	}
 
 	address, err := net.ResolveTCPAddr("tcp", *listen)
 	if err != nil {
-		return nil, fmt.Errorf("-listen: %w", err)
+		return webSettings{}, fmt.Errorf("-listen: %w", err)
 	}
 	if !address.IP.IsLoopback() {
-		return nil, fmt.Errorf(
+		return webSettings{}, fmt.Errorf(
 			"-listen %s: with -local, the address must be a loopback one, such as 127.0.0.1",
 			*listen,
 		)
 	}
-	return address, nil
+	return webSettings{address, startCommands{"claude": *claude, "codex": *codex}}, nil
 }
 
 // logPrograms logs where tmux and the agents are, as a service often has a
@@ -81,8 +89,8 @@ func logPrograms() {
 }
 
 // localWeb serves the pages without sign-in.
-func localWeb(shared *snapshots) http.Handler {
-	return protected(localOnly(webPages(shared)))
+func localWeb(shared *snapshots, commands startCommands) http.Handler {
+	return protected(localOnly(webPages(shared, commands)))
 }
 
 // protected wraps all pages. It refuses changes that another site asks for,

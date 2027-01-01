@@ -25,7 +25,7 @@ func request(t *testing.T, method, path string, change func(*http.Request)) *htt
 		change(r)
 	}
 	w := httptest.NewRecorder()
-	localWeb(&snapshots{}).ServeHTTP(w, r)
+	localWeb(&snapshots{}, nil).ServeHTTP(w, r)
 	return w
 }
 
@@ -44,7 +44,8 @@ func TestWebAddress(t *testing.T) {
 		"-local -listen 127.0.0.1":       "error: missing port",
 		"-local false":                   `error: unexpected argument "false"`,
 	} {
-		address, err := webAddress(strings.Fields(arguments))
+		settings, err := parseWebSettings(strings.Fields(arguments))
+		address := settings.address
 		if message, failed := strings.CutPrefix(want, "error: "); failed {
 			if err == nil || !strings.Contains(err.Error(), message) {
 				t.Errorf("%q: address %v, error %v, want %q", arguments, address, err, message)
@@ -54,9 +55,25 @@ func TestWebAddress(t *testing.T) {
 		}
 	}
 
-	address, err := webAddress([]string{"-local", "-listen", "localhost:8000"})
+	settings, err := parseWebSettings([]string{"-local", "-listen", "localhost:8000"})
+	address := settings.address
 	if err != nil || !address.IP.IsLoopback() {
 		t.Errorf("localhost: address %v, error %v", address, err)
+	}
+}
+
+// TestStartSettings has a command of its own for one agent, and the default for
+// the other.
+func TestStartSettings(t *testing.T) {
+	settings, err := parseWebSettings([]string{"-local", "-codex", "codex -p parts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := settings.commands.of("codex"); got != "codex -p parts" {
+		t.Errorf("Codex: %q", got)
+	}
+	if got := settings.commands.of("claude"); got != "claude" {
+		t.Errorf("Claude Code: %q", got)
 	}
 }
 

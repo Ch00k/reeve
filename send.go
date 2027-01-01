@@ -20,9 +20,9 @@ func (r refusal) Error() string { return string(r) }
 
 const (
 	emptyPrompt       refusal = "Your message is empty."
-	otherAgent        refusal = "Nothing was sent: this agent does not run here any more."
-	otherConversation refusal = "Nothing was sent: the agent has another conversation open now."
-	synchronizedPane  refusal = "Nothing was sent: the panes of this window share their input. " +
+	otherAgent        refusal = "Nothing was done: this agent does not run here any more."
+	otherConversation refusal = "Nothing was done: the agent has another conversation open now."
+	synchronizedPane  refusal = "Nothing was done: the panes of this window share their input. " +
 		"Turn off synchronize-panes in tmux, then try again."
 	agentWaits refusal = "Nothing was sent: the agent waits for an answer. Answer it in its terminal."
 	noPrompt   refusal = "Nothing was sent: the screen does not show the prompt of this conversation. " +
@@ -61,26 +61,18 @@ type shownAgent struct {
 // check refuses if the pane runs another agent by now, or shows another
 // conversation of Codex, or would pass its input on.
 func (a shownAgent) check() (terminalPane, error) {
-	sessions, err := tmuxSessions()
-	if err != nil {
-		return terminalPane{}, err
-	}
-	_, _, pane, found := snapshot{tmux: sessions}.findPane(a.pane)
-	if !found || pane.pid == 0 {
-		return terminalPane{}, otherAgent
-	}
-	current, err := currentPane(pane)
+	pane, err := livePane(a.pane)
 	switch {
 	case err != nil:
-		return current, err
-	case !current.showsAgent() || current.foreground.pid != a.process:
-		return current, otherAgent
+		return pane, err
+	case !pane.showsAgent() || pane.foreground.pid != a.process:
+		return pane, otherAgent
 	case pane.synchronized:
-		return current, synchronizedPane
-	case a.session.Codex && !current.showsCodex(a.session.SessionID):
-		return current, otherConversation
+		return pane, synchronizedPane
+	case a.session.Codex && !pane.showsCodex(a.session.SessionID):
+		return pane, otherConversation
 	}
-	return current, nil
+	return pane, nil
 }
 
 // checkClaude refuses if Claude Code has another conversation by now, and returns

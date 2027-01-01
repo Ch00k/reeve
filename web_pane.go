@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -54,6 +55,14 @@ type panePage struct {
 	Address string
 	Updates string
 	Part    template.HTML
+	// Starts are the agents that can be started here while the shell is idle.
+	Starts []startButton
+}
+
+// startButton starts an agent, by the name of its program.
+type startButton struct {
+	Agent string
+	Label string
 }
 
 // panePart shows the conversation or the screen of an agent, as View says.
@@ -68,6 +77,9 @@ type panePart struct {
 	Tabs      []paneTab
 	State     string
 	Directory string
+	// Shell is the process of an idle shell. Starting an agent sends it along with
+	// the Directory.
+	Shell int
 
 	View string
 	// OtherView is the address of the other view, if the pane has both.
@@ -86,6 +98,16 @@ type panePart struct {
 	// empty prompt, and LacksPrompt is set if it has none that is recognised.
 	Digest      string
 	LacksPrompt bool
+	// MayWait is set if the screen can have a question that is not recognised.
+	MayWait bool
+	Closing closeQuestion
+}
+
+// closeQuestion is what the page says before it closes an agent.
+type closeQuestion struct {
+	Agent  string
+	Title  string
+	Effect string
 }
 
 // messageView is a message of a conversation: the reply of an agent as Markdown,
@@ -109,7 +131,7 @@ type paneTab struct {
 }
 
 // servePane answers with the page of a pane, by the number in its id.
-func servePane(w http.ResponseWriter, r *http.Request, s snapshot) {
+func servePane(w http.ResponseWriter, r *http.Request, s snapshot, commands startCommands) {
 	number, view := r.PathValue("id"), requestedView(r)
 	content := newPanePart(s, number, view)
 	part, _, err := renderPart("pane", content)
@@ -122,6 +144,9 @@ func servePane(w http.ResponseWriter, r *http.Request, s snapshot) {
 	page := panePage{Title: content.title(), Address: address, Updates: address + "/updates", Part: part}
 	if view != "" {
 		page.Updates += "?view=" + view
+	}
+	for _, agent := range commands.available(s.missing) {
+		page.Starts = append(page.Starts, startButton{Agent: agent, Label: agentLabel(agent)})
 	}
 	status := http.StatusOK
 	if content.Missing != "" {
@@ -172,7 +197,10 @@ func newPanePart(s snapshot, number, view string) panePart {
 		agent := current.foreground.pid
 		if matched {
 			part.SessionID, part.Waits = session.SessionID, session.Status == "waiting"
+		} else {
+			session = Session{}
 		}
+		part.Closing = newCloseQuestion(current, session)
 		if matched && (view == conversationView || view == "" && !waits) {
 			part.View, part.OtherView = conversationView, paneViewAddress(pane.id, screenView)
 			part.Process = agent
@@ -191,6 +219,7 @@ func newPanePart(s snapshot, number, view string) panePart {
 			if captureErr == nil {
 				digest, hasPrompt := enterDigest(current.foreground.name, screen)
 				part.Digest, part.LacksPrompt = digest, !hasPrompt
+				part.MayWait = !matched && !hasPrompt && !part.Waits
 			}
 			part.LacksThread = known && current.foreground.name == "codex" && len(threadsInTitle(pane.title)) == 0
 			switch {
@@ -213,11 +242,48 @@ func newPanePart(s snapshot, number, view string) panePart {
 	case current.foreground.name == "":
 		part.State = "Unknown command"
 	case current.isIdleShell():
-		part.State = "Idle shell"
+		part.State, part.Shell = "Idle shell", pane.pid
 	default:
 		part.State = "Running " + current.foreground.name
 	}
 	return part
+}
+
+// newCloseQuestion says what ends with an agent. Its session is empty if it is not
+// known.
+func newCloseQuestion(pane terminalPane, session Session) closeQuestion {
+	var effects []string
+	switch session.Status {
+	case "idle":
+	case "busy":
+		effects = append(effects, "It is still working.")
+	case "waiting":
+		effects = append(effects, "It waits for your answer.")
+	default:
+		effects = append(effects, "It may still be working.")
+	}
+	if pane.foreground.name == "codex" {
+		effects = append(effects, "Its other conversations can stop too, for example one that you left with /new.")
+	}
+
+	// A shell gives a command that it runs a group of its own.
+	isOwnProgram := slices.ContainsFunc(
+		pane.processes,
+		func(p process) bool { return p.pid == pane.pid && p.foreground },
+	)
+	if isOwnProgram {
+		effects = append(effects, "This pane has no shell, so it can close too.")
+	} else {
+		effects = append(effects, "You get the shell back.")
+	}
+	if session.Transcript != "" {
+		effects = append(effects, "You can resume the conversation later.")
+	}
+	return closeQuestion{
+		Agent:  agentLabel(pane.foreground.name),
+		Title:  session.Title,
+		Effect: strings.Join(effects, " "),
+	}
 }
 
 // conversation returns the last messages of a session, oldest first.
@@ -254,10 +320,8 @@ func paneLabel(pane tmuxPane, foreground process) string {
 	switch {
 	case pane.pid == 0:
 		return "exited"
-	case foreground.name == "claude":
-		return "Claude"
-	case foreground.name == "codex":
-		return "Codex"
+	case foreground.isAgent():
+		return agentLabel(foreground.name)
 	case foreground.name == "":
 		return "unknown"
 	}

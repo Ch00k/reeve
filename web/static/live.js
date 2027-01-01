@@ -138,18 +138,50 @@ addEventListener('storage', ({ key }) => {
   fitText();
 });
 
-const showScreen = () => {
-  live.setAttribute('hx-get', `${live.getAttribute('hx-get').split('?')[0]}?view=screen`);
-  history.replaceState(null, '', '?view=screen');
+const showView = (query) => {
+  live.setAttribute('hx-get', live.getAttribute('hx-get').split('?')[0] + query);
+  history.replaceState(null, '', location.pathname + query);
   live.dispatchEvent(new Event('update'));
 };
+
+// The question before an agent is closed. While it is open, it follows what the
+// agent does, and it goes once the pane has another one.
+const closing = document.querySelector('#closing');
+const asked = closing.querySelector('div');
+const askToClose = () => {
+  const question = live.querySelector('#question');
+  // A button that is replaced while it is pressed gets no click.
+  if (question.innerHTML !== asked.innerHTML) asked.replaceChildren(...question.cloneNode(true).childNodes);
+};
+document.addEventListener('click', ({ target }) => {
+  if (target.closest('#close')) {
+    askToClose();
+    closing.showModal();
+  } else if (target === closing || target.closest('#closing [type="button"]')) closing.close();
+});
+closing.addEventListener('htmx:finally:request', () => closing.close());
+const followAgent = () => {
+  const process = live.querySelector('#process')?.value;
+  if (!closing.open) return;
+  if (process === asked.querySelector('[name="process"]').value) askToClose();
+  else closing.close();
+};
+const dropClosed = (process, conversation) => {
+  const drafts = [draftName(process), draftName(process, conversation)];
+  drafts.forEach((draft) => localStorage.removeItem(draft));
+  if (drafts.includes(shown.draft)) elements.text.value = '';
+};
 document.addEventListener('htmx:after:swap', ({ target, detail }) => {
-  if (target === live) showDraft();
-  else {
+  if (target === live) {
+    showDraft();
+    followAgent();
+  } else {
     const { body } = detail.ctx.request;
     if (draftName(body.get('process'), body.get('conversation')) !== shown.draft) dropOffers();
     if (answer.querySelector('[data-arrived]')) dropDraft(body.get('text'));
-    if (answer.querySelector('[data-shows-screen]')) showScreen();
+    if (answer.querySelector('[data-closed]')) dropClosed(body.get('process'), body.get('conversation'));
+    if (answer.querySelector('[data-shows-screen]')) showView('?view=screen');
+    if (answer.querySelector('[data-started], [data-closed]')) showView('');
   }
   fitText();
 });

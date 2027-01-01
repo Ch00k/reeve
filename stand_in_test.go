@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -42,8 +44,12 @@ func runPrompt(args []string) {
 	onPaste := flags.String("on-paste", "", "swallow, hide, late, dialog or exit")
 	then := flags.String("then", "", "a shell `command` to run before a paste shows")
 	directory := flags.String("directory", ".", "where to run it")
+	stays := flags.Bool("stays", false, "ignore the signal to end")
 	_ = flags.Parse(args)
 
+	if *stays {
+		signal.Ignore(syscall.SIGTERM)
+	}
 	stty := func(args ...string) {
 		cmd := exec.Command("stty", args...)
 		cmd.Stdin = os.Stdin
