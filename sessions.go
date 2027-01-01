@@ -474,6 +474,7 @@ func scanTranscriptTail(path string, end int64, visit func([]byte) bool) error {
 type transcriptRecord struct {
 	Type        string    `json:"type"`
 	AITitle     string    `json:"aiTitle"`
+	Subtype     string    `json:"subtype"`
 	IsMeta      bool      `json:"isMeta"`
 	IsSidechain bool      `json:"isSidechain"`
 	Timestamp   time.Time `json:"timestamp"`

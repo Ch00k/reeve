@@ -415,7 +415,7 @@ type codexEvent struct {
 			Effort string `json:"reasoning_effort"`
 		} `json:"thread_settings"`
 		// Info and Limits belong to a token_count.
-		Info   codexTokens  `json:"info"`
+		Info   *codexTokens `json:"info"`
 		Limits *codexLimits `json:"rate_limits"`
 		Item   struct {
 			Type    string          `json:"type"`

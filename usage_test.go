@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +61,14 @@ func tokenCount(at time.Time, tokens, window int, limits string) string {
 	)
 }
 
+// noTokenCount is a token_count without any values.
+func noTokenCount(at time.Time) string {
+	return fmt.Sprintf(
+		`{"type":"event_msg","timestamp":%q,"payload":{"type":"token_count","info":null,"rate_limits":null}}`,
+		at.Format(time.RFC3339),
+	)
+}
+
 // codexWindowJSON is a window of a limit that resets some time after usageNow.
 func codexWindowJSON(percent float64, minutes int, left time.Duration) string {
 	return fmt.Sprintf(
@@ -71,7 +80,6 @@ func codexWindowJSON(percent float64, minutes int, left time.Duration) string {
 // share leaves out what every conversation starts with, as in Codex.
 func TestCodexUsage(t *testing.T) {
 	message := `{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":"Is it a \"token_count\"?"}}}`
-	noInfo := `{"type":"event_msg","payload":{"type":"token_count","info":null,"rate_limits":null}}`
 	for name, test := range map[string]struct {
 		lines []string
 		want  string
@@ -83,7 +91,7 @@ func TestCodexUsage(t *testing.T) {
 		"changed model": {
 			[]string{
 				turnContext("gpt-a", `,"effort":"high"`), tokenCount(usageNow, 100000, 212000, "null"),
-				turnContext("gpt-b", `,"effort":"low"`), tokenCount(usageNow, 21043, 258400, "null"), noInfo,
+				turnContext("gpt-b", `,"effort":"low"`), tokenCount(usageNow, 21043, 258400, "null"), noTokenCount(usageNow),
 			},
 			"gpt-b/low/4/0",
 		},
@@ -92,6 +100,7 @@ func TestCodexUsage(t *testing.T) {
 			"gpt-c/medium/0/0",
 		},
 		"no effort":           {[]string{turnContext("gpt-a", ""), tokenCount(usageNow, 300000, 212000, "null")}, "gpt-a//100/0"},
+		"empty context":       {[]string{turnContext("gpt-a", ""), tokenCount(usageNow, 62000, 212000, "null"), tokenCount(usageNow, 0, 212000, "null")}, "gpt-a//0/0"},
 		"effort is null":      {[]string{turnContext("gpt-a", `,"effort":null`)}, "gpt-a//-/0"},
 		"unknown context":     {[]string{turnContext("gpt-a", ""), tokenCount(usageNow, 50000, 0, "null")}, "gpt-a//-/0"},
 		"nothing but a start": {nil, "//-/0"},
@@ -157,9 +166,11 @@ func TestCodexAccountLimits(t *testing.T) {
 	other := limits("codex_other", codexWindowJSON(99, fiveHours, time.Hour), codexWindowJSON(99, week, time.Hour))
 
 	type report struct {
-		ago    time.Duration
+		ago time.Duration
+		// limits is empty for a token_count that has none of its values.
 		limits string
 	}
+	withoutAny := slices.Repeat([][]report{{{time.Minute, "null"}}}, codexLimitFiles)
 	for name, test := range map[string]struct {
 		// Each conversation has its reports, oldest first.
 		conversations [][]report
@@ -178,10 +189,11 @@ func TestCodexAccountLimits(t *testing.T) {
 			[][]report{{{time.Hour, limits("codex", codexWindowJSON(95, fiveHours, 0), codexWindowJSON(36, week, time.Hour))}}},
 			"- 36",
 		},
-		"another length":             {[][]report{{{time.Hour, limits("codex", codexWindowJSON(5, 43200, 72*time.Hour), "null")}}}, "- -"},
-		"account without limits":     {[][]report{{{time.Hour, usual}, {time.Minute, "null"}}}, "- -"},
-		"conversation without any":   {[][]report{{{time.Hour, usual}}, {{time.Minute, "null"}}}, "30 60.4"},
-		"conversation of last month": {[][]report{{{30 * 24 * time.Hour, usual}}}, "- -"},
+		"another length":               {[][]report{{{time.Hour, limits("codex", codexWindowJSON(5, 43200, 72*time.Hour), "null")}}}, "- -"},
+		"account without limits":       {[][]report{{{time.Hour, usual}, {time.Minute, "null"}}}, "- -"},
+		"conversation without any":     {[][]report{{{time.Hour, usual}}, {{time.Minute, "null"}}}, "30 60.4"},
+		"report without any values":    {[][]report{{{time.Hour, usual}, {time.Minute, ""}}}, "30 60.4"},
+		"reports of old conversations": {append([][]report{{{time.Hour, usual}}}, withoutAny...), "- -"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -190,9 +202,13 @@ func TestCodexAccountLimits(t *testing.T) {
 				var last time.Time
 				for _, report := range reports {
 					last = usageNow.Add(-report.ago)
-					lines = append(lines, tokenCount(last, 20000, 212000, report.limits))
+					line := noTokenCount(last)
+					if report.limits != "" {
+						line = tokenCount(last, 20000, 212000, report.limits)
+					}
+					lines = append(lines, line)
 				}
-				id := fmt.Sprintf("01a2b3c4-000%d-7abc-8def-0123456789ab", i)
+				id := fmt.Sprintf("01a2b3c4-%04d-7abc-8def-0123456789ab", i)
 				writeRollout(t, dir, id, lines...)
 				path := filepath.Join(dir, "sessions", "2026", "11", "04", "rollout-2026-11-04T05-00-00-"+id+".jsonl")
 				if err := os.Chtimes(path, last, last); err != nil {
@@ -240,6 +256,7 @@ func TestClaudeTranscriptUsage(t *testing.T) {
 	for want, lines := range map[string][]string{
 		"example-1/high/-/21002": {first, record(t, synthetic), answer("example-2", 7, map[string]any{"isSidechain": true})},
 		"example-2//-/31002":     {first, answer("example-2", 30000, nil)},
+		"example-1/high/-/0":     {first, `{"type":"system","subtype":"compact_boundary","content":"Conversation compacted"}`},
 		"//-/0":                  {record(t, userText("hello", "2026-11-04T05:01:00Z"))},
 	} {
 		session := Session{Transcript: writeTranscript(t, lines...)}

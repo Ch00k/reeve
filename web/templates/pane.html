@@ -47,7 +47,7 @@
 {{- range .Tabs}}<a id="tab-{{.Number}}" href="{{.Address}}"{{if .Current}} aria-current="page"{{end}}>
 {{- if .Waiting}}<span class="waiting" role="img" aria-label="Waiting"></span>
 {{- else if .Working}}<span class="working" role="img" aria-label="Working"></span>{{end}}{{.Index}} {{.Label}}</a>{{end}}</nav>
-{{with .Usage}}{{if or .Model .Context .Tokens}}<div class="info"><span>{{.Model}}</span>
+{{with and .Process .Usage}}{{if or .Model .Context .Tokens}}<div class="info"><span>{{.Model}}</span>
 {{- with .Context}}<span>Context {{template "share" .}}</span>{{template "meter" .}}{{end}}
 {{- with .Tokens}}<span>Context <b>{{.}}</b> tokens</span>{{end}}</div>
 {{end}}{{if and .Error (not $.Error)}}<p class="note error" role="alert">{{.Error}}</p>

@@ -67,7 +67,7 @@ func codexUsage(path string, files map[string]string) (contextUsage, error) {
 			payload := event.Payload
 			switch {
 			case payload.Type == "token_count":
-				if !counted && payload.Info.Last.Total > 0 {
+				if !counted && payload.Info != nil {
 					usage.Share, counted = payload.Info.share(), true
 				}
 			case usage.Model != "":
@@ -116,8 +116,12 @@ func codexUsageEvent(line []byte) (codexEvent, bool) {
 	return event, event.Type == "turn_context"
 }
 
-// codexAccountLimits returns the limits in the newest token_count of all
-// conversations.
+// codexLimitFiles is how many transcripts are searched for the limits. An
+// account without limits has them in none, and would have all of them read.
+const codexLimitFiles = 20
+
+// codexAccountLimits returns the limits in the newest token_count of the
+// transcripts that were written last.
 func codexAccountLimits(sessionsDir string, now time.Time) (usageLimits, error) {
 	paths, errs := codexRollouts(sessionsDir)
 	type rollout struct {
@@ -133,14 +137,12 @@ func codexAccountLimits(sessionsDir string, now time.Time) (usageLimits, error) 
 			}
 			continue
 		}
-		if now.Sub(info.ModTime()) < usageAge {
-			rollouts = append(rollouts, rollout{path, info.ModTime()})
-		}
+		rollouts = append(rollouts, rollout{path, info.ModTime()})
 	}
 	slices.SortFunc(rollouts, func(a, b rollout) int { return b.written.Compare(a.written) })
 
 	var newest codexEvent
-	for _, file := range rollouts {
+	for _, file := range rollouts[:min(len(rollouts), codexLimitFiles)] {
 		if file.written.Before(newest.Timestamp) {
 			break
 		}
@@ -156,10 +158,15 @@ func codexAccountLimits(sessionsDir string, now time.Time) (usageLimits, error) 
 			if limits != nil && limits.ID == "codex" {
 				newest = event
 			}
-			// An account without limits has them in none of its events.
-			return limits == nil || limits.ID == "codex"
+			if limits == nil {
+				// An account without limits has them in none of its events.
+				return event.Payload.Info != nil
+			}
+			return limits.ID == "codex"
 		})
-		errs = errors.Join(errs, err)
+		if !errors.Is(err, fs.ErrNotExist) {
+			errs = errors.Join(errs, err)
+		}
 	}
 
 	if newest.Payload.Limits == nil {

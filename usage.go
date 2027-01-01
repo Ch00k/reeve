@@ -29,9 +29,6 @@ type usageLimits struct {
 	Week      *limitWindow
 }
 
-// usageAge is after how long all windows of a report have reset.
-const usageAge = 8 * 24 * time.Hour
-
 // usage returns what the transcript of a session says about its model and
 // context.
 func (s Session) usage() (contextUsage, error) {

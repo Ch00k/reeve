@@ -52,6 +52,9 @@ type accountLimits struct {
 // Claude Code don't have them.
 func readLimits(now time.Time) ([]accountLimits, error) {
 	home, _ := os.UserHomeDir()
+	if home == "" && os.Getenv("CODEX_HOME") == "" {
+		return nil, nil
+	}
 	limits, err := codexAccountLimits(filepath.Join(codexDir(home), "sessions"), now)
 	if limits == (usageLimits{}) {
 		return nil, err
