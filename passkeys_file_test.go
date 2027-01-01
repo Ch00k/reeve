@@ -165,6 +165,41 @@ func expectOthersCanWrite(t *testing.T, read func() error) {
 	}
 }
 
+// Errors name the directory, also where the file is opened relative to it.
+func TestPasskeyFileErrorsNameDirectory(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("this user can open all files")
+	}
+	for title, modes := range map[string]struct{ dir, file, lock os.FileMode }{
+		"write": {0o500, 0o600, 0o600},
+		"read":  {0o700, 0, 0o600},
+		"lock":  {0o700, 0o600, 0},
+	} {
+		t.Run(title, func(t *testing.T) {
+			stateHome(t)
+			createTestLink(t, "phone")
+			path, err := passkeyPath()
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Dir(path)
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+			if err := errors.Join(
+				os.Chmod(path, modes.file),
+				os.Chmod(filepath.Join(dir, "passkeys.lock"), modes.lock),
+				os.Chmod(dir, modes.dir),
+			); err != nil {
+				t.Fatal(err)
+			}
+			_, err = createEnrolmentLink("tablet")
+			if !errors.Is(err, os.ErrPermission) || !strings.HasPrefix(err.Error(), title+" ") ||
+				!strings.Contains(err.Error(), dir+": ") {
+				t.Errorf("got the error %v", err)
+			}
+		})
+	}
+}
+
 // A pipe of another user in place of the file is refused.
 func TestPipeAsPasskeyFile(t *testing.T) {
 	stateHome(t)

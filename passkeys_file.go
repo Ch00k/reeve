@@ -139,7 +139,7 @@ func readPasskeysIn(dir *os.Root) (passkeyData, error) {
 		return passkeyData{}, nil
 	}
 	if err != nil {
-		return passkeyData{}, err
+		return passkeyData{}, fmt.Errorf("read in %s: %w", dir.Name(), err)
 	}
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
@@ -232,7 +232,7 @@ func changePasskeys(change func(*passkeyData) error) error {
 func lockFile(dir *os.Root, name string) (*os.File, error) {
 	f, err := dir.OpenFile(name, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("lock in %s: %w", dir.Name(), err)
 	}
 	for {
 		err = unix.Flock(int(f.Fd()), unix.LOCK_EX)

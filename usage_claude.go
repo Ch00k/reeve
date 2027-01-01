@@ -174,7 +174,7 @@ func writeAtomically(dir *os.Root, name string, content []byte, durable bool) er
 	temporary := name + "." + rand.Text()
 	f, err := dir.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return err
+		return fmt.Errorf("write to %s: %w", dir.Name(), err)
 	}
 	_, err = f.Write(content)
 	if err == nil && durable {
@@ -186,7 +186,7 @@ func writeAtomically(dir *os.Root, name string, content []byte, durable bool) er
 	}
 	if err != nil {
 		_ = dir.Remove(temporary)
-		return err
+		return fmt.Errorf("write to %s: %w", dir.Name(), err)
 	}
 	if !durable {
 		return nil
