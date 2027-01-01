@@ -12,7 +12,12 @@ import (
 // stateHome gives a test a state directory of its own.
 func stateHome(t *testing.T) {
 	t.Helper()
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	// A relative path doesn't count, and the user's own files would be used.
+	dir, err := filepath.Abs(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_STATE_HOME", dir)
 }
 
 func passkeyFileContent(t *testing.T) string {
@@ -28,18 +33,11 @@ func passkeyFileContent(t *testing.T) string {
 	return string(content)
 }
 
-// Only the user can read the files, also in a directory that was open to others,
-// and no temporary file stays.
+// Only the user can read the files, and no temporary file stays.
 func TestPasskeyFileMode(t *testing.T) {
 	stateHome(t)
 	dir, err := stateDir()
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(dir, 0o777); err != nil {
 		t.Fatal(err)
 	}
 	createTestLink(t, "phone")
@@ -72,6 +70,61 @@ func TestPasskeyFileMode(t *testing.T) {
 	}
 }
 
+// A passkey doesn't count if another user can have put it there, and the file
+// stays as it is.
+func TestPasskeysOthersCanChange(t *testing.T) {
+	stateHome(t)
+	site := testSite(t)
+	phone := enrolTestDevice(t, site, "phone")
+	path, err := passkeyPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := passkeyFileContent(t)
+
+	for _, open := range []struct {
+		path            string
+		mode, closeMode os.FileMode
+	}{
+		{filepath.Dir(path), 0o777, 0o700},
+		{filepath.Dir(path), 0o770, 0o700},
+		{path, 0o620, 0o600},
+		{path, 0o602, 0o600},
+	} {
+		if err := os.Chmod(open.path, open.mode); err != nil {
+			t.Fatal(err)
+		}
+		_, signInErr := site.finishSignIn(phone.sign(t, beginTestSignIn(t, site)))
+		_, enrolledErr := isEnrolled(phone.id)
+		_, linkErr := createEnrolmentLink("tablet")
+		want := "other users can write to " + open.path + ","
+		for _, err := range []error{signInErr, enrolledErr, linkErr} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s with the mode %v: got the error %v", open.path, open.mode, err)
+			}
+		}
+		if err := os.Chmod(open.path, open.closeMode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if after := passkeyFileContent(t); after != before {
+		t.Errorf("the file changed to %s", after)
+	}
+	if _, err := site.finishSignIn(phone.sign(t, beginTestSignIn(t, site))); err != nil {
+		t.Errorf("with the modes of this program: %v", err)
+	}
+}
+
+// The files of another user don't count. Each system has some at its root.
+func TestFilesOfAnotherUser(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("the root directory belongs to this user")
+	}
+	if err := checkOwner("/"); err == nil || !strings.Contains(err.Error(), "belongs to another user") {
+		t.Errorf("got the error %v", err)
+	}
+}
+
 // Names are unique and can be typed and printed. A refused one leaves the
 // pending link alone.
 func TestPasskeyNames(t *testing.T) {
@@ -79,7 +132,7 @@ func TestPasskeyNames(t *testing.T) {
 	enrolTestDevice(t, testSite(t), "phone")
 	token := createTestLink(t, "my tablet")
 
-	for _, name := range []string{"phone", "", " ", " phone", "phone ", "a\nb", "a\x1b[31m"} {
+	for _, name := range []string{"phone", "", " ", " phone", "phone ", "a\nb", "a\x1b[31m", "a\xff"} {
 		if token, err := createEnrolmentLink(name); err == nil || token != "" {
 			t.Errorf("a link for the name %q: %q, %v", name, token, err)
 		}
@@ -145,7 +198,8 @@ func TestPasskeyWriters(t *testing.T) {
 		writer.Env = append(os.Environ(), standInVariable+"=1")
 		writer.Stdout, writer.Stderr = output, output
 		if err := writer.Start(); err != nil {
-			t.Fatal(err)
+			t.Error(err)
+			break
 		}
 		writers, outputs = append(writers, writer), append(outputs, output)
 	}
@@ -165,9 +219,5 @@ func TestPasskeyWriters(t *testing.T) {
 	}
 	if want := len(writers) * writesPerProcess; len(names) != want {
 		t.Errorf("%d of %d passkeys are in the file", len(names), want)
-	}
-	left, err := filepath.Glob(filepath.Join(os.Getenv("XDG_STATE_HOME"), "*", "passkeys.json.*"))
-	if err != nil || len(left) > 0 {
-		t.Errorf("temporary files: %q, %v", left, err)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-webauthn/webauthn/webauthn"
 	"golang.org/x/sys/unix"
@@ -65,7 +66,7 @@ func hashToken(token string) []byte {
 // createEnrolmentLink returns the token of a link that enrols one passkey with
 // this name. It replaces an earlier link.
 func createEnrolmentLink(name string) (token string, err error) {
-	if name == "" || strings.TrimSpace(name) != name ||
+	if name == "" || !utf8.ValidString(name) || strings.TrimSpace(name) != name ||
 		strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) {
 		return "", fmt.Errorf("%q can't be the name of a passkey", name)
 	}
@@ -121,6 +122,10 @@ func readPasskeys() (passkeyData, error) {
 	if err != nil {
 		return passkeyData{}, err
 	}
+	err = errors.Join(checkOwner(filepath.Dir(path)), checkOwner(path))
+	if err != nil {
+		return passkeyData{}, err
+	}
 	content, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return passkeyData{}, nil
@@ -136,6 +141,26 @@ func readPasskeys() (passkeyData, error) {
 	return data, nil
 }
 
+// checkOwner refuses a file or directory that another user can write to or owns,
+// and so can have put a passkey of their own there. A missing one is fine.
+func checkOwner(path string) error {
+	var info unix.Stat_t
+	err := unix.Stat(path, &info)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("check %s: %w", path, err)
+	}
+	if int(info.Uid) != os.Getuid() {
+		return fmt.Errorf("%s belongs to another user, so its passkeys don't count", path)
+	}
+	if info.Mode&0o022 != 0 {
+		return fmt.Errorf("other users can write to %s, so its passkeys don't count", path)
+	}
+	return nil
+}
+
 // changePasskeys changes the passkey file while no other process or goroutine
 // does. If change returns an error, the file stays as it is.
 func changePasskeys(change func(*passkeyData) error) error {
@@ -147,11 +172,6 @@ func changePasskeys(change func(*passkeyData) error) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	// The directory can be an older one that others may write to.
-	if err := os.Chmod(dir, 0o700); err != nil {
-		return err
-	}
-
 	lock, err := lockFile(filepath.Join(dir, "passkeys.lock"))
 	if err != nil {
 		return err

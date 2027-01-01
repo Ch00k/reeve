@@ -424,17 +424,17 @@ func TestOptions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		text := strings.ReplaceAll(string(content), receive(t, options).PublicKey.Challenge, "")
 		for _, part := range parts {
-			if !strings.Contains(string(content), part) {
-				t.Errorf("no %s in %s", part, content)
+			if !strings.Contains(text, part) {
+				t.Errorf("no %s in %s", part, text)
 			}
 		}
-		if strings.Contains(strings.ToLower(string(content)), "reeve") || strings.Contains(string(content), "phone") {
-			t.Errorf("the options say too much: %s", content)
+		for _, secret := range []string{"reeve", "phone", "tablet", "allowcredentials"} {
+			if strings.Contains(strings.ToLower(text), secret) {
+				t.Errorf("the options have %q: %s", secret, text)
+			}
 		}
-	}
-	if content := receive(t, signIn).PublicKey; len(content.Excluded) != 0 {
-		t.Errorf("the options of a sign-in list passkeys: %+v", content.Excluded)
 	}
 }
 

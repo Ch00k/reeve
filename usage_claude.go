@@ -186,10 +186,13 @@ func writeAtomically(path string, content []byte, durable bool) error {
 	}
 
 	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
+	if err == nil {
+		err = errors.Join(dir.Sync(), dir.Close())
 	}
-	return errors.Join(dir.Sync(), dir.Close())
+	if err != nil {
+		return fmt.Errorf("%s is changed, but may not survive a power cut: %w", path, err)
+	}
+	return nil
 }
 
 func deleteOldFiles(dir string, now time.Time) error {
