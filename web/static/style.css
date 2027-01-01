@@ -353,13 +353,18 @@ pre {
 /* The prompt box and the buttons, for a pane with an agent */
 
 .app:not(:has(#process)) .send,
-.app:has(#waits) .send :is(form, .main) {
+.app:has(#waits) .send :is(form, .main, .anyway),
+.app:not(:has([data-pastes-anyway])) .anyway,
+.app:not(:has([data-lacks-prompt])) .anyway,
+.app:not(:has(#digest)) .enter,
+.app:has([data-lacks-prompt]):not(:has([data-enters])) .enter {
   display: none;
 }
 
 .send {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: flex-end;
   gap: 8px;
@@ -370,6 +375,11 @@ pre {
 .send form {
   display: flex;
   flex: 1;
+  min-width: 0;
+}
+
+.send :is(.anyway, .enter) {
+  width: 100%;
 }
 
 .send textarea {
@@ -409,6 +419,6 @@ pre {
 }
 
 .button.htmx-request,
-.htmx-request ~ .main {
+.send:has(form.htmx-request) [form] {
   opacity: 0.5;
 }

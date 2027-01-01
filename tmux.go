@@ -11,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/charmbracelet/x/ansi"
 )
 
 // tmuxTimeout limits a tmux command, as a server that hangs never answers.
@@ -198,39 +196,47 @@ type paneScreen struct {
 	// rows are the lines of the screen, with the escape sequences of their
 	// styles and without the spaces at their ends.
 	rows []string
+	// joined is the screen as capturePane returns it.
+	joined string
 }
 
 // readScreen reads a pane's screen together with its cursor and its title. In a
 // tmux mode, screen and cursor are those behind the mode.
 func readScreen(pane string) (paneScreen, error) {
 	out, err := tmuxOutput(
-		"display-message", "-p", "-t", pane, "#{pane_width}\t#{cursor_x}\t#{cursor_y}\t#{pane_title}", ";",
-		"capture-pane", "-p", "-e", "-t", pane,
+		"display-message", "-p", "-t", pane,
+		"#{pane_height}\t#{pane_width}\t#{cursor_x}\t#{cursor_y}\t#{pane_title}", ";",
+		"capture-pane", "-p", "-e", "-t", pane, ";",
+		"capture-pane", "-p", "-J", "-t", pane,
 	)
 	if err != nil {
 		return paneScreen{}, err
 	}
 
 	head, content, _ := strings.Cut(out, "\n")
-	fields := strings.SplitN(head, "\t", 4)
-	if len(fields) < 4 {
+	fields := strings.SplitN(head, "\t", 5)
+	if len(fields) < 5 {
 		return paneScreen{}, fmt.Errorf("unexpected screen from tmux: %q", head)
 	}
-	width, widthErr := strconv.Atoi(fields[0])
-	column, columnErr := strconv.Atoi(fields[1])
-	row, rowErr := strconv.Atoi(fields[2])
+	height, heightErr := strconv.Atoi(fields[0])
+	width, widthErr := strconv.Atoi(fields[1])
+	column, columnErr := strconv.Atoi(fields[2])
+	row, rowErr := strconv.Atoi(fields[3])
+	if err := errors.Join(heightErr, widthErr, columnErr, rowErr); err != nil {
+		return paneScreen{}, fmt.Errorf("unexpected screen from tmux: %w", err)
+	}
+	lines := strings.SplitN(content, "\n", height+1)
+	if len(lines) <= height {
+		return paneScreen{}, fmt.Errorf("%d lines from tmux for a screen of %d", len(lines)-1, height)
+	}
 	return paneScreen{
-		title:        fields[3],
+		title:        fields[4],
 		width:        width,
 		cursorRow:    row,
 		cursorColumn: column,
-		rows:         strings.Split(strings.TrimSuffix(content, "\n"), "\n"),
-	}, errors.Join(widthErr, columnErr, rowErr)
-}
-
-// text returns the screen without its styles.
-func (s paneScreen) text() string {
-	return ansi.Strip(strings.Join(s.rows, "\n"))
+		rows:         lines[:height],
+		joined:       lines[height],
+	}, nil
 }
 
 // pressKey gives a key to the program in a pane. A tmux mode would take it, so
@@ -240,16 +246,41 @@ func pressKey(pane, key string) error {
 	return err
 }
 
+// pasteFlag is "1" if the program in a pane asks for bracketed paste, which marks
+// a pasted text, so that its line breaks don't act as Enter. In a tmux mode it is
+// "0". It is empty before tmux 3.7, which doesn't know it.
+const pasteFlag = "#{bracket_paste_flag}"
+
+// The conditions for a paste: that the program asks for bracketed paste, or that
+// it does as far as tmux knows.
+const (
+	ifBracketed = "#{==:" + pasteFlag + ",1}"
+	unlessPlain = "#{!=:" + pasteFlag + ",0}"
+)
+
+// canPasteBracketed reports whether ifBracketed can hold for a pane, which shows
+// only after any tmux mode. The server can be too old for that, also if the tmux
+// command is not.
+func canPasteBracketed(pane string) (bool, error) {
+	out, err := tmuxOutput(
+		"display-message", "-p", "-t", pane, "#{&&:#{!=:"+pasteFlag+",},#{||:#{pane_in_mode},"+pasteFlag+"}}",
+	)
+	return strings.TrimSpace(out) == "1", err
+}
+
 // pasteText pastes a text into the program in a pane, with its line breaks as
-// line feeds. Its tmux buffer has a name of its own and does not outlive the
-// paste, as every program of the user can read it.
-func pasteText(pane, text string) error {
+// line feeds, if a condition holds once the pane has left any tmux mode. Its tmux
+// buffer has a name of its own and does not outlive the paste, as every program of
+// the user can read it.
+func pasteText(pane, text, condition string) (pasted bool, err error) {
 	buffer := "reeve-" + rand.Text()
-	_, err := tmuxFilter(
+	out, err := tmuxFilter(
 		text,
 		"load-buffer", "-b", buffer, "-", ";",
 		"copy-mode", "-q", "-t", pane, ";",
-		"paste-buffer", "-d", "-p", "-r", "-b", buffer, "-t", pane,
+		"if-shell", "-F", "-t", pane, condition,
+		fmt.Sprintf("paste-buffer -d -p -r -b %s -t '%s' ; display-message -p pasted", buffer, pane),
+		"delete-buffer -b "+buffer,
 	)
 	if err != nil {
 		_, deleteErr := tmuxOutput("delete-buffer", "-b", buffer)
@@ -257,7 +288,7 @@ func pasteText(pane, text string) error {
 			log.Printf("buffer %s can still have a prompt: %v", buffer, deleteErr)
 		}
 	}
-	return err
+	return strings.TrimSpace(out) == "pasted", err
 }
 
 // isPaneGone recognises the errors of tmux for a pane that has closed, which the

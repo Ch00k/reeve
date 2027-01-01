@@ -111,9 +111,18 @@ func TestFindPrompt(t *testing.T) {
 			"claude", []string{"● Done.", "", " ❯ parts.go", "   parts_test.go", "---", "❯ @parts▮", "---"},
 			agentPrompt{text: "@parts", completes: true},
 		},
+		"completions of Codex": {
+			"codex", []string{"› sort", "", "  /model", "› /status", "---", "› /▮", "---"},
+			agentPrompt{text: "/", completes: true},
+		},
+		"Codex below a message": {
+			"codex", []string{"› sort", "", "---", "› Tidy▮", "---"},
+			agentPrompt{text: "Tidy"},
+		},
 	} {
 		t.Run(title, func(t *testing.T) {
 			got, found := findPrompt(test.agent, drawnScreen(t, test.lines...))
+			got.shown = ""
 			if !found || got != test.want {
 				t.Errorf("found %t, %+v, want %+v", found, got, test.want)
 			}
@@ -168,6 +177,9 @@ func TestFindNoPrompt(t *testing.T) {
 		"the cursor before the text": {
 			"claude", "", []string{"---", "▮❯ ", "---"},
 		},
+		"a form between rules": {
+			"claude", "", []string{"---", "  > Parts▮", "---"},
+		},
 		"an editor": {
 			"claude", "", []string{"❯ ▮# Parts", "", "  A list", "~", "~", "parts.md  1,1  All"},
 		},
@@ -188,8 +200,87 @@ func TestFindNoPrompt(t *testing.T) {
 	}
 }
 
+// TestEnterDigest changes with what Enter would act on: the prompt, its text and
+// shell mode, but not the output around it. Of a place that is not recognised, a
+// prompt without its first line, or an open list, it changes with all that shows.
+func TestEnterDigest(t *testing.T) {
+	digest := func(agent string, lines ...string) string {
+		t.Helper()
+		digest, _ := enterDigest(agent, drawnScreen(t, lines...))
+		return digest
+	}
+	draft := digest("claude", "● Sorting", "", "---", "❯ Sort", "  the parts▮", "---", "  ? for shortcuts")
+	if other := digest("claude", "● Done", "---", "❯ Sort", "  the parts▮", "---", "", "  idle"); other != draft {
+		t.Error("the digest of a prompt has more than the prompt")
+	}
+	if digest("claude", "---", "❯ ▮", "---") != "" {
+		t.Error("an empty prompt has a digest")
+	}
+
+	form := []string{"  Name of the list:", "  > Parts▮", "  enter to save"}
+	part := []string{"● Sorting", "---", "  the parts", "  by", "  size▮", "---"}
+	list := []string{"● Sorting", "---", "❯ /he▮", "---", " ❯ /help", "   /hello"}
+	seen := map[string]bool{draft: true}
+	for _, lines := range [][]string{
+		{"---", "❯ Sort", "  the part▮", "---"},
+		{"---", "❯ Sort the parts▮", "---"},
+		{"---", "! Sort", "  the parts▮", "---"},
+		{"---", "❯ Sort", "  ▮the parts", "  by size", "---"},
+		{"---", "❯ Sort \\▮", "---"},
+		{"---", "❯ Sort \\ ▮", "---"},
+		{"---", "❯ /clear▮ [name]", "---"},
+		{"---", "❯ /clear▮ \x1b[2m[name]\x1b[0m", "---"},
+		form,
+		{form[0], "  > Parts▮", "  enter to delete"},
+		{form[0], "  > ▮Parts", form[2]},
+		{form[0], "\x1b[7m  > Parts▮\x1b[0m", form[2]},
+		part,
+		append([]string{"● Done"}, part[1:]...),
+		list,
+		append(slices.Clone(list[:4]), "   /help", " ❯ /hello"),
+	} {
+		got := digest("claude", lines...)
+		if got == "" || seen[got] {
+			t.Errorf("no digest of its own for %q", lines)
+		}
+		if digest("claude", lines...) != got {
+			t.Errorf("two digests for %q", lines)
+		}
+		seen[got] = true
+	}
+	for title, screen := range map[string]struct {
+		lines       []string
+		lacksPrompt bool
+	}{"a form": {form, true}, "a part of a prompt": {part, false}, "a list": {list, false}} {
+		if got := digest("claude", screen.lines...); strings.HasPrefix(got, screenDigest) != screen.lacksPrompt {
+			t.Errorf("%s: digest %s, lacks a prompt: %t", title, got, screen.lacksPrompt)
+		}
+	}
+}
+
+// TestScreenEndsWith finds a pasted text by its last line or its placeholder, and
+// only right before the cursor.
+func TestScreenEndsWith(t *testing.T) {
+	for _, test := range []struct {
+		lines []string
+		want  bool
+	}{
+		{[]string{"  Name:", "  > Sort", "    the parts▮", "  enter to save"}, true},
+		{[]string{"  Name:", "  > \x1b[1mthe pa", "    rts\x1b[0m▮"}, true},
+		{[]string{"  Name:", "  > Tidy, then [Pasted text #1 +1 lines]▮"}, true},
+		{[]string{"  Name:", "  > Tidy, then [Pasted text #1 +4 lines]▮"}, false},
+		{[]string{"Sorted the parts", "", "  Name:", "  > ▮"}, false},
+		{[]string{"  Name:", "  > ▮the parts"}, false},
+	} {
+		if got := drawnScreen(t, test.lines...).endsWith("Sort\nthe parts "); got != test.want {
+			t.Errorf("%q ends with the text: %t, want %t", test.lines, got, test.want)
+		}
+	}
+}
+
 // TestPromptHolds compares a box with a pasted text: without white space, by the
 // placeholder of a long paste, and by its end if the box can be too small for it.
+// A draft that the box had before stays before the text.
 func TestPromptHolds(t *testing.T) {
 	const pasted = "Sort the\n\tparts \u2764\ufe0f by\u200d size "
 	whole := compactText(pasted)
@@ -207,26 +298,54 @@ func TestPromptHolds(t *testing.T) {
 		{agentPrompt{text: "byweight", cut: true}, false},
 		{agentPrompt{text: whole, more: true}, false},
 		{agentPrompt{text: "[Pastedtext#1+1lines]"}, true},
+		{agentPrompt{text: "[Pastedtext#1+1lines]#2"}, false},
 		{agentPrompt{text: "[Pastedtext#1+3lines]"}, false},
 		{agentPrompt{text: "[Pastedtext#12]"}, false},
 		{agentPrompt{text: "[PastedContent28chars]"}, true},
 		{agentPrompt{text: "[PastedContent2001chars]"}, false},
 		{agentPrompt{text: "x[PastedContent28chars]"}, false},
 	} {
-		if got := test.box.holds(pasted); got != test.want {
+		if got := test.box.holds(agentPrompt{empty: true}, pasted); got != test.want {
 			t.Errorf("%+v holds the text: %t, want %t", test.box, got, test.want)
 		}
+	}
+	draft := agentPrompt{text: "Tidy[Pastedtext#1+1lines]"}
+	for _, test := range []struct {
+		box  agentPrompt
+		want bool
+	}{
+		{agentPrompt{text: draft.text + whole}, true},
+		{agentPrompt{text: draft.text}, false},
+		{agentPrompt{text: whole}, false},
+		{agentPrompt{text: draft.text + whole, more: true}, false},
+		{agentPrompt{text: draft.text + "[Pastedtext#2+1lines]"}, true},
+		{agentPrompt{text: draft.text + "[Pastedtext#2+3lines]"}, false},
+		{agentPrompt{text: draft.text + "[PastedContent28chars]"}, true},
+		{agentPrompt{text: draft.text + "[PastedContent28chars]#2"}, true},
+		{agentPrompt{text: draft.text + "[PastedContent28chars]#2x"}, false},
+		{agentPrompt{text: "Sort[Pastedtext#2+1lines]"}, false},
+		{agentPrompt{text: "[Pastedtext#1+1lines][Pastedtext#2+1lines]", cut: true}, true},
+		{agentPrompt{text: "lines]" + whole, cut: true}, true},
+		{agentPrompt{text: "bysize", cut: true}, true},
+		{agentPrompt{text: "", cut: true}, false},
+	} {
+		if got := test.box.holds(draft, pasted); got != test.want {
+			t.Errorf("%+v holds the text after a draft: %t, want %t", test.box, got, test.want)
+		}
+	}
+	if (agentPrompt{text: "bysize", cut: true}).holds(agentPrompt{text: "bysize", cut: true}, pasted) {
+		t.Error("a box that did not change holds the text")
 	}
 	for shown, text := range map[string]string{
 		"[Pasted Content 2001 chars]": "[Pasted Content 2001 chars] ",
 		"caf\u00e9":                   "cafe\u0301 ",
 		"cafe\u0301":                  "cafe\u0301 ",
 	} {
-		if !(agentPrompt{text: compactText(shown)}).holds(text) {
+		if !(agentPrompt{text: compactText(shown)}).holds(agentPrompt{empty: true}, text) {
 			t.Errorf("%q does not hold %q", shown, text)
 		}
 	}
-	if long := strings.Repeat("parts ", 200); !(agentPrompt{text: "[Pastedtext#12]"}).holds(long) {
+	if long := strings.Repeat("parts ", 200); !(agentPrompt{text: "[Pastedtext#12]"}).holds(agentPrompt{}, long) {
 		t.Error("the placeholder of a long line does not hold it")
 	}
 }

@@ -438,11 +438,11 @@ func TestFailedCapture(t *testing.T) {
 	log.SetOutput(&logged)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
-	requireInOrder(t, openPane(t, shared, pane), `role="alert"`, "tmux capture-pane", "broken")
+	requireInOrder(t, openPane(t, shared, pane), `role="alert"`, "tmux display-message", "broken")
 	if w := get(shared, paneAddress(pane)+"/updates"); w.Code != http.StatusInternalServerError {
 		t.Errorf("update: status %d, %s", w.Code, w.Body)
 	}
-	requireInOrder(t, logged.String(), "tmux capture-pane", "broken")
+	requireInOrder(t, logged.String(), "tmux display-message", "broken")
 }
 
 // TestPaneUpdate answers with the changed part of a pane's page, and with

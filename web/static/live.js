@@ -81,6 +81,10 @@ const keepDraft = () => {
 // A text on its way belongs to the conversation that it was sent to, so another
 // one waits until the answer is there.
 let sending = false;
+// A button that was offered for one conversation is not for another.
+const dropOffers = () => {
+  for (const offer of ['data-enters', 'data-pastes-anyway']) answer.querySelector('p')?.removeAttribute(offer);
+};
 const showDraft = () => {
   if (!elements.process || sending) return;
   const process = elements.process.value;
@@ -88,6 +92,7 @@ const showDraft = () => {
   const draft = draftName(process, conversation);
   if (draft === shown.draft) return;
 
+  dropOffers();
   const early = localStorage.getItem(draftName(process));
   if (conversation && early) {
     localStorage.setItem(draft, [localStorage.getItem(draft), early].filter(Boolean).join('\n'));
@@ -114,7 +119,8 @@ const fitText = () => {
 };
 elements.text.addEventListener('input', () => {
   keepDraft();
-  answer.replaceChildren();
+  // Enter stays for a text that was pasted anyway.
+  if (!answer.querySelector('[data-enters]')) answer.replaceChildren();
   fitText();
 });
 addEventListener('resize', fitText);
@@ -140,7 +146,9 @@ const showScreen = () => {
 document.addEventListener('htmx:after:swap', ({ target, detail }) => {
   if (target === live) showDraft();
   else {
-    if (answer.querySelector('[data-arrived]')) dropDraft(detail.ctx.request.body.get('text'));
+    const { body } = detail.ctx.request;
+    if (draftName(body.get('process'), body.get('conversation')) !== shown.draft) dropOffers();
+    if (answer.querySelector('[data-arrived]')) dropDraft(body.get('text'));
     if (answer.querySelector('[data-shows-screen]')) showScreen();
   }
   fitText();
@@ -151,6 +159,7 @@ const showFailure = ({ target }, failed) => {
   else if (failed) {
     const note = document.createElement('p');
     note.className = 'note';
+    note.toggleAttribute('data-enters', Boolean(answer.querySelector('[data-enters]')));
     note.textContent = 'No answer from the server. Check the screen before you try again.';
     answer.replaceChildren(note);
     keepPlace();
