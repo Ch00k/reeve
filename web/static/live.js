@@ -78,40 +78,29 @@ const keepDraft = () => {
   if (elements.text.value) localStorage.setItem(shown.draft, elements.text.value);
   else localStorage.removeItem(shown.draft);
 };
+// A text on its way belongs to the conversation that it was sent to, so another
+// one waits until the answer is there.
+let sending = false;
 const showDraft = () => {
-  if (!elements.process) return;
+  if (!elements.process || sending) return;
   const process = elements.process.value;
   const conversation = elements.conversation.value;
   const draft = draftName(process, conversation);
-  if (draft === shown.draft) {
-    // Another process can go on with the conversation.
-    shown.process = process;
-    return;
-  }
+  if (draft === shown.draft) return;
 
   const early = localStorage.getItem(draftName(process));
-  // The answer decides whether a text on its way still belongs to a draft.
-  if (conversation && early && send.matches('.htmx-request')) return;
   if (conversation && early) {
     localStorage.setItem(draft, [localStorage.getItem(draft), early].filter(Boolean).join('\n'));
     localStorage.removeItem(draftName(process));
   }
   const text = localStorage.getItem(draft) ?? '';
   if (elements.text.value !== text) elements.text.value = text;
-  shown = { process, conversation, draft };
+  shown = { conversation, draft };
 };
-const dropDraft = (request) => {
-  const sent = request.get('text');
-  const process = request.get('process');
-  const conversation = request.get('conversation');
-  const drafts = [draftName(process, conversation)];
-  if (shown.process === process && (!conversation || shown.conversation === conversation)) {
-    drafts.push(shown.draft);
-    if (elements.text.value === sent) elements.text.value = '';
-  }
-  for (const draft of drafts) {
-    if (localStorage.getItem(draft) === sent) localStorage.removeItem(draft);
-  }
+const dropDraft = (sent) => {
+  if (elements.text.value !== sent) return;
+  elements.text.value = '';
+  keepDraft();
 };
 
 const fitText = () => {
@@ -129,10 +118,17 @@ elements.text.addEventListener('input', () => {
   fitText();
 });
 addEventListener('resize', fitText);
-// Another tab can change or send the same draft.
-addEventListener('storage', ({ key, newValue }) => {
-  if (key !== shown.draft) return;
-  elements.text.value = newValue ?? '';
+send.addEventListener('htmx:before:request', () => { sending = true; });
+send.addEventListener('htmx:finally:request', () => {
+  sending = false;
+  showDraft();
+  fitText();
+});
+// Another tab can change or send the same draft. That of a process also goes when
+// its conversation is known, so its text stays until this tab knows it too.
+addEventListener('storage', ({ key }) => {
+  if (!shown.conversation || key !== shown.draft) return;
+  elements.text.value = localStorage.getItem(key) ?? '';
   fitText();
 });
 
@@ -144,7 +140,7 @@ const showScreen = () => {
 document.addEventListener('htmx:after:swap', ({ target, detail }) => {
   if (target === live) showDraft();
   else {
-    if (answer.querySelector('[data-arrived]')) dropDraft(detail.ctx.request.body);
+    if (answer.querySelector('[data-arrived]')) dropDraft(detail.ctx.request.body.get('text'));
     if (answer.querySelector('[data-shows-screen]')) showScreen();
   }
   fitText();

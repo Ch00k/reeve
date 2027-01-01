@@ -97,7 +97,15 @@ func (p terminalPane) runsBesideAgent() bool {
 	}
 
 	return slices.ContainsFunc(p.processes, func(other process) bool {
-		return other.foreground && other.pid != p.foreground.pid && !above[other.pid] && above[other.parent]
+		if !other.foreground || above[other.pid] {
+			return false
+		}
+		for ok := true; ok && other.pid != p.foreground.pid; other, ok = onTerminal[other.parent] {
+			if above[other.pid] {
+				return true
+			}
+		}
+		return false
 	})
 }
 

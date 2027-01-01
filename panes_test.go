@@ -250,9 +250,12 @@ func TestAgentBesideOthers(t *testing.T) {
 
 	// The process between the shell and the agent has ended.
 	agentAlone := process{pid: agent, parent: 1, name: "claude", foreground: true}
-	for _, editor := range []process{{pid: 20, parent: shell}, {pid: 20, parent: shell, foreground: true}} {
+	const innerShell = 13
+	for _, editor := range []process{
+		{pid: 20, parent: shell}, {pid: 20, parent: shell, foreground: true}, {pid: 20, parent: innerShell, foreground: true},
+	} {
 		pane := terminalPane{tmuxPane: tmuxPane{pid: shell}, editsInput: true, foreground: agentAlone}
-		pane.processes = []process{{pid: shell, parent: 2}, agentAlone, editor}
+		pane.processes = []process{{pid: shell, parent: 2}, {pid: innerShell, parent: shell}, agentAlone, editor}
 		if got := pane.showsAgent(); got == editor.foreground {
 			t.Errorf("an agent without its parent beside %+v: shows it %t", editor, got)
 		}
