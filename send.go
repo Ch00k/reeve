@@ -30,6 +30,8 @@ const (
 		"Open it in the terminal, then send again."
 	noKnownPrompt refusal = "Nothing was sent: Reeve does not recognise the agent's prompt on the screen. " +
 		"If your text belongs there, paste it anyway. Enter is not pressed."
+	noInput refusal = "Nothing was sent: this subagent of Codex takes no messages. " +
+		"Go back to the main conversation in the terminal, then send again."
 	promptInUse refusal = "Nothing was sent: the agent's prompt already has a text, with the cursor inside it. " +
 		"Send that one with Enter, or move the cursor to its end in the terminal. Then send yours again."
 	promptKnown      refusal = "Nothing was sent: the agent's prompt is open again. Use Send."
@@ -186,11 +188,15 @@ func (a shownAgent) awaitPrompt(
 		if err != nil {
 			return agentPrompt{}, "", err
 		}
-		if box, found := findPrompt(name, screen); found && wanted(box) {
+		box, found := findPrompt(name, screen)
+		if found && wanted(box) {
 			digest, _ := enterDigest(name, screen)
 			return box, digest, nil
 		}
 		if time.Now().After(deadline) {
+			if box.takesNoInput {
+				return agentPrompt{}, "", noInput
+			}
 			return agentPrompt{}, "", noPrompt
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -346,8 +352,11 @@ func (a shownAgent) pasteAnyway(text string) (arrived bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if _, found := findPrompt(name, before); found {
+	switch box, found := findPrompt(name, before); {
+	case found:
 		return false, promptKnown
+	case box.takesNoInput:
+		return false, noInput
 	}
 
 	if err := a.paste(text, ifBracketed); err != nil {

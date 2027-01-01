@@ -107,7 +107,8 @@ type panePart struct {
 	// user's own, if it is one of those.
 	Question string
 	// Digest identifies what Enter acts on in the Screen. It is "" if that has an
-	// empty prompt, and LacksPrompt is set if it has none that is recognised.
+	// empty prompt or a box that takes no input, and LacksPrompt is set if it has
+	// neither a prompt that is recognised nor such a box.
 	Digest      string
 	LacksPrompt bool
 	Closing     closeQuestion

@@ -125,8 +125,8 @@ Below the conversation or the screen, you can write a prompt to the agent:
 - **Up**, **Down** and **Enter** are there on the screen. They answer the agent's questions and approvals, as in the
   terminal. If the prompt already had a text, for example one you started in the terminal, Send adds yours on a new line,
   and Enter sends both.
-- **Paste anyway** appears if Send didn't recognise the prompt on the screen, for example while a subagent is open. It
-  puts your text where the cursor is. Check the screen, then press Enter. It needs tmux 3.7 or later.
+- **Paste anyway** appears if Send didn't recognise the prompt on the screen, for example while a subagent of Claude
+  Code is open. It puts your text where the cursor is. Check the screen, then press Enter. It needs tmux 3.7 or later.
 - **Answer** replaces all of these below the conversation while the agent waits for an answer. It leads to the screen.
   The prompt box is hidden until you have answered.
 - **Insert** takes the place of Send when you select the row for an answer of your own: `Type something else` in Claude
@@ -136,7 +136,8 @@ Below the conversation or the screen, you can write a prompt to the agent:
 
 **Send** puts nothing into the pane, and says why, in these cases:
 
-- The screen shows something else than the prompt of the conversation, such as a dialog, a list or a subagent.
+- The screen shows something else than the prompt of the conversation, such as a dialog, a list or a subagent. Subagents
+  of Codex take no messages at all.
 - The agent's prompt already has a text, and the cursor is not at its end.
 - The pane has another agent or another conversation than your page showed. If Reeve doesn't know the conversation, it
   sends the text to the one on the screen.
