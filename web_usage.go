@@ -25,14 +25,19 @@ type usageView struct {
 	Model   string
 	Context *shareView
 	Tokens  string
-	// LacksStatusLine is set if Claude Code doesn't report this session.
+	// LacksStatusLine is set if Claude Code reports no session of the profile.
 	LacksStatusLine bool
 	Error           error
 }
 
 func newUsageView(session Session) usageView {
 	usage, reported, err := session.usage()
-	view := usageView{Model: usage.Model, LacksStatusLine: !reported && err == nil, Error: err}
+	view := usageView{Model: usage.Model, Error: err}
+	if !reported && err == nil {
+		// The page of the sessions shows an error of other sessions' files.
+		_, found, err := claudeAccountLimits(session.ConfigDir, time.Now())
+		view.LacksStatusLine = !found && err == nil
+	}
 	if usage.Effort != "" {
 		view.Model += ", " + usage.Effort
 	}

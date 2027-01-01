@@ -456,9 +456,12 @@ func TestIdleSessionLimits(t *testing.T) {
 
 	require(usageNow.Add(48*time.Hour), "- -")
 
-	// A session goes on in another account, whose windows reset earlier.
+	// A session goes on in another account, whose windows reset earlier. It is resumed
+	// after that, when the other account's windows have not reset yet.
 	report("new", reportedLimits(10, 3*time.Hour, 5, 24*time.Hour), usageNow.Add(3*time.Minute))
 	require(usageNow.Add(3*time.Minute), "10 5")
+	report("new", nil, usageNow.Add(4*time.Hour))
+	require(usageNow.Add(4*time.Hour), "- 5")
 }
 
 // TestOldStatusLineData deletes the files of all profiles that were not written
@@ -614,5 +617,21 @@ func TestClaudeTranscriptUsage(t *testing.T) {
 		if got := describe(usage); err != nil || reported || got != want {
 			t.Errorf("got %s, want %s, %t, %v", got, want, reported, err)
 		}
+	}
+
+	// A session that was resumed has no share before its first answer.
+	session := Session{ConfigDir: profile, SessionID: "one", Transcript: writeTranscript(t, first)}
+	store(t, statusInput(t, "one", map[string]any{"context_window": map[string]any{"used_percentage": nil}}), usageNow)
+	usage, reported, err := session.usage()
+	if got := describe(usage); err != nil || !reported || got != "Example 1/high/-/21002" {
+		t.Errorf("without a share: got %s, %t, %v", got, reported, err)
+	}
+
+	file := filepath.Join(t.TempDir(), "file")
+	writeSessionFile(t, file, "")
+	t.Setenv("XDG_STATE_HOME", file)
+	usage, _, err = session.usage()
+	if got := describe(usage); err == nil || got != "example-1/high/-/21002" {
+		t.Errorf("state not readable: got %s, %v", got, err)
 	}
 }

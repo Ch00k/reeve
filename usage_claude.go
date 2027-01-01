@@ -144,11 +144,12 @@ func storeClaudeUsage(data []byte, now time.Time) error {
 
 // since returns the window with the time when its value last changed. A session
 // that was resumed reports no limits before its first answer, so the previous
-// value counts until its reset. The first value that a session reports can be an
-// old one, so it is compared with the current one of the profile.
+// value stays, also after its reset: without it, an older one of another session
+// would count. The first value that a session reports can be an old one, so it is
+// compared with the current one of the profile.
 func (w *claudeWindow) since(previous, current *limitWindow, now time.Time) *limitWindow {
 	if w == nil {
-		return currentWindow([]*limitWindow{previous}, now)
+		return previous
 	}
 	resetsAt := time.Unix(w.ResetsAt, 0).UTC()
 	if previous != nil && previous.Percent == w.Percent && previous.ResetsAt.Equal(resetsAt) {

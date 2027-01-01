@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"math"
 	"time"
 )
@@ -65,10 +66,12 @@ func (w limitWindow) isOlder(other limitWindow) bool {
 // session. reported is false for a session of Claude Code without data of its
 // status line.
 func (s Session) usage() (usage contextUsage, reported bool, err error) {
+	var stored claudeUsage
+	var storedErr error
 	if !s.Codex {
-		stored, found, err := storedClaudeUsage(s.ConfigDir, s.SessionID)
-		if found || err != nil {
-			return stored.contextUsage, found, err
+		stored, reported, storedErr = storedClaudeUsage(s.ConfigDir, s.SessionID)
+		if stored.Share != nil {
+			return stored.contextUsage, true, nil
 		}
 	}
 
@@ -79,7 +82,12 @@ func (s Session) usage() (usage contextUsage, reported bool, err error) {
 	default:
 		usage, err = claudeTranscriptUsage(s.Transcript)
 	}
-	return usage, s.Codex, err
+	if reported {
+		// A session that was resumed reports no share before its first answer.
+		stored.Tokens = usage.Tokens
+		usage = stored.contextUsage
+	}
+	return usage, reported || s.Codex, errors.Join(storedErr, err)
 }
 
 // wholePercent is a share as the agents show it.

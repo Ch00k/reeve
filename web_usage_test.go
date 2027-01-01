@@ -78,6 +78,14 @@ func TestUsageOnPanePage(t *testing.T) {
 		t.Errorf("a link above the screen in %s", page)
 	}
 
+	// The status line is set up, but has not reported this session yet.
+	store(t, statusInput(t, "other", nil), time.Now())
+	page = openPane(t, shared, claudePane)
+	requireInOrder(t, page, "Context <b>84k</b> tokens", "Fine.")
+	if strings.Contains(page, link) {
+		t.Errorf("a link although another session is reported in %s", page)
+	}
+
 	page = openPane(t, shared, codexPane)
 	requireInOrder(
 		t,
