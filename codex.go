@@ -17,16 +17,20 @@ import (
 	"time"
 )
 
+// codexDir is where Codex keeps its data, honouring CODEX_HOME.
+func codexDir(home string) string {
+	if dir := os.Getenv("CODEX_HOME"); dir != "" {
+		return dir
+	}
+	return filepath.Join(home, ".codex")
+}
+
 // Codex holds an exclusive writer lock for each loaded thread. A lock file
 // can outlive its writer, and opening a thread need not create a rollout. Such
 // a thread is listed only if a pane shows it. If the threads can't be listed at
 // all, the sessions are nil.
 func codexSessions(home string, count int, panes []terminalPane) ([]Session, error) {
-	dir := os.Getenv("CODEX_HOME")
-	if dir == "" {
-		dir = filepath.Join(home, ".codex")
-	}
-
+	dir := codexDir(home)
 	locks := filepath.Join(dir, "thread-writer-locks")
 	entries, err := os.ReadDir(locks)
 	if errors.Is(err, os.ErrNotExist) {
@@ -403,10 +407,17 @@ type codexEvent struct {
 	Payload   struct {
 		Type     string `json:"type"`
 		Cwd      string `json:"cwd"`
+		Model    string `json:"model"`
+		Effort   string `json:"effort"`
 		Settings struct {
-			Cwd string `json:"cwd"`
+			Cwd    string `json:"cwd"`
+			Model  string `json:"model"`
+			Effort string `json:"reasoning_effort"`
 		} `json:"thread_settings"`
-		Item struct {
+		// Info and Limits belong to a token_count.
+		Info   codexTokens  `json:"info"`
+		Limits *codexLimits `json:"rate_limits"`
+		Item   struct {
 			Type    string          `json:"type"`
 			Content json.RawMessage `json:"content"`
 		} `json:"item"`

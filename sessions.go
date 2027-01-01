@@ -477,9 +477,12 @@ type transcriptRecord struct {
 	IsMeta      bool      `json:"isMeta"`
 	IsSidechain bool      `json:"isSidechain"`
 	Timestamp   time.Time `json:"timestamp"`
+	Effort      string    `json:"effort"`
 	Message     struct {
 		Role    string          `json:"role"`
 		Content json.RawMessage `json:"content"`
+		Model   string          `json:"model"`
+		Usage   claudeTokens    `json:"usage"`
 	} `json:"message"`
 }
 
