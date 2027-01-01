@@ -8,8 +8,10 @@ import (
 	"time"
 )
 
-// snapshotAge is how long the pages use a snapshot before they need another.
-const snapshotAge = 3 * time.Second
+// snapshotAge is how long the pages use a snapshot before they need another. It is
+// shorter than the 3 seconds between two updates of the list, as it counts from the
+// end of the reading.
+const snapshotAge = 2 * time.Second
 
 // snapshot is what the pages show of tmux and the agents, all read at once.
 type snapshot struct {

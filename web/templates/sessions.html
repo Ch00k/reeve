@@ -26,8 +26,8 @@
 {{- if .Working}}{{.Working}} working{{end}}
 {{- if not (or .Waiting .Working)}}{{len .Windows}} window{{if gt (len .Windows) 1}}s{{end}}{{end}}</small></button></h2>
 {{range .Windows}}<div class="box">
-<button class="win" id="window-{{.ID}}" type="button" aria-expanded="false"><i>{{.Index}}</i> <span class="nm">{{.Name}}</span> <small>
-{{- with .Agents}}{{.}} agent{{if gt . 1}}s{{end}}{{end}}</small><span class="chev"></span></button>
+{{if eq .Agents (len .Panes)}}<div class="win">{{template "window" .}}</div>
+{{- else}}<button class="win" id="window-{{.ID}}" type="button" aria-expanded="false">{{template "window" .}}<span class="chev"></span></button>{{end}}
 {{range .Panes}}{{if .IsAgent}}<a class="ag" id="pane-{{.ID}}" href="{{.Address}}"{{if eq .Status "waiting"}} data-waiting{{end}}>
 <div class="h"><b>{{.Index}} {{.Label}}</b> <span>
 {{- if not .Matched}}No conversation found
@@ -42,3 +42,5 @@
 {{end}}{{end}}</div>
 {{end}}</section>
 {{end}}{{end}}
+
+{{define "window"}}<i>{{.Index}}</i> <span class="nm">{{.Name}}</span> <small>{{with .Agents}}{{.}} agent{{if gt . 1}}s{{end}}{{end}}</small>{{end}}

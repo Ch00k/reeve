@@ -67,7 +67,7 @@ limit of each agent is used.
 
 - Select a tmux session to fold it. It still shows how many of its agents wait or work. Your browser remembers which
   sessions are folded.
-- Select a window to see its other panes, with their command and directory.
+- Select a window to see its panes without an agent, with their command and directory.
 - Type in the filter to see only the windows with that text in their name or in the title of an agent.
 - If an agent waits for you, a button shows how many do. Select it to see only those agents.
 
@@ -214,7 +214,7 @@ want:
 It needs tmux in `PATH`, and `claude` to list Claude Code sessions. Codex sessions are listed without `codex`. A service
 often has a shorter `PATH` than your shell, so Reeve logs at its start where it found each program. The oldest tmux version tested is 3.6.
 
-Reeve reads the sessions only when a page asks for them, at most once every 3 seconds. Send, Stop and Close ask Claude
+Reeve reads the sessions only when a page asks for them, at most once every 2 seconds. Send, Stop and Close ask Claude
 Code for its sessions again.
 
 ## Session sources

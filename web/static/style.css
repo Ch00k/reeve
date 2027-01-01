@@ -205,7 +205,8 @@ pre {
   touch-action: manipulation;
 }
 
-:is(.ses button, .win)[aria-disabled="true"] {
+:is(.ses button, .win)[aria-disabled="true"],
+div.win {
   cursor: default;
 }
 
@@ -259,7 +260,7 @@ section:has(> .ses [aria-expanded="false"]) .box,
 .ses b,
 .win .nm,
 .ag p,
-.sh code {
+.sh :is(span, code) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -289,7 +290,7 @@ section:has(> .ses [aria-expanded="false"]) .box,
   padding: 2px 14px 12px 44px;
 }
 
-:is(.ag, .win, .sh):active {
+:is(.ag, button.win, .sh):active {
   background: var(--fill);
 }
 
@@ -335,11 +336,13 @@ section:has(> .ses [aria-expanded="false"]) .box,
 
 .sh span {
   flex: none;
+  max-width: 50%;
 }
 
 .sh code {
   color: var(--soft);
   font-size: 13px;
+  white-space: pre;
 }
 
 .none:not(:empty) {

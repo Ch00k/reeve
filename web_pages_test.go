@@ -320,7 +320,7 @@ func TestUnreadableCommand(t *testing.T) {
 }
 
 // TestSessionsStates counts the agents of each tmux session that wait and work, and
-// shows what each one waits for.
+// shows what each one waits for. A window opens only if it has a pane without an agent.
 func TestSessionsStates(t *testing.T) {
 	now := time.Now()
 	s := snapshot{panes: make(map[string]terminalPane), shown: make(map[string]Session)}
@@ -343,11 +343,14 @@ func TestSessionsStates(t *testing.T) {
 		s.panes[id] = terminalPane{foreground: process{name: name}}
 		s.shown[id] = session
 	}
+	agents := window.panes
+	window.panes = append(agents, tmuxPane{id: "%8", index: 6, pid: 1})
 	// A window can be in two sessions.
 	s.tmux = []tmuxSession{
 		{id: "$1", name: "work", windows: []tmuxWindow{window}},
 		{id: "$2", name: "shared", windows: []tmuxWindow{window}},
 		{id: "$3", name: "calm", windows: []tmuxWindow{{id: "@5", panes: []tmuxPane{{id: "%9"}}}}},
+		{id: "$4", name: "full", windows: []tmuxWindow{{id: "@6", panes: agents[3:4]}}},
 	}
 
 	page := renderSessions(t, newSessionsPart(s))
@@ -370,6 +373,10 @@ func TestSessionsStates(t *testing.T) {
 		`id="window-2-4"`,
 		`id="pane-2-0"`,
 		"<small>1 window</small>",
+		`id="window-3-5" type="button" aria-expanded="false">`,
+		`data-name="full"`,
+		`<div class="win">`,
+		"<small>1 agent</small></div>",
 	)
 }
 

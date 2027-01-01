@@ -19,7 +19,8 @@ const setExpanded = (button, expanded, fixed) => {
 };
 const isWaiting = (agent) => 'waiting' in agent.dataset;
 const showChoices = (focused = document.activeElement) => {
-  const waiting = list.querySelectorAll('[data-waiting]').length;
+  // A window in two sessions has the same agents.
+  const waiting = new Set([...list.querySelectorAll('[data-waiting]')].map(({ href }) => href)).size;
   if (!waiting) onlyWaiting = false;
   jump.hidden = !waiting;
   jump.textContent = onlyWaiting ? 'Show all' : `${waiting} waiting`;
@@ -36,8 +37,8 @@ const showChoices = (focused = document.activeElement) => {
       const agents = [...box.querySelectorAll('.ag')];
       for (const agent of agents) agent.hidden = onlyWaiting && !isWaiting(agent);
       box.hidden = !matches(box) || onlyWaiting && !agents.some(isWaiting);
-      const button = box.querySelector('.win');
-      setExpanded(button, !onlyWaiting && opened.has(button.id), onlyWaiting);
+      const button = box.querySelector('button.win');
+      if (button) setExpanded(button, !onlyWaiting && opened.has(button.id), onlyWaiting);
     }
     session.hidden = !session.querySelector('.box:not([hidden])');
     // A reduced list shows all that it has.
@@ -45,7 +46,9 @@ const showChoices = (focused = document.activeElement) => {
     setExpanded(session.querySelector('.ses button'), isReduced || !folded.has(session.dataset.name), isReduced);
   }
   const isEmpty = list.querySelector('section') && !list.querySelector('section:not([hidden])');
-  noMatch.textContent = isEmpty ? 'No window matches.' : '';
+  const note = isEmpty ? 'No window matches.' : '';
+  // A screen reader can read a text again that is only set again.
+  if (noMatch.textContent !== note) noMatch.textContent = note;
 
   // What had the focus can be gone.
   if (focused && !focused.checkVisibility()) scrollBox.focus({ preventScroll: true });
