@@ -67,16 +67,29 @@ const showOffline = (lost) => {
 
 // The text of the prompt box stays in the browser until the agent has it. It
 // belongs to the conversation, or to the process of an agent without one. Once the
-// conversation is known, that text moves to the end of its draft.
+// conversation is known, that text moves to the end of its draft. An answer is not a
+// prompt, so each question has a draft of its own. What is left of these goes to the
+// prompt once the agent no longer waits, which can be a while after the question went.
 const live = document.querySelector('.live');
 const answer = document.querySelector('#answer');
 const send = document.querySelector('#send');
 const { elements } = send;
 const draftName = (process, conversation) => `draft-${conversation || process}`;
+const answerName = (process, conversation, question = '') => `answer-${conversation || process}-${question}`;
+const answerDrafts = (process, conversation) => {
+  const starts = [answerName(process), answerName(process, conversation)];
+  return Object.keys(localStorage).filter((key) => starts.some((start) => key.startsWith(start)));
+};
 let shown = {};
 const keepDraft = () => {
   if (elements.text.value) localStorage.setItem(shown.draft, elements.text.value);
   else localStorage.removeItem(shown.draft);
+};
+const moveDraft = (from, to) => {
+  const text = localStorage.getItem(from);
+  if (!text) return;
+  localStorage.setItem(to, [localStorage.getItem(to), text].filter(Boolean).join('\n'));
+  localStorage.removeItem(from);
 };
 // A text on its way belongs to the conversation that it was sent to, so another
 // one waits until the answer is there.
@@ -87,18 +100,23 @@ const showDraft = () => {
   if (!elements.process) return;
   const process = elements.process.value;
   const conversation = elements.conversation.value;
-  const draft = draftName(process, conversation);
-  if (draft === shown.draft) return;
+  const question = elements.question?.value;
+  const prompt = draftName(process, conversation);
+  const draft = question ? answerName(process, conversation, question) : prompt;
+  const left = live.querySelector('#waits') ? [] : answerDrafts(process, conversation);
+  if (draft === shown.draft && !left.length) return;
 
   dropOffer();
   if (sending) return;
-  const early = localStorage.getItem(draftName(process));
-  if (conversation && early) {
-    localStorage.setItem(draft, [localStorage.getItem(draft), early].filter(Boolean).join('\n'));
-    localStorage.removeItem(draftName(process));
+  if (conversation) {
+    moveDraft(draftName(process), prompt);
+    if (question) moveDraft(answerName(process, '', question), draft);
   }
+  left.forEach((name) => moveDraft(name, prompt));
   const text = localStorage.getItem(draft) ?? '';
   if (elements.text.value !== text) elements.text.value = text;
+  elements.text.placeholder = question ? 'Type your answer' : 'Message the agent';
+  elements.text.ariaLabel = question ? 'Your answer' : 'Message to the agent';
   shown = { conversation, draft };
 };
 const dropDraft = (sent) => {
@@ -150,20 +168,24 @@ const showView = (query) => {
 };
 
 // The second tap of a double tap can fall on a dialog that has just replaced the one
-// it was for, or on Send or Stop, which take the place of Enter. So Enter waits until
-// what it acts on has shown for a moment, and those two after the prompt box comes or
-// goes.
+// it was for, or on another button, which takes the place of Enter. So Enter waits
+// until what it acts on has shown for a moment, and the others after the prompt box
+// comes, goes or becomes that for an answer, or a question opens or collapses.
 const enter = document.querySelector('.enter');
 const readFacts = () => ({
   digest: live.querySelector('#digest')?.value,
-  waits: Boolean(live.querySelector('#waits')),
+  box: [
+    Boolean(live.querySelector('#waits')),
+    Boolean(live.querySelector('[data-collapsed]')),
+    elements.question?.value,
+  ].join(),
 });
 let facts = readFacts();
 let [enterSince, boxSince] = [performance.now(), 0];
 const markChanges = () => {
   const now = readFacts();
   if (now.digest !== facts.digest) enterSince = performance.now();
-  if (now.waits !== facts.waits) boxSince = performance.now();
+  if (now.box !== facts.box) boxSince = performance.now();
   facts = now;
 };
 const refuseEarly = (event, since, text) => {
@@ -178,12 +200,19 @@ const refuseEarly = (event, since, text) => {
 let pressed;
 enter.addEventListener('pointerdown', () => { pressed = facts.digest; });
 enter.addEventListener('keydown', (event) => {
+  if (!['Enter', ' '].includes(event.key)) return;
   if (!event.repeat) pressed = facts.digest;
   else if (event.key === 'Enter') event.preventDefault();
 });
 enter.addEventListener('htmx:before:request', (event) => {
   const hasChanged = pressed !== undefined && pressed !== facts.digest;
   pressed = undefined;
+  if (elements.question && elements.text.value.trim()) {
+    event.preventDefault();
+    showNote('Enter was not pressed, as your answer is not in the question yet. Insert it first, or clear the box.');
+    keepPlace();
+    return;
+  }
   refuseEarly(
     event,
     hasChanged ? performance.now() : enterSince,
@@ -196,7 +225,7 @@ enter.addEventListener('htmx:after:request', () => {
   enterSince = performance.now();
   atEnd = true;
 });
-for (const buttons of document.querySelectorAll('.send, #keys [hx-post$="/stop"]')) {
+for (const buttons of document.querySelectorAll('.send, .open, #keys [hx-post$="/stop"]')) {
   buttons.addEventListener('htmx:before:request', (event) => refuseEarly(
     event,
     boxSince,
@@ -240,7 +269,11 @@ const followAgent = () => {
   else closing.close();
 };
 const dropClosed = (process, conversation) => {
-  const drafts = [draftName(process), draftName(process, conversation)];
+  const drafts = [
+    draftName(process),
+    draftName(process, conversation),
+    ...answerDrafts(process, conversation),
+  ];
   drafts.forEach((draft) => localStorage.removeItem(draft));
   if (drafts.includes(shown.draft)) elements.text.value = '';
 };

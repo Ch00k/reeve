@@ -193,7 +193,8 @@ type paneScreen struct {
 	width     int
 	cursorRow int
 	// cursorColumn counts cells, of which a wide character takes two.
-	cursorColumn int
+	cursorColumn  int
+	cursorVisible bool
 	// rows are the lines of the screen, with the escape sequences of their
 	// styles and without the spaces at their ends.
 	rows []string
@@ -206,7 +207,7 @@ type paneScreen struct {
 func readScreen(pane string) (paneScreen, error) {
 	out, err := tmuxOutput(
 		"display-message", "-p", "-t", pane,
-		"#{pane_height}\t#{pane_width}\t#{cursor_x}\t#{cursor_y}\t#{pane_title}", ";",
+		"#{pane_height}\t#{pane_width}\t#{cursor_x}\t#{cursor_y}\t#{cursor_flag}\t#{pane_title}", ";",
 		"capture-pane", "-p", "-e", "-t", pane, ";",
 		"capture-pane", "-p", "-J", "-t", pane,
 	)
@@ -215,8 +216,8 @@ func readScreen(pane string) (paneScreen, error) {
 	}
 
 	head, content, _ := strings.Cut(out, "\n")
-	fields := strings.SplitN(head, "\t", 5)
-	if len(fields) < 5 {
+	fields := strings.SplitN(head, "\t", 6)
+	if len(fields) < 6 {
 		return paneScreen{}, fmt.Errorf("unexpected screen from tmux: %q", head)
 	}
 	height, heightErr := strconv.Atoi(fields[0])
@@ -231,12 +232,13 @@ func readScreen(pane string) (paneScreen, error) {
 		return paneScreen{}, fmt.Errorf("%d lines from tmux for a screen of %d", len(lines)-1, height)
 	}
 	return paneScreen{
-		title:        fields[4],
-		width:        width,
-		cursorRow:    row,
-		cursorColumn: column,
-		rows:         lines[:height],
-		joined:       lines[height],
+		title:         fields[5],
+		width:         width,
+		cursorRow:     row,
+		cursorColumn:  column,
+		cursorVisible: fields[4] == "1",
+		rows:          lines[:height],
+		joined:        lines[height],
 	}, nil
 }
 

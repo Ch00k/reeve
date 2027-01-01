@@ -17,9 +17,11 @@ func drawnScreen(t *testing.T, lines ...string) paneScreen {
 		if strings.HasSuffix(line, "---") {
 			line = strings.Replace(line, "---", strings.Repeat("─", 40), 1)
 		}
-		if before, after, found := strings.Cut(line, "▮"); found {
-			screen.cursorRow, screen.cursorColumn = i, ansi.StringWidth(before)
-			line = before + after
+		for _, mark := range []string{"▮", "▯"} {
+			if before, after, found := strings.Cut(line, mark); found {
+				screen.cursorRow, screen.cursorColumn, screen.cursorVisible = i, ansi.StringWidth(before), mark == "▮"
+				line = before + after
+			}
 		}
 		screen.rows = append(screen.rows, line)
 	}

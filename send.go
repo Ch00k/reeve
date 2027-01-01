@@ -50,7 +50,16 @@ const (
 	screenChanged refusal = "Enter was not pressed, as the screen changed meanwhile. Check it, then press Enter again."
 	noReaction    refusal = "Enter was not pressed, as the agent has not reacted to the last key yet. " +
 		"Check the screen, then try again."
+
+	questionChanged refusal = "Nothing was inserted, as the question or the selected row changed meanwhile. " +
+		"Check the screen, then try again."
+	keyPendingFirst refusal = "Nothing was done, as the agent has not reacted to the last key yet. " +
+		"Check the screen, then try again."
+	notCollapsed refusal = "Nothing was done: the screen does not show a collapsed question any more."
 )
+
+// openQuestionKey opens a collapsed question of Codex.
+const openQuestionKey = "S-Left"
 
 // enterPending and keyPending are how long Enter is refused on a screen that did not
 // change after Enter or another key. The agent can still be about to act on that key,
@@ -138,6 +147,20 @@ func (a shownAgent) checkReady(ctx context.Context) (terminalPane, error) {
 		return terminalPane{}, agentWaits
 	}
 	return a.check()
+}
+
+// look checks the agent and its conversation, also while the agent waits, and returns
+// the session as checkClaude does, the name of the agent and its screen.
+func (a shownAgent) look(ctx context.Context) (session Session, name string, screen paneScreen, err error) {
+	if session, err = a.checkClaude(ctx); err != nil {
+		return session, "", paneScreen{}, err
+	}
+	pane, err := a.check()
+	if err != nil {
+		return session, "", paneScreen{}, err
+	}
+	screen, err = readScreen(a.pane)
+	return session, pane.foreground.name, screen, err
 }
 
 // readScreen reads the screen of the agent. It refuses if the agent waits for an
@@ -341,6 +364,52 @@ func (a shownAgent) pasteAnyway(text string) (arrived bool, err error) {
 	return true, pastedAnyway
 }
 
+// insertAnswer pastes a text into the selected row for an own answer, if the question
+// and that row are still what the page showed, by the digest of enterDigest. Enter is
+// left to the user. It reports whether the row shows the text.
+func (a shownAgent) insertAnswer(text, digest string) (arrived bool, err error) {
+	// An answer that starts with an empty line would hide its row from findOwnAnswer.
+	if text = strings.TrimLeft(cleanPrompt(text), "\n"); text == "" {
+		return false, emptyPrompt
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
+	defer cancel()
+	_, name, screen, err := a.look(ctx)
+	if err != nil {
+		return false, err
+	}
+	current, _ := enterDigest(name, screen)
+	question, isSelected := findOwnAnswer(name, screen)
+	switch {
+	case current != digest || !isSelected:
+		return false, questionChanged
+	case a.pending.blocks(digest):
+		return false, keyPendingFirst
+	}
+
+	if err := a.paste(text, unlessPlain); err != nil {
+		return false, err
+	}
+	log.Printf("pasted an answer into pane %s without Enter", a.pane)
+	shown, err := a.awaitScreen(func(screen paneScreen) bool {
+		// A long answer can push the start of its question off the screen.
+		now, isSelected := findOwnAnswer(name, screen)
+		current, target := enterDigest(name, screen)
+		isSame := isSelected && now == question || target == unknownTarget
+		return isSame && current != digest && screen.endsWith(text)
+	})
+	if !shown {
+		// Enter would submit the text without having shown it, and another Insert would
+		// add it again.
+		now := time.Now()
+		*a.pending = pendingKey{digest: digest, until: now.Add(enterPending), untilAnywhere: now.Add(keyPending)}
+	}
+	if err == nil && !shown {
+		err = pastedUnseen
+	}
+	return shown, err
+}
+
 // awaitScreen looks at the screen until it is as wanted, and reports whether it was
 // before promptLimit.
 func (a shownAgent) awaitScreen(wanted func(paneScreen) bool) (bool, error) {
@@ -401,16 +470,7 @@ func (a shownAgent) press(key, name, digest string, pending time.Duration) error
 func (a shownAgent) pressEnter(digest string, sawWaiting bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
 	defer cancel()
-	session, err := a.checkClaude(ctx)
-	if err != nil {
-		return err
-	}
-	pane, err := a.check()
-	if err != nil {
-		return err
-	}
-	name := pane.foreground.name
-	screen, err := readScreen(a.pane)
+	session, name, screen, err := a.look(ctx)
 	if err != nil {
 		return err
 	}
@@ -431,7 +491,8 @@ func (a shownAgent) pressEnter(digest string, sawWaiting bool) error {
 // only move a selection or bring an earlier message into the prompt, and Escape,
 // with which both agents stop their work or close a dialog. It also goes through
 // while the sessions of Claude Code can't be listed, and Escape also while the
-// screen can't be read.
+// screen can't be read. Only openQuestionKey needs a collapsed question, as Codex can
+// otherwise take it as a request to edit a queued message.
 func (a shownAgent) pressOther(key string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
 	defer cancel()
@@ -446,8 +507,15 @@ func (a shownAgent) pressOther(key string) error {
 	screen, err := readScreen(a.pane)
 	if err == nil {
 		digest, _ = enterDigest(pane.foreground.name, screen)
-	} else if key != "Escape" {
+	}
+	isCollapsed := pane.foreground.name == "codex" && hasCollapsedQuestion(screen.joined)
+	switch {
+	case err != nil && key != "Escape":
 		return err
+	case key == openQuestionKey && !isCollapsed:
+		return notCollapsed
+	case key == openQuestionKey && a.pending.blocks(digest):
+		return keyPendingFirst
 	}
 	return a.press(key, pane.foreground.name, digest, keyPending)
 }

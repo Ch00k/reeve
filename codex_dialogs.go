@@ -30,11 +30,21 @@ const formHints = ` \S+ to submit(?: answer| all)?(?: .{0,60})? \S+ to cancel$`
 // above the prompt box, up to the first line of the box.
 var codexCollapsedQuestion = regexp.MustCompile(`(?m)^ +\? \d+ questions?\b.*\n +\S+ to answer *\n(?: *\n)*─+ *\n›`)
 
+// codexPromptStart matches the first line of the prompt box, with the rule above it.
+var codexPromptStart = regexp.MustCompile(`(?m)^─+ *\n›`)
+
+// hasCollapsedQuestion reports whether a question is collapsed above the prompt box of
+// a Codex screen. A Codex that ended can leave another one further up.
+func hasCollapsedQuestion(screen string) bool {
+	found := codexCollapsedQuestion.FindAllStringIndex(screen, -1)
+	return len(found) > 0 && !codexPromptStart.MatchString(screen[found[len(found)-1][1]:])
+}
+
 // codexWaitsFor returns what a Codex screen asks the user for, in the words
 // that Claude Code uses for its own sessions, or "" if it shows no dialog that
 // waits for an answer.
 func codexWaitsFor(screen string) string {
-	if codexCollapsedQuestion.MatchString(screen) {
+	if hasCollapsedQuestion(screen) {
 		return "input needed"
 	}
 
