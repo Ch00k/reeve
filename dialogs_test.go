@@ -148,6 +148,12 @@ func TestDialogDigest(t *testing.T) {
 		if got := digest(agent, above("• Sorting", ask("make test", 0))...); got != shown {
 			t.Errorf("%s: another digest below output", agent)
 		}
+		// tmux writes a style only where it differs from that of the cell before.
+		restyled := ask("make test", 0)
+		restyled[0] = "\x1b[0m" + restyled[0]
+		if got := digest(agent, above("\x1b[1;32m• Sorting", restyled)...); got != shown {
+			t.Errorf("%s: another digest below output in another style", agent)
+		}
 		styled := ask("make test", 0)
 		last := len(styled) - 1
 		styled[last] = "\x1b[7m" + styled[last] + "\x1b[0m"

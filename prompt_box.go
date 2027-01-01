@@ -291,7 +291,9 @@ func enterDigest(agent string, screen paneScreen) (digest string, target enterTa
 			shown = box.shown
 		}
 	case hasDialog:
-		target, shown = dialogTarget, strings.Join(dialog, "\n")
+		// The styles of its first line depend on the output above it.
+		lines := slices.Concat([]string{ansi.Strip(dialog[0])}, dialog[1:])
+		target, shown = dialogTarget, strings.Join(lines, "\n")
 	default:
 		target = unknownTarget
 	}

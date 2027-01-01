@@ -36,6 +36,14 @@ func waitLongForPrompt(t *testing.T) {
 	t.Cleanup(func() { enterLimit, promptLimit = enter, prompt })
 }
 
+// holdKeys keeps a key pending for longer than a test takes on a busy machine.
+func holdKeys(t *testing.T) {
+	t.Helper()
+	limit := keyPending
+	keyPending = time.Minute
+	t.Cleanup(func() { keyPending = limit })
+}
+
 // promptPane is a pane with a stand-in that shows a prompt.
 type promptPane struct {
 	shownAgent
@@ -737,6 +745,52 @@ func TestEnterAfterTwoKeys(t *testing.T) {
 		t.Errorf("error %v", err)
 	}
 	p.requireEvents(t, `row "1"`, `row "0"`)
+}
+
+// TestEnterBelowOutput refuses a second Enter for a while in a dialog that is not
+// recognised, as output above it can change the screen before the agent reacts.
+func TestEnterBelowOutput(t *testing.T) {
+	holdKeys(t)
+	p := startPrompt(t, "codex", "-unknown", "-dialog=make test", "-dialog=make clean")
+	captureLog(t)
+	if err := p.pressEnter(p.digest(t, "codex"), false); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the next dialog", func() bool { return strings.Contains(screenText(t, p.pane), "make clean") })
+	if err := p.pressEnter(p.digest(t, "codex"), false); !errors.Is(err, noReaction) {
+		t.Errorf("error %v", err)
+	}
+	p.requireEvents(t, `answer "make test: 1"`)
+}
+
+// TestEnterAfterUnseenReaction refuses Enter for a while on any screen after Stop in
+// an empty prompt, which doesn't show whether the agent has reacted.
+func TestEnterAfterUnseenReaction(t *testing.T) {
+	holdKeys(t)
+	p := startPrompt(t, "claude")
+	captureLog(t)
+	if err := p.pressOther("Escape"); err != nil {
+		t.Fatal(err)
+	}
+	if !p.pending.blocks("another") {
+		t.Errorf("Enter is not refused: %+v", p.pending)
+	}
+}
+
+// TestEnterAfterSend refuses Enter for the text of Send that the agent has not
+// taken out of its prompt yet.
+func TestEnterAfterSend(t *testing.T) {
+	waitLongForPrompt(t)
+	promptLimit = time.Second
+	p := startPrompt(t, "claude", "-slow", "3s")
+	captureLog(t)
+	if arrived, err := p.sendPrompt("Sort"); !arrived || err != nil {
+		t.Fatalf("arrived %t, error %v", arrived, err)
+	}
+	if err := p.pressEnter(p.digest(t, "claude"), false); !errors.Is(err, noReaction) {
+		t.Errorf("error %v", err)
+	}
+	p.requireEvents(t, `paste "Sort "`, `enter "Sort"`)
 }
 
 // TestPromptWithoutEnter presses no Enter if the pasted text does not show in

@@ -141,7 +141,7 @@ The Enter button acts only on what the page shows:
 - For half a second after the question, the selected answer or the text in the prompt has changed on the page, Enter does
   nothing, so that a double tap can't answer the next question too.
 - If the screen doesn't change after a key, Reeve refuses Enter for up to 10 seconds, as the agent may still be about to
-  act on that key.
+  act on that key. Where it recognises neither a prompt nor a question, it always refuses a second Enter for 2 seconds.
 
 A question that is longer than the pane is cut off on the page too, so you may see only the end of a long command.
 

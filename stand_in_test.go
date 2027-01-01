@@ -213,6 +213,7 @@ func runPrompt(args []string) {
 				mu.Unlock()
 				draw()
 			case keys == "\r":
+				time.Sleep(*slow)
 				log("enter", text)
 				if text == "/exit" {
 					return

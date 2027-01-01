@@ -67,7 +67,7 @@ func TestPanePage(t *testing.T) {
 		return foregroundOf(t, pane).name == "bash" && !isCanonical(t, pane)
 	})
 	waitFor(t, "the end of a program", func() bool { return findPane(t, ended).pid == 0 })
-	writeScreen(t, agent, "Run <make>?\r\n───────\r\n 1. Yes\r\n 2. No\r\n")
+	writeScreen(t, agent, "Run \u202e<make>\u202c?\r\n───────\r\n 1. Yes\r\n 2. No\r\n")
 
 	a := installAgents(t)
 	writeSessionFile(t, a.list, fmt.Sprintf(

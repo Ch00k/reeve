@@ -151,7 +151,8 @@ const showView = (query) => {
 
 // The second tap of a double tap can fall on a dialog that has just replaced the one
 // it was for, or on Send or Stop, which take the place of Enter. So Enter waits until
-// what it acts on has shown for a moment, and those two until the prompt box has.
+// what it acts on has shown for a moment, and those two after the prompt box comes or
+// goes.
 const enter = document.querySelector('.enter');
 const readFacts = () => ({
   digest: live.querySelector('#digest')?.value,
@@ -169,20 +170,38 @@ const refuseEarly = (event, since, text) => {
   if (performance.now() - since > 500) return;
   event.preventDefault();
   showNote(text);
+  atEnd = true;
   keepPlace();
 };
-enter.addEventListener('htmx:before:request', (event) => refuseEarly(
-  event,
-  enterSince,
-  'Enter was not pressed, as the screen has only just changed. Check it, then press Enter again.',
-));
-// The next dialog can look the same.
-enter.addEventListener('htmx:after:request', () => { enterSince = performance.now(); });
-document.querySelector('.send').addEventListener('htmx:before:request', (event) => refuseEarly(
-  event,
-  boxSince,
-  'Nothing was done, as the screen has only just changed. Check it, then try again.',
-));
+// A press that lasts can begin on one dialog and end on the next, and a key that is
+// held down repeats.
+let pressed;
+enter.addEventListener('pointerdown', () => { pressed = facts.digest; });
+enter.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && event.repeat) event.preventDefault();
+});
+enter.addEventListener('htmx:before:request', (event) => {
+  const hasChanged = pressed !== undefined && pressed !== facts.digest;
+  pressed = undefined;
+  refuseEarly(
+    event,
+    hasChanged ? performance.now() : enterSince,
+    'Enter was not pressed, as the screen has only just changed. Check it, then press Enter again.',
+  );
+});
+// The next dialog can look the same. Like all dialogs, it is at the end of the screen,
+// where a reader who has scrolled up would not see it.
+enter.addEventListener('htmx:after:request', () => {
+  enterSince = performance.now();
+  atEnd = true;
+});
+for (const buttons of document.querySelectorAll('.send, #keys [hx-post$="/stop"]')) {
+  buttons.addEventListener('htmx:before:request', (event) => refuseEarly(
+    event,
+    boxSince,
+    'Nothing was done, as the screen has only just changed. Check it, then try again.',
+  ));
+}
 
 // The question before an agent is closed. While it is open, it follows what the
 // agent does, and it goes once the pane has another agent or conversation.
