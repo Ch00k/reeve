@@ -471,6 +471,10 @@ func scanTranscriptTail(path string, end int64, visit func([]byte) bool) error {
 	}
 }
 
+// interruptNotices are what Claude Code writes as a message of the user after an
+// interrupt.
+var interruptNotices = []string{"[Request interrupted by user]", "[Request interrupted by user for tool use]"}
+
 // transcriptRecord is the part of a transcript line this program reads.
 type transcriptRecord struct {
 	Type        string    `json:"type"`
@@ -498,9 +502,9 @@ func parseRecord(line []byte) (transcriptRecord, bool) {
 
 // message returns the record as a Message when it is text a person typed or
 // Claude wrote in the main conversation. Tool calls and results, subagent
-// (sidechain) records, and harness-injected messages such as slash-command
-// output, task notifications and reminders (which are wrapped in XML-like
-// tags) are skipped.
+// (sidechain) records, and harness-injected messages such as interrupt notices,
+// slash-command output, task notifications and reminders (the last three are
+// wrapped in XML-like tags) are skipped.
 func (r transcriptRecord) message() (Message, bool) {
 	if r.Type != "user" && r.Type != "assistant" {
 		return Message{}, false
@@ -510,7 +514,11 @@ func (r transcriptRecord) message() (Message, bool) {
 	}
 
 	text := trimMessage(contentText(r.Message.Content))
-	if text == "" || r.Type == "user" && strings.HasPrefix(strings.TrimSpace(text), "<") {
+	if text == "" {
+		return Message{}, false
+	}
+	if r.Type == "user" &&
+		(strings.HasPrefix(strings.TrimSpace(text), "<") || slices.Contains(interruptNotices, text)) {
 		return Message{}, false
 	}
 

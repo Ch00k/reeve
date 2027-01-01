@@ -241,8 +241,8 @@ the profile refreshes successfully. Codex sessions stay visible in the same way.
   `projects/*/<session id>.jsonl`. The title is the latest one Claude Code generated for the conversation
   (its `ai-title` records), the same one the Mac notifications show. A session has no title until Claude Code writes
   the first one. Tool calls and results, subagent messages and
-  harness-injected messages (slash-command output, task notifications, reminders) are not counted as messages. A
-  session whose transcript has been deleted shows no title or messages.
+  harness-injected messages (slash-command output, interrupt notices, task notifications, reminders) are not counted as
+  messages. A session whose transcript has been deleted shows no title or messages.
 - The age is the time since the session started, as `claude agents` reports it.
 - A session that waits for you shows why, for example `waiting: permission prompt`.
 - An interactive session's tmux pane is the one whose terminal its process has. If you suspend a session and start
