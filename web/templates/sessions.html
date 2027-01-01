@@ -11,6 +11,7 @@
 <h1>Sessions</h1>
 {{range .Notices}}<p>{{.}}</p>
 {{end}}{{with .Error}}<p class="error" role="alert">{{.}}</p>
+{{end}}{{with .Limits}}{{template "limits" .}}
 {{end}}{{range .Sessions}}
 <h2>{{.Name}}</h2>
 {{range .Windows}}

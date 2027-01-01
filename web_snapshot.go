@@ -21,6 +21,7 @@ type snapshot struct {
 	panes    map[string]terminalPane
 	shown    map[string]Session
 	sessions []Session
+	limits   []accountLimits
 	err      error
 	// missing has the programs that are not installed: tmux, claude or codex.
 	missing map[string]bool
@@ -67,13 +68,15 @@ func (s snapshot) runsClaude() bool {
 // fails are the previous ones.
 func readSnapshot(previous []Session) snapshot {
 	listed := loadSessions(1)
+	limits, limitsErr := readLimits(time.Now())
 	s := snapshot{
 		tmux:       listed.tmux,
 		tmuxFailed: listed.tmuxFailed,
 		panes:      make(map[string]terminalPane),
 		shown:      make(map[string]Session),
 		sessions:   listed.withLastKnown(previous),
-		err:        listed.err,
+		limits:     limits,
+		err:        errors.Join(listed.err, limitsErr),
 		missing:    make(map[string]bool),
 	}
 

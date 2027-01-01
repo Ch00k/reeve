@@ -2,6 +2,7 @@
 
 A terminal UI for running Claude Code and Codex sessions on this machine. It refreshes every 3 seconds. There is also a
 [web page](#web-page) that lists the sessions by their tmux windows, sends prompts to them, and starts and closes agents.
+It also shows how full an agent's context is and how much of your Codex limits is used.
 
 The table shows each session's kind, state, source, name, working directory, title and age. Sort by any column, youngest
 first by default. In narrow terminals, the table keeps the source and name visible. Open a session's last messages to
@@ -59,7 +60,8 @@ In the messages window, which opens scrolled to the end:
 ## Web page
 
 `reeve web` serves a page with the windows of your tmux sessions and their panes. For each pane that runs Claude Code or
-Codex, it shows the state, the title and the start of the last message.
+Codex, it shows the state, the title and the start of the last message. On top, it shows how much of the 5-hour and the
+weekly limit of Codex is used.
 
 Open a pane to read the last 30 messages of its agent's conversation, or switch to the agent's screen. The screen shows
 by itself while the agent waits for your answer, and if Reeve doesn't know which conversation the pane shows. For Codex,
@@ -68,6 +70,9 @@ Reeve needs the conversation's ID in the [terminal title](#terminal-title).
 Replies are rendered as Markdown. Images in them are links, and links to anything but web and mail addresses are plain
 text. The page is updated every second while it is visible and no text on it is selected. Without an agent, a pane shows
 only its directory and whether its shell is idle or which program runs. Tabs lead to the other panes of the window.
+
+Above a conversation you see its model, its effort and how much of its context is used: for Codex the share that Codex
+itself shows, for Claude Code the number of tokens. Shares from 80% on are highlighted.
 
 ### Send prompts and stop agents
 

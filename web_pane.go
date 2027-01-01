@@ -81,6 +81,9 @@ type panePart struct {
 	// the Directory.
 	Shell int
 
+	// Usage is there if the conversation is known.
+	Usage *usageView
+
 	View string
 	// OtherView is the address of the other view, if the pane has both.
 	OtherView string
@@ -197,6 +200,8 @@ func newPanePart(s snapshot, number, view string) panePart {
 		agent := current.foreground.pid
 		if matched {
 			part.SessionID, part.Waits = session.SessionID, session.Status == "waiting"
+			usage := newUsageView(session)
+			part.Usage = &usage
 		} else {
 			session = Session{}
 		}

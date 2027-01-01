@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"time"
 )
 
 //go:embed web
@@ -99,6 +100,7 @@ func renderUpdate(w http.ResponseWriter, r *http.Request, title, name string, da
 type sessionsPage struct {
 	Notices  []string
 	Error    error
+	Limits   []limitsView
 	Sessions []sessionView
 }
 
@@ -132,7 +134,7 @@ type paneView struct {
 }
 
 func newSessionsPage(s snapshot) sessionsPage {
-	page := sessionsPage{Error: s.err}
+	page := sessionsPage{Error: s.err, Limits: newLimitsViews(s.limits, time.Now())}
 	if notice := s.tmuxNotice(); notice != "" {
 		page.Notices = append(page.Notices, notice)
 	}

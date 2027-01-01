@@ -1,0 +1,9 @@
+{{define "share"}}<b{{if .High}} class="hi"{{end}}>{{.}}%</b>{{end}}
+
+{{define "meter"}}<progress class="meter" max="100" value="{{.}}" aria-hidden="true"></progress>{{end}}
+
+{{define "limits"}}<dl class="lim">
+{{- range .}}
+<dt>{{.Agent}}</dt>
+{{- range .Windows}}<dd>{{with .}}<span>{{.Name}}</span>{{template "share" .Used}}{{template "meter" .Used}}<small>resets in {{.ResetsIn}}</small>{{end}}</dd>{{end}}{{end}}
+</dl>{{end}}

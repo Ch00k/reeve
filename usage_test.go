@@ -1,0 +1,286 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// usageNow is the current time in the tests of limits.
+var usageNow = time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
+
+// percents writes the values of the windows of 5 hours and a week, with a dash
+// for a missing one.
+func percents(limits usageLimits) string {
+	text := ""
+	for _, window := range []*limitWindow{limits.FiveHours, limits.Week} {
+		if window == nil {
+			text += " -"
+		} else {
+			text += fmt.Sprintf(" %g", window.Percent)
+		}
+	}
+	return text[1:]
+}
+
+// describe writes a usage in one line, with a dash for a missing share.
+func describe(usage contextUsage) string {
+	share := "-"
+	if usage.Share != nil {
+		share = fmt.Sprint(*usage.Share)
+	}
+	return fmt.Sprintf("%s/%s/%s/%d", usage.Model, usage.Effort, share, usage.Tokens)
+}
+
+// turnContext, appliedSettings and tokenCount are lines of a Codex transcript. The
+// limits are the JSON of a token_count's rate_limits.
+func turnContext(model, effort string) string {
+	return fmt.Sprintf(`{"type":"turn_context","payload":{"cwd":"/srv","model":%q%s}}`, model, effort)
+}
+
+func appliedSettings(model, effort string) string {
+	return fmt.Sprintf(
+		`{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":%q,"reasoning_effort":%q}}}`,
+		model,
+		effort,
+	)
+}
+
+func tokenCount(at time.Time, tokens, window int, limits string) string {
+	return fmt.Sprintf(
+		`{"type":"event_msg","timestamp":%q,"payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":900000},`+
+			`"last_token_usage":{"total_tokens":%d},"model_context_window":%d},"rate_limits":%s}}`,
+		at.Format(time.RFC3339),
+		tokens,
+		window,
+		limits,
+	)
+}
+
+// noTokenCount is a token_count without any values.
+func noTokenCount(at time.Time) string {
+	return fmt.Sprintf(
+		`{"type":"event_msg","timestamp":%q,"payload":{"type":"token_count","info":null,"rate_limits":null}}`,
+		at.Format(time.RFC3339),
+	)
+}
+
+// codexWindowJSON is a window of a limit that resets some time after usageNow.
+func codexWindowJSON(percent float64, minutes int, left time.Duration) string {
+	return fmt.Sprintf(
+		`{"used_percent":%g,"window_minutes":%d,"resets_at":%d}`, percent, minutes, usageNow.Add(left).Unix(),
+	)
+}
+
+// TestCodexUsage reads the last model, effort and context of a conversation. The
+// share leaves out what every conversation starts with, as in Codex.
+func TestCodexUsage(t *testing.T) {
+	message := `{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":"Is it a \"token_count\"?"}}}`
+	for name, test := range map[string]struct {
+		lines []string
+		want  string
+	}{
+		"turn": {
+			[]string{turnContext("gpt-a", `,"effort":"high"`), tokenCount(usageNow, 62000, 212000, "null"), message},
+			"gpt-a/high/25/0",
+		},
+		"changed model": {
+			[]string{
+				turnContext("gpt-a", `,"effort":"high"`), tokenCount(usageNow, 100000, 212000, "null"),
+				turnContext("gpt-b", `,"effort":"low"`), tokenCount(usageNow, 21043, 258400, "null"), noTokenCount(usageNow),
+			},
+			"gpt-b/low/4/0",
+		},
+		"changed settings": {
+			[]string{turnContext("gpt-a", `,"effort":"high"`), tokenCount(usageNow, 500, 212000, "null"), appliedSettings("gpt-c", "medium")},
+			"gpt-c/medium/0/0",
+		},
+		"no effort":           {[]string{turnContext("gpt-a", ""), tokenCount(usageNow, 300000, 212000, "null")}, "gpt-a//100/0"},
+		"empty context":       {[]string{turnContext("gpt-a", ""), tokenCount(usageNow, 62000, 212000, "null"), tokenCount(usageNow, 0, 212000, "null")}, "gpt-a//0/0"},
+		"effort is null":      {[]string{turnContext("gpt-a", `,"effort":null`)}, "gpt-a//-/0"},
+		"unknown context":     {[]string{turnContext("gpt-a", ""), tokenCount(usageNow, 50000, 0, "null")}, "gpt-a//-/0"},
+		"nothing but a start": {nil, "//-/0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := writeTranscript(t, append([]string{codexMetaLine(talk, `"cli"`)}, test.lines...)...)
+			usage, err := codexUsage(path, map[string]string{talk: path})
+			if got := describe(usage); err != nil || got != test.want {
+				t.Errorf("got %s, want %s, %v", got, test.want, err)
+			}
+		})
+	}
+}
+
+// TestCodexUsageAfterRewind takes what the newest file of a conversation lacks from
+// the files before it, up to the message that the user went back to.
+func TestCodexUsageAfterRewind(t *testing.T) {
+	continued := func(base string, end int, lines ...string) string {
+		meta := fmt.Sprintf(
+			`{"type":"session_meta","payload":{"id":%q,"source":"cli","history_base":{"thread_id":%q,"end_byte_offset":%d}}}`,
+			talk,
+			base,
+			end,
+		)
+		return writeTranscript(t, append([]string{meta}, lines...)...)
+	}
+
+	kept := []string{
+		codexMetaLine(talk, `"cli"`),
+		turnContext("gpt-a", ""),
+		tokenCount(usageNow, 32000, 212000, "null"),
+	}
+	first := writeTranscript(
+		t,
+		append(kept, turnContext("gpt-dropped", ""), tokenCount(usageNow, 92000, 212000, "null"))...)
+	files := map[string]string{talk: first}
+	files["second"] = continued(talk, len(strings.Join(kept, "\n"))+1)
+	files["third"] = continued("second", 100000, appliedSettings("gpt-b", "low"))
+
+	for file, want := range map[string]string{"second": "gpt-a//10/0", "third": "gpt-b/low/10/0"} {
+		usage, err := codexUsage(files[file], files)
+		if got := describe(usage); err != nil || got != want {
+			t.Errorf("%s file: got %s, want %s, %v", file, got, want, err)
+		}
+	}
+
+	files["loop"] = continued("loop", 100000)
+	if usage, err := codexUsage(files["loop"], files); err != nil || describe(usage) != "//-/0" {
+		t.Errorf("a file that names itself: got %+v, %v", usage, err)
+	}
+}
+
+// TestCodexAccountLimits takes the limits from the newest report of all
+// conversations, which an idle one and a model with a limit of its own don't
+// have. Windows are known by their length.
+func TestCodexAccountLimits(t *testing.T) {
+	const fiveHours, week = 300, 10080
+	limits := func(id, primary, secondary string) string {
+		return fmt.Sprintf(`{"limit_id":%q,"primary":%s,"secondary":%s}`, id, primary, secondary)
+	}
+	usual := limits("codex", codexWindowJSON(30, fiveHours, time.Hour), codexWindowJSON(60.4, week, 72*time.Hour))
+	idle := limits("codex", codexWindowJSON(10, fiveHours, time.Hour), codexWindowJSON(50, week, 72*time.Hour))
+	other := limits("codex_other", codexWindowJSON(99, fiveHours, time.Hour), codexWindowJSON(99, week, time.Hour))
+
+	type report struct {
+		ago time.Duration
+		// limits is empty for a token_count that has none of its values.
+		limits string
+	}
+	withoutAny := slices.Repeat([][]report{{{time.Minute, "null"}}}, codexLimitFiles)
+	for name, test := range map[string]struct {
+		// Each conversation has its reports, oldest first.
+		conversations [][]report
+		want          string
+	}{
+		"idle conversation": {[][]report{{{2 * time.Hour, idle}}, {{time.Minute, usual}}}, "30 60.4"},
+		"other limit": {
+			[][]report{{{2 * time.Hour, idle}}, {{time.Hour, usual}, {time.Minute, other}}},
+			"30 60.4",
+		},
+		"without a window of 5 hours": {
+			[][]report{{{time.Minute, limits("codex", codexWindowJSON(36, week, 72*time.Hour), "null")}}},
+			"- 36",
+		},
+		"after a reset": {
+			[][]report{{{time.Hour, limits("codex", codexWindowJSON(95, fiveHours, 0), codexWindowJSON(36, week, time.Hour))}}},
+			"- 36",
+		},
+		"another length":               {[][]report{{{time.Hour, limits("codex", codexWindowJSON(5, 43200, 72*time.Hour), "null")}}}, "- -"},
+		"later report without limits":  {[][]report{{{2 * time.Hour, idle}}, {{time.Hour, usual}, {time.Minute, "null"}}}, "30 60.4"},
+		"conversation without any":     {[][]report{{{time.Hour, usual}}, {{time.Minute, "null"}}}, "30 60.4"},
+		"report without any values":    {[][]report{{{time.Hour, usual}, {time.Minute, ""}}}, "30 60.4"},
+		"reports of old conversations": {append([][]report{{{time.Hour, usual}}}, withoutAny...), "- -"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for i, reports := range test.conversations {
+				var lines []string
+				var last time.Time
+				for _, report := range reports {
+					last = usageNow.Add(-report.ago)
+					line := noTokenCount(last)
+					if report.limits != "" {
+						line = tokenCount(last, 20000, 212000, report.limits)
+					}
+					lines = append(lines, line)
+				}
+				id := fmt.Sprintf("01a2b3c4-%04d-7abc-8def-0123456789ab", i)
+				writeRollout(t, dir, id, lines...)
+				path := filepath.Join(dir, "sessions", "2026", "11", "04", "rollout-2026-11-04T05-00-00-"+id+".jsonl")
+				if err := os.Chtimes(path, last, last); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			got, err := codexAccountLimits(dir, usageNow)
+			if err != nil || percents(got) != test.want {
+				t.Errorf("got %s, want %s, %v", percents(got), test.want, err)
+			}
+		})
+	}
+
+	if got, err := codexAccountLimits(t.TempDir(), usageNow); err != nil || percents(got) != "- -" {
+		t.Errorf("without Codex: %s, %v", percents(got), err)
+	}
+
+	dir := t.TempDir()
+	last := tokenCount(usageNow, 20000, 212000, usual)
+	writeRollout(t, dir, talk, last, strings.Repeat("x", codexLimitBytes), tokenCount(usageNow, 20000, 212000, other))
+	if got, err := codexAccountLimits(dir, usageNow); err != nil || percents(got) != "- -" {
+		t.Errorf("report too far back: %s, %v", percents(got), err)
+	}
+
+	dir = filepath.Join(t.TempDir(), "codex[1]")
+	writeRollout(t, dir, talk, last)
+	if err := os.Rename(
+		filepath.Join(dir, "sessions", "2026", "11", "04"),
+		filepath.Join(dir, "archived_sessions"),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "archived_sessions", "rollout-copy.jsonl"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := codexAccountLimits(dir, usageNow); err != nil || percents(got) != "30 60.4" {
+		t.Errorf("archived conversation: %s, %v", percents(got), err)
+	}
+}
+
+// TestClaudeTranscriptUsage takes the model, the effort and the tokens of the last
+// answer of the main conversation.
+func TestClaudeTranscriptUsage(t *testing.T) {
+	answer := func(model string, tokens int, changes map[string]any) string {
+		fields := assistantBlocks("2026-11-04T05:01:00Z")
+		fields["message"].(map[string]any)["model"] = model
+		fields["message"].(map[string]any)["usage"] = map[string]any{
+			"input_tokens":                2,
+			"cache_creation_input_tokens": tokens,
+			"cache_read_input_tokens":     1000,
+			"output_tokens":               5000,
+		}
+		for name, value := range changes {
+			fields[name] = value
+		}
+		return record(t, fields)
+	}
+	synthetic := assistantBlocks("2026-11-04T05:02:00Z")
+	synthetic["message"].(map[string]any)["model"] = "<synthetic>"
+
+	first := answer("example-1", 20000, map[string]any{"effort": "high"})
+	for want, lines := range map[string][]string{
+		"example-1/high/-/21002": {first, record(t, synthetic), answer("example-2", 7, map[string]any{"isSidechain": true})},
+		"example-2//-/31002":     {first, answer("example-2", 30000, nil)},
+		"example-1/high/-/0":     {first, `{"type":"system","subtype":"compact_boundary","content":"Conversation compacted"}`},
+		"//-/0":                  {record(t, userText("hello", "2026-11-04T05:01:00Z"))},
+	} {
+		session := Session{Transcript: writeTranscript(t, lines...)}
+		usage, err := session.usage()
+		if got := describe(usage); err != nil || got != want {
+			t.Errorf("got %s, want %s, %v", got, want, err)
+		}
+	}
+}
