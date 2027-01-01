@@ -103,21 +103,29 @@ type shownAgent struct {
 	pending *pendingKey
 }
 
-// check refuses if the pane runs another agent by now, or shows another
-// conversation of Codex, or would pass its input on.
-func (a shownAgent) check() (terminalPane, error) {
+// checkShown refuses if the pane runs another agent by now, or shows another
+// conversation of Codex.
+func (a shownAgent) checkShown() (terminalPane, error) {
 	pane, err := livePane(a.pane)
 	switch {
 	case err != nil:
 		return pane, err
 	case !pane.showsAgent() || pane.foreground.pid != a.process:
 		return pane, otherAgent
-	case pane.synchronized:
-		return pane, synchronizedPane
 	case a.session.Codex && !pane.showsCodex(a.session.SessionID):
 		return pane, otherConversation
 	}
 	return pane, nil
+}
+
+// check is checkShown for actions that type. It also refuses if the pane would pass
+// its input on.
+func (a shownAgent) check() (terminalPane, error) {
+	pane, err := a.checkShown()
+	if err == nil && pane.synchronized {
+		err = synchronizedPane
+	}
+	return pane, err
 }
 
 // checkClaude refuses if Claude Code has another conversation by now, and returns

@@ -155,7 +155,8 @@ func (s shownShell) start(agent, command string) error {
 // close ends the agent with SIGTERM. Claude Code cleans up on it, while it just
 // kills Codex, whose conversation is saved by then. A launcher that started the
 // agent ends with it. It reports whether the agent is gone, also if it returns an
-// error. It also works while the sessions of Claude Code can't be listed.
+// error. It also works while the sessions of Claude Code can't be listed, and in
+// synchronised panes, as it types nothing.
 func (a shownAgent) close() (closed bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
 	defer cancel()
@@ -167,7 +168,7 @@ func (a shownAgent) close() (closed bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if _, err := a.check(); err != nil {
+	if _, err := a.checkShown(); err != nil {
 		return false, err
 	}
 	if err := agent.Signal(syscall.SIGTERM); err != nil {

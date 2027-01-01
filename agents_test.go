@@ -309,6 +309,13 @@ func TestCloseAgent(t *testing.T) {
 		)
 	})
 
+	t.Run("in synchronised panes", func(t *testing.T) {
+		p, other := startSynchronized(t)
+		requireClosed(t, p.shownAgent, nil)
+		runTmux(t, "set-option", "-w", "-t", other.pane, "synchronize-panes", "off")
+		other.requireEvents(t)
+	})
+
 	t.Run("while the list fails", func(t *testing.T) {
 		p := startPrompt(t, "claude")
 		a := installAgents(t)
@@ -357,7 +364,7 @@ func TestCloseAgent(t *testing.T) {
 }
 
 // TestRefusedClose sends no signal if the pane has another agent or conversation
-// by now. All processes in it belong to the test.
+// by now, also in synchronised panes. All processes in it belong to the test.
 func TestRefusedClose(t *testing.T) {
 	for title, test := range map[string]struct {
 		agent  string
@@ -375,22 +382,25 @@ func TestRefusedClose(t *testing.T) {
 			runTmux(t, "select-pane", "-t", p.pane, "-T", shortID(fresh))
 		}, otherConversation},
 	} {
-		t.Run(title, func(t *testing.T) {
-			p := startPrompt(t, test.agent)
-			a := installAgents(t)
-			p.showConversation(t, a, test.agent == "codex")
-			shown := p
-			test.change(t, &shown, a)
-			logged := captureLog(t)
+		for _, synchronized := range []string{"off", "on"} {
+			t.Run(title+" with synchronize-panes "+synchronized, func(t *testing.T) {
+				p := startPrompt(t, test.agent)
+				a := installAgents(t)
+				p.showConversation(t, a, test.agent == "codex")
+				shown := p
+				test.change(t, &shown, a)
+				runTmux(t, "set-option", "-w", "-t", p.pane, "synchronize-panes", synchronized)
+				logged := captureLog(t)
 
-			if closed, err := shown.close(); closed || !errors.Is(err, test.want) {
-				t.Errorf("closed %t, error %v, want %v", closed, err, test.want)
-			}
-			if !isRunning(t, p.process) || !isRunning(t, shown.process) || logged.Len() > 0 {
-				t.Errorf("a process has ended, or logged %q", logged)
-			}
-			p.requireEvents(t)
-		})
+				if closed, err := shown.close(); closed || !errors.Is(err, test.want) {
+					t.Errorf("closed %t, error %v, want %v", closed, err, test.want)
+				}
+				if !isRunning(t, p.process) || !isRunning(t, shown.process) || logged.Len() > 0 {
+					t.Errorf("a process has ended, or logged %q", logged)
+				}
+				p.requireEvents(t)
+			})
+		}
 	}
 }
 

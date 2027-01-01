@@ -51,7 +51,7 @@ func agentActions(mux *http.ServeMux, shared *snapshots, commands startCommands)
 			if conversation := r.FormValue("conversation"); conversation != "" {
 				agent.session = shared.current().shown[agent.pane]
 				if agent.session.SessionID != conversation {
-					_, err := shownAgent{pane: agent.pane, process: process}.check()
+					_, err := shownAgent{pane: agent.pane, process: process}.checkShown()
 					if err == nil {
 						err = otherConversation
 					}
