@@ -68,8 +68,9 @@ tap. Therefore:
 - The page sends along which process and which conversation it showed. Reeve checks both again right before it types. If
   the page did not know the conversation, only the process counts. Up, Down and Stop also go through if Claude Code
   can't say which conversation is open.
-- Text goes only where Reeve recognises the agent's prompt or the row for an answer of your own. Control characters are
-  removed, and the text is pasted as one block.
+- Send and Insert put text only where Reeve recognises the agent's prompt or the row for an answer of your own. **Paste
+  anyway** is the exception: it pastes at the cursor, without Enter, and only if the program there takes bracketed paste.
+- Control characters are removed, except tabs and line breaks. The text is pasted as one block.
 - Reeve presses Enter by itself only if the prompt was empty before and then shows the text. The Enter button sends
   along a digest of the prompt or question that the page showed, and Reeve refuses if the screen has another one by now.
 - Actions on one pane run one at a time.
@@ -80,7 +81,8 @@ These checks prevent accidents. They don't limit what someone who has signed in 
 The last look at a pane and the typing are two steps, a few hundredths of a second apart. What changes between them is
 not noticed:
 
-- A dialog that appears right before Enter gets the Enter. Preventing this would take another tap for every prompt.
+- A dialog that appears right before Enter gets the Enter. This goes for the Enter of Send and for the Enter
+  button.
 - If the agent ends right before the paste, its shell gets the text, without Enter. In a shell without bracketed paste,
   each complete line of it would run. From tmux 3.7 on, Reeve doesn't paste there.
 
@@ -136,7 +138,8 @@ These hold in both modes:
   in a frame, and browsers don't store them.
 - Replies of agents are Markdown from a source that isn't trusted. HTML in them shows as text, links lead only to web
   and mail addresses, and images are links, as loading one could send data to another site.
-- Commands run without a shell, and pane IDs are checked against those of tmux.
+- Reeve runs programs such as tmux without a shell, and checks pane IDs against those of tmux. Only the command that
+  starts an agent is typed into the shell of a pane. It is set when Reeve starts, never by a request.
 
 With `-url`, requests are limited in size, and there can be at most 50,000 unfinished sign-ins, of which the oldest go
 first. Reeve has no rate limit, so a flood of requests can keep you from signing in while it lasts. Settings of HTTPS,

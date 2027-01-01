@@ -3,9 +3,11 @@ package main
 import (
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -52,6 +54,15 @@ func runTests(m *testing.M) int {
 // to about 100 characters. The default directory of macOS is too long.
 func shortTempDir() (string, error) {
 	return os.MkdirTemp("/tmp", "reeve")
+}
+
+func TestUsageNamesCommands(t *testing.T) {
+	names := slices.AppendSeq([]string{"statusline"}, maps.Keys(commands))
+	for _, name := range names {
+		if !strings.Contains(commandUsage, "\n  reeve "+name+" ") {
+			t.Errorf("the usage does not have %q", name)
+		}
+	}
 }
 
 // runStandIn shows a prompt if its first argument is "prompt", adds passkeys if it

@@ -21,6 +21,18 @@ var commands = map[string]func(args []string, out io.Writer) error{
 	"revoke":   revokeCommand,
 }
 
+const commandUsage = `usage:
+  reeve [OPTIONS]                lists the running sessions in the terminal
+  reeve web -local               serves the web page on this computer only, without sign-in
+  reeve web -url ADDRESS         serves it at the public https address of a proxy, with passkey sign-in
+  reeve enroll NAME              prints a link that creates a passkey on a device
+  reeve passkeys                 lists the passkeys
+  reeve revoke NAME              removes a passkey and ends its sign-ins
+  reeve statusline [COMMAND...]  stores what Claude Code reports to its status line, then runs COMMAND
+
+options:
+`
+
 func main() {
 	if len(os.Args) > 1 {
 		if os.Args[1] == "statusline" {
@@ -37,6 +49,10 @@ func main() {
 
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	messageCount := flag.Int("messages", 3, "how many of a session's last messages the messages window shows")
+	flag.Usage = func() {
+		_, _ = fmt.Fprint(flag.CommandLine.Output(), commandUsage)
+		flag.PrintDefaults()
+	}
 	flag.Parse()
 
 	if *showVersion {

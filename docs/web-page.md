@@ -48,11 +48,11 @@ it. Shares from 80% on are highlighted. For Claude Code, the limits and the shar
 Below the conversation or the screen, you can write a prompt to the agent:
 
 - **Send** puts your text into the agent's prompt in tmux and presses Enter. An agent that is still working gets it as
-  in the terminal: it queues the message or takes it into its work.
+  in the terminal: it queues the message or takes it into its work. If the prompt already had a text, such as one you
+  started in the terminal, Send adds yours on a new line, and Enter sends both.
 - **Stop** presses Escape, which stops the agent's work or closes its dialog. The page then shows the screen.
 - **Up**, **Down** and **Enter** are there on the screen. They press these keys, for example to
-  [answer a question](#answer-questions). If the prompt already had a text, such as one you started in the terminal,
-  Send adds yours on a new line, and Enter sends both.
+  [answer a question](#answer-questions).
 - **Paste anyway** appears if Send didn't recognise the prompt on the screen, for example while a subagent of Claude
   Code is open. It puts your text where the cursor is. Check the screen, then press Enter. It needs tmux 3.7 or later.
 
@@ -119,7 +119,8 @@ page says so. The browser drops the unsent text of a closed agent.
 
 Reeve checks where your text or Enter would go, and refuses if that is something else than the page showed. It says why
 on the page. **Up**, **Down** and **Stop** act on what the agent shows by then, even if that has changed since you
-looked.
+looked. Reeve refuses them only if it sees that the pane has another agent or another conversation by now, or passes its
+input on to others (`synchronize-panes`).
 
 **Send** puts nothing into the pane in these cases:
 
