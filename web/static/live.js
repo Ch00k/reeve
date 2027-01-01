@@ -82,9 +82,7 @@ const keepDraft = () => {
 // one waits until the answer is there.
 let sending = false;
 // A button that was offered for one conversation is not for another.
-const dropOffers = () => {
-  for (const offer of ['data-enters', 'data-pastes-anyway']) answer.querySelector('p')?.removeAttribute(offer);
-};
+const dropOffer = () => answer.querySelector('p')?.removeAttribute('data-pastes-anyway');
 const showDraft = () => {
   if (!elements.process) return;
   const process = elements.process.value;
@@ -92,7 +90,7 @@ const showDraft = () => {
   const draft = draftName(process, conversation);
   if (draft === shown.draft) return;
 
-  dropOffers();
+  dropOffer();
   if (sending) return;
   const early = localStorage.getItem(draftName(process));
   if (conversation && early) {
@@ -109,13 +107,10 @@ const dropDraft = (sent) => {
   elements.text.value = localStorage.getItem(shown.draft) ?? '';
 };
 
-// A note from the page itself keeps the offer to press Enter, as the text that it
-// is for can still be there.
 const showNote = (text) => {
   const note = document.createElement('p');
   note.className = 'note';
   note.textContent = text;
-  note.toggleAttribute('data-enters', Boolean(answer.querySelector('[data-enters]')));
   answer.replaceChildren(note);
 };
 
@@ -130,8 +125,7 @@ const fitText = () => {
 };
 elements.text.addEventListener('input', () => {
   keepDraft();
-  // Enter stays for a text that was pasted anyway.
-  if (!answer.querySelector('[data-enters]')) answer.replaceChildren();
+  answer.replaceChildren();
   fitText();
 });
 addEventListener('resize', fitText);
@@ -154,6 +148,61 @@ const showView = (query) => {
   history.replaceState(null, '', location.pathname + query);
   live.dispatchEvent(new Event('update'));
 };
+
+// The second tap of a double tap can fall on a dialog that has just replaced the one
+// it was for, or on Send or Stop, which take the place of Enter. So Enter waits until
+// what it acts on has shown for a moment, and those two after the prompt box comes or
+// goes.
+const enter = document.querySelector('.enter');
+const readFacts = () => ({
+  digest: live.querySelector('#digest')?.value,
+  waits: Boolean(live.querySelector('#waits')),
+});
+let facts = readFacts();
+let [enterSince, boxSince] = [performance.now(), 0];
+const markChanges = () => {
+  const now = readFacts();
+  if (now.digest !== facts.digest) enterSince = performance.now();
+  if (now.waits !== facts.waits) boxSince = performance.now();
+  facts = now;
+};
+const refuseEarly = (event, since, text) => {
+  if (performance.now() - since > 500) return;
+  event.preventDefault();
+  showNote(text);
+  atEnd = true;
+  keepPlace();
+};
+// A press that lasts can begin on one dialog and end on the next, and a key that is
+// held down repeats.
+let pressed;
+enter.addEventListener('pointerdown', () => { pressed = facts.digest; });
+enter.addEventListener('keydown', (event) => {
+  if (!event.repeat) pressed = facts.digest;
+  else if (event.key === 'Enter') event.preventDefault();
+});
+enter.addEventListener('htmx:before:request', (event) => {
+  const hasChanged = pressed !== undefined && pressed !== facts.digest;
+  pressed = undefined;
+  refuseEarly(
+    event,
+    hasChanged ? performance.now() : enterSince,
+    'Enter was not pressed, as the screen has only just changed. Check it, then press Enter again.',
+  );
+});
+// The next dialog can look the same. Like all dialogs, it is at the end of the screen,
+// where a reader who has scrolled up would not see it.
+enter.addEventListener('htmx:after:request', () => {
+  enterSince = performance.now();
+  atEnd = true;
+});
+for (const buttons of document.querySelectorAll('.send, #keys [hx-post$="/stop"]')) {
+  buttons.addEventListener('htmx:before:request', (event) => refuseEarly(
+    event,
+    boxSince,
+    'Nothing was done, as the screen has only just changed. Check it, then try again.',
+  ));
+}
 
 // The question before an agent is closed. While it is open, it follows what the
 // agent does, and it goes once the pane has another agent or conversation.
@@ -197,11 +246,12 @@ const dropClosed = (process, conversation) => {
 };
 document.addEventListener('htmx:after:swap', ({ target, detail }) => {
   if (target === live) {
+    markChanges();
     showDraft();
     followAgent();
   } else {
     const { body } = detail.ctx.request;
-    if (draftName(body.get('process'), body.get('conversation')) !== shown.draft) dropOffers();
+    if (draftName(body.get('process'), body.get('conversation')) !== shown.draft) dropOffer();
     if (answer.querySelector('[data-arrived]')) dropDraft(body.get('text'));
     if (answer.querySelector('[data-closed]')) dropClosed(body.get('process'), body.get('conversation'));
     if (answer.querySelector('[data-shows-screen]')) showView('?view=screen');

@@ -448,15 +448,54 @@ pre {
   font-size: 14px;
 }
 
-/* The prompt box and the buttons, for a pane with an agent */
+/* An agent's screen keeps the order of its characters, as a terminal does. */
+#screen pre {
+  direction: ltr;
+  unicode-bidi: bidi-override;
+}
+
+/* The keys for the screen of an agent, and the prompt box. Stop is beside the keys
+   while the agent waits, as there is no box then. */
 
 .app:not(:has(#process)) .send,
-.app:has(#waits) .send :is(form, .main, .anyway),
+.app:has(#waits) .send,
 .app:not(:has([data-pastes-anyway])) .anyway,
 .app:not(:has([data-lacks-prompt])) .anyway,
-.app:not(:has(#digest)) .enter,
-.app:has([data-lacks-prompt]):not(:has([data-enters])) .enter {
+.app:not(:has(#screen)) #keys,
+.app:not(:has(#waits)) #keys [hx-post$="/stop"],
+.app:has(#collapsed) #keys :is(.move, .enter),
+.app:not(:has(#waits, #digest)) .enter {
   display: none;
+}
+
+/* Right after an answer, no other button takes the place of Enter. */
+.app:not(:has(#digest)) .enter {
+  visibility: hidden;
+}
+
+.keys {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 8px 10px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.app:has(#waits) .keys {
+  padding-bottom: 12px;
+}
+
+.keys .button {
+  flex: 1;
+  font-size: 15px;
+}
+
+.app:not(:has(#waits)) .enter {
+  flex: 2;
+}
+
+.app:has(#screen) .send {
+  border-top: 0;
 }
 
 .send {
@@ -476,7 +515,7 @@ pre {
   min-width: 0;
 }
 
-.send :is(.anyway, .enter) {
+.send .anyway {
   width: 100%;
 }
 
@@ -560,6 +599,9 @@ pre {
   background: var(--fill);
   outline: 1px solid transparent; /* visible with forced colours */
   font-weight: 600;
+  line-height: 44px;
+  text-align: center;
+  text-decoration: none;
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -575,6 +617,7 @@ pre {
 }
 
 .button.htmx-request,
+.move.htmx-request ~ .enter,
 .start:has(.htmx-request) .button,
 .send:has(form.htmx-request) [form] {
   opacity: 0.5;

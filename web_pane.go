@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"unicode"
 
 	"golang.org/x/sys/unix"
 )
@@ -97,13 +98,16 @@ type panePart struct {
 	Process   int
 	SessionID string
 	Waits     bool
+	// IsCollapsed is set while a question of Codex shows only as a line above the
+	// prompt.
+	IsCollapsed bool
+	// Asks is set if the agent waits for an answer that can be a text.
+	Asks bool
 	// Digest identifies what Enter acts on in the Screen. It is "" if that has an
 	// empty prompt, and LacksPrompt is set if it has none that is recognised.
 	Digest      string
 	LacksPrompt bool
-	// MayWait is set if the screen can have a question that is not recognised.
-	MayWait bool
-	Closing closeQuestion
+	Closing     closeQuestion
 }
 
 // closeQuestion is what the page says before it closes an agent.
@@ -218,12 +222,17 @@ func newPanePart(s snapshot, number, view string) panePart {
 		}
 		if current, err = currentPane(pane); err == nil && current.showsAgent() && current.foreground.pid == agent {
 			part.View, part.Process = screenView, agent
-			part.Screen, part.Error = strings.TrimRight(withoutBoxLines(screen.joined), " \n"), captureErr
-			part.Waits = part.Waits || current.foreground.name == "codex" && codexWaitsFor(screen.joined) != ""
+			part.Screen, part.Error = shownScreen(screen), captureErr
+			waitsFor := session.WaitingFor
+			if current.foreground.name == "codex" {
+				waitsFor = codexWaitsFor(screen.joined)
+				part.IsCollapsed = codexCollapsedQuestion.MatchString(screen.joined)
+			}
+			part.Asks = waitsFor == "input needed"
 			if captureErr == nil {
-				digest, hasPrompt := enterDigest(current.foreground.name, screen)
-				part.Digest, part.LacksPrompt = digest, !hasPrompt
-				part.MayWait = !matched && !hasPrompt && !part.Waits
+				digest, target := enterDigest(current.foreground.name, screen)
+				part.Digest, part.LacksPrompt = digest, target != promptTarget
+				part.Waits = part.Waits || screen.asks(current.foreground.name)
 			}
 			if part.Waits {
 				session.Status = "waiting"
@@ -255,6 +264,19 @@ func newPanePart(s snapshot, number, view string) panePart {
 		part.State = "Running " + current.foreground.name
 	}
 	return part
+}
+
+// shownScreen returns the text of a screen for the page. A browser would follow the
+// characters that set the direction of a text, and show a command in another order
+// than the one in which it runs.
+func shownScreen(screen paneScreen) string {
+	text := strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Bidi_Control, r) {
+			return -1
+		}
+		return r
+	}, withoutBoxLines(screen.joined))
+	return strings.TrimRight(text, " \n")
 }
 
 // newCloseQuestion says what ends with an agent. Its session is empty if it is not

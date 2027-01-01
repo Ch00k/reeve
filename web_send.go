@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 )
 
@@ -17,20 +16,24 @@ type actionAnswer struct {
 	Arrived bool
 	// ShowsScreen makes the page show the screen of the agent.
 	ShowsScreen bool
-	// PastesAnyway offers to paste the text where no prompt is recognised, and
-	// Enters to press Enter there.
+	// PastesAnyway offers to paste the text where no prompt is recognised.
 	PastesAnyway bool
-	Enters       bool
 	// Started makes the page follow an agent that was started, and Closed drops
 	// the texts that the browser has for one that was closed.
 	Started bool
 	Closed  bool
 }
 
+// paneActions is what the actions on a pane share.
+type paneActions struct {
+	running sync.Mutex
+	pending pendingKey
+}
+
 // agentActions routes the actions on agents and idle shells. One runs at a time in
 // each pane, so that two never mix.
 func agentActions(mux *http.ServeMux, shared *snapshots, commands startCommands) {
-	var running sync.Map
+	var panes sync.Map
 	route := func(name string, act func(shownAgent, *http.Request) actionAnswer) {
 		mux.HandleFunc("POST /panes/{id}/"+name, func(w http.ResponseWriter, r *http.Request) {
 			process, err := strconv.Atoi(r.FormValue("process"))
@@ -39,9 +42,11 @@ func agentActions(mux *http.ServeMux, shared *snapshots, commands startCommands)
 				return
 			}
 			agent := shownAgent{pane: "%" + r.PathValue("id"), process: process}
-			lock, _ := running.LoadOrStore(agent.pane, &sync.Mutex{})
-			lock.(*sync.Mutex).Lock()
-			defer lock.(*sync.Mutex).Unlock()
+			value, _ := panes.LoadOrStore(agent.pane, &paneActions{})
+			actions := value.(*paneActions)
+			actions.running.Lock()
+			defer actions.running.Unlock()
+			agent.pending = &actions.pending
 
 			if conversation := r.FormValue("conversation"); conversation != "" {
 				agent.session = shared.current().shown[agent.pane]
@@ -75,7 +80,6 @@ func agentActions(mux *http.ServeMux, shared *snapshots, commands startCommands)
 			Note:        actionNote(err),
 			Arrived:     arrived,
 			ShowsScreen: !plain,
-			Enters:      errors.Is(err, pastedAnyway),
 		}
 		if errors.Is(err, noPrompt) {
 			canPaste, err := canPasteBracketed(agent.pane)
@@ -89,20 +93,17 @@ func agentActions(mux *http.ServeMux, shared *snapshots, commands startCommands)
 		return answer
 	})
 	route("enter", func(agent shownAgent, r *http.Request) actionAnswer {
-		digest := r.FormValue("digest")
-		err := agent.pressEnter(digest)
-		// The button stays for another try where no prompt is recognised.
-		isOver := slices.Contains([]error{nil, otherAgent, otherConversation, agentWaits}, err)
 		return actionAnswer{
-			Note:        actionNote(err),
+			Note:        actionNote(agent.pressEnter(r.FormValue("digest"), r.FormValue("waits") != "")),
 			ShowsScreen: true,
-			Enters:      !isOver && strings.HasPrefix(digest, screenDigest),
 		}
 	})
-	route("stop", func(agent shownAgent, _ *http.Request) actionAnswer {
-		err := agent.stop()
-		return actionAnswer{Note: actionNote(err), ShowsScreen: err == nil}
-	})
+	for name, key := range map[string]string{"up": "Up", "down": "Down", "stop": "Escape"} {
+		route(name, func(agent shownAgent, _ *http.Request) actionAnswer {
+			err := agent.pressOther(key)
+			return actionAnswer{Note: actionNote(err), ShowsScreen: err == nil}
+		})
+	}
 	route("close", func(agent shownAgent, _ *http.Request) actionAnswer {
 		closed, err := agent.close()
 		return actionAnswer{Note: actionNote(err), Closed: closed, ShowsScreen: errors.Is(err, stillRuns)}

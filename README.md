@@ -112,11 +112,14 @@ Below the conversation or the screen, you can write a prompt to the agent:
 - **Send** puts your text into the agent's prompt in tmux and presses Enter. An agent that is still working gets it as in
   the terminal: it queues the message or takes it into its work.
 - **Stop** presses Escape, which stops the agent's work or closes its dialog. The page then shows the screen.
-- **Enter** is there on the screen if the agent's prompt already had a text, for example one you started in the terminal.
-  Send then adds yours on a new line, and Enter sends both.
+- **Up**, **Down** and **Enter** are there on the screen. They answer the agent's questions and approvals, as in the
+  terminal. If the prompt already had a text, for example one you started in the terminal, Send adds yours on a new line,
+  and Enter sends both.
 - **Paste anyway** appears if Send didn't recognise the prompt on the screen, for example while a subagent is open. It
   puts your text where the cursor is. Check the screen, then press Enter. It needs tmux 3.7 or later.
-- While an agent waits for an answer, there are only Stop and Close. Answer it in its terminal.
+- **Answer** replaces all of these below the conversation while the agent waits for an answer. It leads to the screen.
+  The prompt box is hidden until you have answered. To write an answer of your own, or to open a question that Codex has
+  collapsed, use the terminal.
 
 **Send** puts nothing into the pane, and says why, in these cases:
 
@@ -129,15 +132,24 @@ Below the conversation or the screen, you can write a prompt to the agent:
 It presses Enter by itself only if the prompt was empty and shows your text within half a second. Otherwise the page
 shows the screen and tells you what to do.
 
-The Enter button acts only on what the page shows. If the prompt shows another text by now, Reeve doesn't press it, and the
-page shows the new screen. Where Reeve doesn't recognise the prompt, any change on the screen counts, so Enter usually
-works only once the agent has stopped.
+The Enter button acts only on what the page shows:
+
+- If the prompt or the question is another one by now, or another answer is selected, Reeve doesn't press Enter, and the
+  page shows the new screen. Where Reeve recognises neither a prompt nor a question, any change on the screen counts, so
+  Enter usually works only once the agent has stopped. This also holds when Codex asks to edit files, as it shows the
+  edits above the question.
+- For half a second after the question, the selected answer or the text in the prompt has changed on the page, Enter does
+  nothing, so that a double tap can't answer the next question too.
+- If the screen doesn't change after a key, Reeve refuses Enter for up to 10 seconds, as the agent may still be about to
+  act on that key. Where it recognises neither a prompt nor a question, it always refuses a second Enter for 2 seconds.
+
+A question that is longer than the pane is cut off on the page too, so you may see only the end of a long command.
 
 In one case Enter can go wrong: if a dialog appears in the few hundredths of a second between Reeve's last look and
 Enter, Enter confirms the answer that the dialog has preselected.
 
 Your browser keeps an unsent text for each conversation, also after you close the page. Reeve logs which pane got a
-prompt, Enter or Escape, never the text.
+prompt or a key, never the text.
 
 ### Start and close agents
 
@@ -147,7 +159,7 @@ another directory than your page showed. Only shells that edit their command lin
 
 - A shell that waits in `read -e` or `read -n`, or in fish in any `read`, looks idle too. It loses that input.
 - If Ctrl-C doesn't interrupt in your shell (`stty intr`), a half-typed line stays, and the agent's command is added to it.
-- If the agent asks whether you trust the directory, answer it in the terminal.
+- The agent can first ask whether you trust the directory. Answer it on its screen.
 
 These are the default commands:
 

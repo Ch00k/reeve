@@ -67,7 +67,7 @@ func TestPanePage(t *testing.T) {
 		return foregroundOf(t, pane).name == "bash" && !isCanonical(t, pane)
 	})
 	waitFor(t, "the end of a program", func() bool { return findPane(t, ended).pid == 0 })
-	writeScreen(t, agent, "Run <make>?\r\n───────\r\n 1. Yes\r\n 2. No\r\n")
+	writeScreen(t, agent, "Run \u202e<make>\u202c?\r\n───────\r\n 1. Yes\r\n 2. No\r\n")
 
 	a := installAgents(t)
 	writeSessionFile(t, a.list, fmt.Sprintf(
@@ -205,6 +205,11 @@ func TestConversationPage(t *testing.T) {
 	requireView("/panes/0", "/panes/0/updates", "/panes/0?view=conversation", screen)
 	requireView("/panes/0?view=screen", "/panes/0/updates?view=screen", "/panes/0?view=conversation", screen)
 	requireView("/panes/0?view=conversation", "/panes/0/updates?view=conversation", "/panes/0?view=screen", talk)
+	requireInOrder(
+		t,
+		get(shared, "/panes/0?view=conversation").Body.String(),
+		`id="waits"`, `<a class="button main" href="/panes/0?view=screen">Answer</a>`, `id="keys"`,
+	)
 
 	if err := os.Remove(transcript); err != nil {
 		t.Fatal(err)
@@ -307,6 +312,52 @@ func TestCodexConversationPage(t *testing.T) {
 	}
 	for _, address := range []string{paneAddress(pane), paneAddress(pane) + "/updates"} {
 		requireInOrder(t, get(shared, address).Body.String(), `role="alert"`, "By weight")
+	}
+}
+
+// TestQuestionPage says what has to be answered in the terminal: a question with a
+// row for another text, and one that is collapsed, but not an approval. All of them
+// hide the prompt box. Another question of Claude Code keeps it.
+func TestQuestionPage(t *testing.T) {
+	const own, collapsed = "To write your own answer, use the terminal.", "The agent has a question. Open it in the terminal"
+	line := strings.Repeat("─", 100)
+	for title, test := range map[string]struct {
+		agent  string
+		screen string
+		waits  bool
+		note   string
+	}{
+		"an approval": {"codex", permissionPrompt("codex", "make test", 0, 100, false), true, ""},
+		"a question": {
+			"codex", "• Queued follow-up inputs\n\n  Which size?\n\n  › 1. Small\n    2. Other\n\n" +
+				"  enter submit   ^] skip   shift+→ main prompt", true, own,
+		},
+		"a collapsed question": {
+			"codex", "• Queued follow-up inputs\n  ? 1 question\n    shift+← to answer\n" +
+				line + "\n› Ask Codex to do anything\n" + line, true, collapsed,
+		},
+		"a dialog without a session":  {"claude", permissionPrompt("claude", "make test", 0, 100, false), true, ""},
+		"a dialog in another wording": {"claude", permissionPrompt("claude", "make test", 0, 100, true), false, ""},
+	} {
+		t.Run(title, func(t *testing.T) {
+			pane := startTmux(t, "env", filepath.Join(installStandIns(t), "bin", test.agent))
+			waitForAgent(t, pane, test.agent, 0)
+			installAgents(t)
+			writeScreen(t, pane, strings.ReplaceAll(test.screen, "\n", "\r\n"))
+
+			page := openPane(t, &snapshots{}, pane)
+			if got := strings.Contains(
+				page,
+				`id="waits"><input type="hidden" name="waits" value="true">`,
+			); got != test.waits {
+				t.Errorf("waits: %t, want %t", got, test.waits)
+			}
+			for _, note := range []string{own, collapsed} {
+				if got := strings.Contains(page, note); got != (note == test.note) {
+					t.Errorf("says %q: %t", note, got)
+				}
+			}
+		})
 	}
 }
 

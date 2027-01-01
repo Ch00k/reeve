@@ -24,7 +24,7 @@ const (
 	otherConversation refusal = "Nothing was done: the agent has another conversation open now."
 	synchronizedPane  refusal = "Nothing was done: the panes of this window share their input. " +
 		"Turn off synchronize-panes in tmux, then try again."
-	agentWaits refusal = "Nothing was sent: the agent waits for an answer. Answer it in its terminal."
+	agentWaits refusal = "Nothing was sent: the agent waits for an answer."
 	noPrompt   refusal = "Nothing was sent: the screen does not show the prompt of this conversation. " +
 		"Open it in the terminal, then send again."
 	noKnownPrompt refusal = "Nothing was sent: Reeve does not recognise the agent's prompt on the screen. " +
@@ -48,7 +48,38 @@ const (
 	pastedUnseen refusal = "Your text was pasted without Enter, but the screen does not show it. " +
 		"Check the screen before you paste it again."
 	screenChanged refusal = "Enter was not pressed, as the screen changed meanwhile. Check it, then press Enter again."
+	noReaction    refusal = "Enter was not pressed, as the agent has not reacted to the last key yet. " +
+		"Check the screen, then try again."
 )
+
+// enterPending and keyPending are how long Enter is refused on a screen that did not
+// change after Enter or another key. The agent can still be about to act on that key,
+// and would take the next one for what it shows then.
+var enterPending, keyPending = 10 * time.Second, 2 * time.Second
+
+// pendingKey is a key that the agent may not have acted on yet.
+type pendingKey struct {
+	// digest is that of enterDigest from before the key, and until is how long Enter is
+	// refused on it.
+	digest string
+	until  time.Time
+	// untilAnywhere is how long Enter is refused on any screen, as the agent can act on
+	// the key after the screen has changed.
+	untilAnywhere time.Time
+}
+
+// refusedUntil returns how long Enter is refused on what a digest identifies.
+func (k pendingKey) refusedUntil(digest string) time.Time {
+	if k.digest == digest && k.until.After(k.untilAnywhere) {
+		return k.until
+	}
+	return k.untilAnywhere
+}
+
+// blocks reports whether Enter has to wait on what a digest identifies.
+func (k pendingKey) blocks(digest string) bool {
+	return time.Now().Before(k.refusedUntil(digest))
+}
 
 // shownAgent is an agent as a page showed it. Its session has no id if its
 // conversation was not known.
@@ -56,6 +87,8 @@ type shownAgent struct {
 	pane    string
 	process int
 	session Session
+	// pending is shared by all actions on the pane.
+	pending *pendingKey
 }
 
 // check refuses if the pane runs another agent by now, or shows another
@@ -107,29 +140,34 @@ func (a shownAgent) checkReady(ctx context.Context) (terminalPane, error) {
 	return a.check()
 }
 
-// readScreen reads the screen of the agent. It refuses if Codex waits for an
+// readScreen reads the screen of the agent. It refuses if the agent waits for an
 // answer there.
 func (a shownAgent) readScreen(name string) (paneScreen, error) {
 	screen, err := readScreen(a.pane)
-	if err == nil && name == "codex" && codexWaitsFor(screen.joined) != "" {
+	if err == nil && screen.asks(name) {
 		err = agentWaits
 	}
 	return screen, err
 }
 
 // awaitPrompt looks at the screen until it shows a prompt that is as wanted, or
-// until the deadline.
-func (a shownAgent) awaitPrompt(name string, deadline time.Time, wanted func(agentPrompt) bool) (agentPrompt, error) {
+// until the deadline. It returns the prompt with its enterDigest.
+func (a shownAgent) awaitPrompt(
+	name string,
+	deadline time.Time,
+	wanted func(agentPrompt) bool,
+) (box agentPrompt, digest string, err error) {
 	for {
 		screen, err := a.readScreen(name)
 		if err != nil {
-			return agentPrompt{}, err
+			return agentPrompt{}, "", err
 		}
 		if box, found := findPrompt(name, screen); found && wanted(box) {
-			return box, nil
+			digest, _ := enterDigest(name, screen)
+			return box, digest, nil
 		}
 		if time.Now().After(deadline) {
-			return agentPrompt{}, noPrompt
+			return agentPrompt{}, "", noPrompt
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -137,7 +175,8 @@ func (a shownAgent) awaitPrompt(name string, deadline time.Time, wanted func(age
 
 // awaitAnyPrompt refuses if the prompt does not show soon.
 func (a shownAgent) awaitAnyPrompt(name string) (agentPrompt, error) {
-	return a.awaitPrompt(name, time.Now().Add(promptLimit), func(agentPrompt) bool { return true })
+	box, _, err := a.awaitPrompt(name, time.Now().Add(promptLimit), func(agentPrompt) bool { return true })
+	return box, err
 }
 
 // sendPrompt pastes a text into the prompt of an agent and presses Enter once the
@@ -205,7 +244,7 @@ func (a shownAgent) enterPasted(
 ) (arrived bool, err error) {
 	holds := func(box agentPrompt) bool { return box.holds(draft, text) }
 	awaitText := func(deadline time.Time) error {
-		_, err := a.awaitPrompt(name, deadline, holds)
+		_, _, err := a.awaitPrompt(name, deadline, holds)
 		if errors.As(err, new(refusal)) {
 			return notArrived
 		}
@@ -234,7 +273,11 @@ func (a shownAgent) enterPasted(
 		return withoutEnter(notEntered)
 	}
 
-	_, err = a.awaitPrompt(name, deadline, func(box agentPrompt) bool { return holds(box) && !box.completes })
+	_, digest, err := a.awaitPrompt(
+		name,
+		deadline,
+		func(box agentPrompt) bool { return holds(box) && !box.completes },
+	)
 	if err != nil && !errors.As(err, new(refusal)) {
 		return false, err
 	}
@@ -244,6 +287,8 @@ func (a shownAgent) enterPasted(
 	if err := pressKey(a.pane, "Enter"); err != nil {
 		return false, err
 	}
+	// The agent has acted on all earlier keys, as it shows the text.
+	*a.pending = pendingKey{digest: digest, until: time.Now().Add(enterPending)}
 	return true, nil
 }
 
@@ -310,54 +355,101 @@ func (a shownAgent) awaitScreen(wanted func(paneScreen) bool) (bool, error) {
 	}
 }
 
+// press presses a key that acts on what enterDigest identifies by a digest. It waits
+// a while for the screen to change, and keeps the key as pending if it does not, or
+// if the change can come from an earlier key. Stop doesn't wait where there is nothing
+// to compare.
+func (a shownAgent) press(key, name, digest string, pending time.Duration) error {
+	earlier, wasPending := a.pending.refusedUntil(digest), a.pending.blocks(digest)
+	if err := pressKey(a.pane, key); err != nil {
+		return err
+	}
+	log.Printf("pressed %s in pane %s", key, a.pane)
+
+	hasReacted := false
+	if key != "Escape" || digest != "" {
+		isChanged, err := a.awaitScreen(func(screen paneScreen) bool {
+			current, _ := enterDigest(name, screen)
+			return current != digest
+		})
+		// The agent can end on a key, and its pane with it.
+		hasReacted = isChanged || isPaneGone(err)
+	}
+	// Output above a dialog that is not recognised can have changed the screen.
+	isUnknown := key == "Enter" && strings.HasPrefix(digest, string(unknownTarget))
+
+	now := time.Now()
+	last := pendingKey{digest: digest, until: now.Add(pending)}
+	switch {
+	case wasPending && earlier.After(last.until):
+		last.untilAnywhere = earlier
+	case wasPending:
+		last.untilAnywhere = last.until
+	case isUnknown, digest == "" && !hasReacted:
+		last.untilAnywhere = now.Add(keyPending)
+	case hasReacted:
+		return nil
+	}
+	*a.pending = last
+	return nil
+}
+
 // pressEnter presses Enter if it still acts on what the page showed, by the digest
-// of enterDigest. It waits a while for the screen to change, so that a second Enter
-// right after it is refused.
-func (a shownAgent) pressEnter(digest string) error {
+// of enterDigest. It answers dialogs, so it also goes through while the agent waits,
+// but not in the prompt then, as a dialog can be about to open. Where neither is
+// recognised, that holds unless the page already showed that the agent waits.
+func (a shownAgent) pressEnter(digest string, sawWaiting bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
 	defer cancel()
-	pane, err := a.checkReady(ctx)
+	session, err := a.checkClaude(ctx)
+	if err != nil {
+		return err
+	}
+	pane, err := a.check()
 	if err != nil {
 		return err
 	}
 	name := pane.foreground.name
-	changed := func(screen paneScreen) bool {
-		current, _ := enterDigest(name, screen)
-		return current == "" || current != digest
-	}
-	screen, err := a.readScreen(name)
+	screen, err := readScreen(a.pane)
 	if err != nil {
 		return err
 	}
-	if changed(screen) {
+	current, target := enterDigest(name, screen)
+	isWaiting := session.Status == "waiting" || screen.asks(name)
+	switch {
+	case current == "" || current != digest:
 		return screenChanged
+	case isWaiting && (target == promptTarget || target == unknownTarget && !sawWaiting):
+		return agentWaits
+	case a.pending.blocks(digest):
+		return noReaction
 	}
-	if err := pressKey(a.pane, "Enter"); err != nil {
-		return err
-	}
-	log.Printf("pressed Enter in pane %s", a.pane)
-
-	// The agent can end on Enter, and its pane with it.
-	_, _ = a.awaitScreen(changed)
-	return nil
+	return a.press("Enter", name, digest, enterPending)
 }
 
-// stop presses Escape, with which both agents stop their work or close a dialog.
-// It also goes through while the sessions of Claude Code can't be listed.
-func (a shownAgent) stop() error {
+// pressOther presses a key whatever the screen shows by now: Up and Down, as they
+// only move a selection or bring an earlier message into the prompt, and Escape,
+// with which both agents stop their work or close a dialog. It also goes through
+// while the sessions of Claude Code can't be listed, and Escape also while the
+// screen can't be read.
+func (a shownAgent) pressOther(key string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), refreshInterval)
 	defer cancel()
 	if _, err := a.checkClaude(ctx); errors.As(err, new(refusal)) {
 		return err
 	}
-	if _, err := a.check(); err != nil {
+	pane, err := a.check()
+	if err != nil {
 		return err
 	}
-	if err := pressKey(a.pane, "Escape"); err != nil {
+	var digest string
+	screen, err := readScreen(a.pane)
+	if err == nil {
+		digest, _ = enterDigest(pane.foreground.name, screen)
+	} else if key != "Escape" {
 		return err
 	}
-	log.Printf("pressed Escape in pane %s", a.pane)
-	return nil
+	return a.press(key, pane.foreground.name, digest, keyPending)
 }
 
 // cleanPrompt prepares a text for a paste. Control characters could end the paste
