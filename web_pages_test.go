@@ -342,6 +342,7 @@ func TestSessionsStates(t *testing.T) {
 		{Status: "busy", Codex: true},
 		{Status: "idle"},
 		{Status: "shell"},
+		{Status: "unknown"},
 	} {
 		id := fmt.Sprintf("%%%d", i)
 		name := "claude"
@@ -353,9 +354,9 @@ func TestSessionsStates(t *testing.T) {
 		s.shown[id] = session
 	}
 	agents := window.panes
-	window.panes = append(agents, tmuxPane{id: "%8", index: 6, pid: 1})
+	window.panes = append(agents, tmuxPane{id: "%8", index: 7, pid: 1})
 	linkedAgain := window
-	linkedAgain.index = 7
+	linkedAgain.index = 8
 	// A window can be in two sessions, and twice in one.
 	s.tmux = []tmuxSession{
 		{id: "$1", name: "work", windows: []tmuxWindow{window}},
@@ -369,7 +370,7 @@ func TestSessionsStates(t *testing.T) {
 		t,
 		page,
 		`role="alert">the limits`,
-		`<small><span class="w">2 waiting</span> <span class="busy"><span class="working"></span>1 working</span> 5 agents</small>`,
+		`<small><span class="w">2 waiting</span> <span class="busy"><span class="working"></span>1 working</span> 6 agents</small>`,
 		`id="window-1-4"`,
 		"<small>1 more pane</small>",
 		`id="pane-1-0" href="/panes/0" data-waiting>`,
@@ -380,12 +381,13 @@ func TestSessionsStates(t *testing.T) {
 		`href="/panes/2">`,
 		"<i>3</i> <b>Codex</b>",
 		"Idle",
+		"Idle",
 		"Unknown",
-		`<small><span class="w">2 waiting</span> <span class="busy"><span class="working"></span>1 working</span> 5 agents</small>`,
+		`<small><span class="w">2 waiting</span> <span class="busy"><span class="working"></span>1 working</span> 6 agents</small>`,
 		`id="window-2-4"`,
 		`id="pane-2-0"`,
 		`id="window-2-4-2"`,
-		"<i>7</i>",
+		"<i>8</i>",
 		`id="pane-2-0-2" href="/panes/0"`,
 		"<small>1 window</small>",
 		`id="window-3-5" type="button" aria-expanded="false">`,

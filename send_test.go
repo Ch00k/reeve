@@ -1240,13 +1240,13 @@ func TestActionsPage(t *testing.T) {
 			t.Errorf("%s of %q: status %d, %s, want %s", action, conversation, w.Code, w.Body, want)
 		}
 	}
-	require("prompt", talk, "Sort <all>", `<p class="note" data-arrived hidden></p>`)
+	require("prompt", talk, "Sort <all>", `<p class="note" data-arrived data-sent hidden></p>`)
 	waitFor(t, "an empty prompt", func() bool {
 		screen, err := readScreen(p.pane)
 		box, found := findPrompt("claude", screen)
 		return err == nil && found && box.empty
 	})
-	require("prompt", "", "Now the rest", `<p class="note" data-arrived hidden></p>`)
+	require("prompt", "", "Now the rest", `<p class="note" data-arrived data-sent hidden></p>`)
 	require("prompt", fresh, "Sort", `<p class="note">`+string(otherConversation)+`</p>`)
 	for _, action := range []string{"stop", "up", "down", "enter", "open"} {
 		require(action, fresh, "", `<p class="note">`+string(otherConversation)+`</p>`)
@@ -1400,7 +1400,7 @@ func TestAnswerPage(t *testing.T) {
 }
 
 // TestDraftPage has a digest for Enter while the prompt has a text, and none while
-// it is empty.
+// it is empty. The answer to Enter says that the prompt was sent.
 func TestDraftPage(t *testing.T) {
 	waitLongForPrompt(t)
 	p := startPrompt(t, "claude", "-draft", "Sort")
@@ -1410,8 +1410,11 @@ func TestDraftPage(t *testing.T) {
 
 	page := get(shared, "/panes/0?view=screen").Body.String()
 	requireInOrder(t, page, `id="digest" form="send" name="digest" value="`+p.digest(t, "claude")+`">`)
-	if err := p.pressEnter(p.digest(t, "claude"), false); err != nil {
-		t.Errorf("error %v", err)
+	w := post(localWeb(shared, nil, nil), "/panes/0/enter", url.Values{
+		"process": {strconv.Itoa(p.process)}, "conversation": {talk}, "digest": {p.digest(t, "claude")},
+	})
+	if got := w.Body.String(); got != `<p class="note" data-sent data-shows-screen hidden></p>` {
+		t.Errorf("answer %s", got)
 	}
 	if page := get(shared, "/panes/0?view=screen").Body.String(); strings.Contains(page, `id="digest"`) {
 		t.Errorf("a digest for an empty prompt: %s", page)

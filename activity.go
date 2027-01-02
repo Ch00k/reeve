@@ -18,22 +18,36 @@ type toolBlock struct {
 	Input     json.RawMessage `json:"input"`
 }
 
-// activity says in a few words what the agent of a session does, or "" if it does
-// nothing by itself. isKnown is not set if nothing told whether it works.
-func (s Session) activity() (text string, isKnown bool) {
+// agentActivity says in a few words what an agent does. Text is "" if the agent does
+// nothing by itself. IsKnown is not set if nothing told whether it works. IsCommand is
+// set if Text is a command, not a text about it.
+type agentActivity struct {
+	Text      string
+	IsKnown   bool
+	IsCommand bool
+}
+
+// activity returns what the agent of a session does. With the status "shell", Claude
+// Code is at its prompt while a command still runs in the background.
+func (s Session) activity() agentActivity {
 	switch s.Status {
-	case "idle", "waiting":
-		return "", true
+	case "idle", "shell", "waiting":
+		return agentActivity{IsKnown: true}
 	case "busy":
 		// The transcripts of Codex have code in place of a description. One that can't be
 		// read is an error of the conversation.
 		if s.Codex || s.Transcript == "" {
-			return "Working", true
+			return agentActivity{Text: "Working", IsKnown: true}
 		}
 		tool, _ := runningTool(s.Transcript)
-		return cmp.Or(withoutDirections(tool.describe()), "Working"), true
+		text, isCommand := tool.describe()
+		return agentActivity{
+			Text:      cmp.Or(withoutDirections(text), "Working"),
+			IsKnown:   true,
+			IsCommand: isCommand,
+		}
 	}
-	return "May be working", false
+	return agentActivity{Text: "May be working"}
 }
 
 // runningTool returns the first tool call of Claude's last message that has no result
@@ -77,8 +91,9 @@ func runningTool(path string) (toolBlock, error) {
 	return running, err
 }
 
-// describe says what a tool call does, or "" if the tool is not known.
-func (b toolBlock) describe() string {
+// describe says what a tool call does, or "" if the tool is not known. For a command
+// without a description, that is the command itself.
+func (b toolBlock) describe() (text string, isCommand bool) {
 	var input struct {
 		Description  string `json:"description"`
 		Command      string `json:"command"`
@@ -86,22 +101,25 @@ func (b toolBlock) describe() string {
 		NotebookPath string `json:"notebook_path"`
 	}
 	if json.Unmarshal(b.Input, &input) != nil {
-		return ""
+		return "", false
 	}
 
 	switch b.Name {
 	case "Bash", "Agent":
+		if description := strings.TrimSpace(input.Description); description != "" {
+			return description, false
+		}
 		command, _, _ := strings.Cut(strings.TrimSpace(input.Command), "\n")
-		return cmp.Or(strings.TrimSpace(input.Description), command)
+		return command, command != ""
 	case "Read", "Edit", "Write", "NotebookEdit":
 		path := cmp.Or(input.FilePath, input.NotebookPath)
 		if path == "" {
-			return ""
+			return "", false
 		}
 		if b.Name == "Read" {
-			return "Reading " + filepath.Base(path)
+			return "Reading " + filepath.Base(path), false
 		}
-		return "Editing " + filepath.Base(path)
+		return "Editing " + filepath.Base(path), false
 	}
-	return ""
+	return "", false
 }

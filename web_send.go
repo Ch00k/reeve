@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -14,6 +15,8 @@ type actionAnswer struct {
 	Note string
 	// Arrived is set once the browser no longer has to keep the text that it sent.
 	Arrived bool
+	// Sent is set once Enter was pressed in the prompt, which the agent then works on.
+	Sent bool
 	// ShowsScreen makes the page show the screen of the agent.
 	ShowsScreen bool
 	// PastesAnyway offers to paste the text where no prompt is recognised.
@@ -82,6 +85,7 @@ func agentActions(mux router, shared *snapshots, commands startCommands) {
 		answer := actionAnswer{
 			Note:        actionNote(err),
 			Arrived:     arrived,
+			Sent:        err == nil && !inserts,
 			ShowsScreen: !plain || inserts,
 		}
 		if errors.Is(err, noPrompt) {
@@ -96,8 +100,11 @@ func agentActions(mux router, shared *snapshots, commands startCommands) {
 		return answer
 	})
 	route("enter", func(agent shownAgent, r *http.Request) actionAnswer {
+		digest := r.FormValue("digest")
+		err := agent.pressEnter(digest, r.FormValue("waits") != "")
 		return actionAnswer{
-			Note:        actionNote(agent.pressEnter(r.FormValue("digest"), r.FormValue("waits") != "")),
+			Note:        actionNote(err),
+			Sent:        err == nil && strings.HasPrefix(digest, string(promptTarget)),
 			ShowsScreen: true,
 		}
 	})

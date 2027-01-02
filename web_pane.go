@@ -103,10 +103,8 @@ type panePart struct {
 	// conversation, if it is known. An action on the agent sends both along.
 	Process   int
 	SessionID string
-	// Activity says what the agent does, if it may be working. IsActivityKnown is not
-	// set if nothing told whether it is.
-	Activity        string
-	IsActivityKnown bool
+	// Activity says what the agent does, if it may be working.
+	Activity agentActivity
 	// OffersCancel is set if the Screen has something that Escape closes, and no
 	// Activity that it would stop.
 	OffersCancel bool
@@ -236,7 +234,7 @@ func newPanePart(s snapshot, number, view string) panePart {
 			part.View, part.OtherView = conversationView, paneViewAddress(pane.id, screenView)
 			part.Process, part.Closing = agent, newCloseQuestion(current, session)
 			part.MayWait = waits && !part.Waits
-			part.Activity, part.IsActivityKnown = session.activity()
+			part.Activity = session.activity()
 			part.Messages, part.Error = conversation(session)
 			return part
 		}
@@ -259,8 +257,8 @@ func newPanePart(s snapshot, number, view string) panePart {
 			if part.Waits {
 				session.Status = "waiting"
 			}
-			part.Activity, part.IsActivityKnown = session.activity()
-			part.OffersCancel = part.Activity == "" &&
+			part.Activity = session.activity()
+			part.OffersCancel = part.Activity.Text == "" &&
 				(part.Waits || captureErr == nil && !hasPlainPrompt(current.foreground.name, screen))
 			part.Closing = newCloseQuestion(current, session)
 			part.LacksThread = known && current.foreground.name == "codex" && len(threadsInTitle(pane.title)) == 0

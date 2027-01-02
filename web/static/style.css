@@ -863,6 +863,12 @@ i {
   white-space: nowrap;
 }
 
+/* A command keeps the order of its characters, as on the screen. */
+.app:has([data-command]) .activity > .working + span {
+  direction: ltr;
+  unicode-bidi: bidi-override;
+}
+
 .keys {
   display: flex;
   flex: none;

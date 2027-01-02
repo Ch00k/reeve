@@ -146,22 +146,30 @@ addEventListener('storage', ({ key }) => {
   fitText();
 });
 
+// Whether the pane still has the agent and the conversation of an action, which may
+// not have known the conversation yet.
+const isShown = (process, conversation) => live.querySelector('#process')?.value === process
+  && ['', live.querySelector('#conversation').value].includes(conversation);
+
 // The server can take a few seconds to see that the agent works on a prompt. Until
 // then, the page says so, as Stop is there too.
 const activity = document.querySelector('.activity');
 const unseenLimit = 4000;
-let sentAt = -Infinity;
+const nothingSent = { at: -Infinity };
+let sent = nothingSent;
 const showActivity = () => {
   const text = live.querySelector('#activity')?.value;
-  const wasSent = performance.now() - sentAt < unseenLimit && !live.querySelector('#waits');
+  const wasSent = performance.now() - sent.at < unseenLimit
+    && isShown(sent.process, sent.conversation)
+    && !live.querySelector('#waits, #cancels');
   activity.classList.toggle('sent', wasSent);
   const shownText = activity.querySelector('.working + span');
   const next = text ?? (wasSent ? 'Working' : '');
   // Setting a text again would clear its selection.
   if (shownText.textContent !== next) shownText.textContent = next;
 };
-const showSent = () => {
-  sentAt = performance.now();
+const showSent = (process, conversation) => {
+  sent = { at: performance.now(), process, conversation };
   showActivity();
   setTimeout(() => {
     showActivity();
@@ -273,9 +281,7 @@ closing.addEventListener('htmx:finally:request', () => {
 const followAgent = () => {
   if (!closing.open) return;
   const field = (name) => asked.querySelector(`[name="${name}"]`).value;
-  const isSame = live.querySelector('#process')?.value === field('process')
-    && ['', live.querySelector('#conversation').value].includes(field('conversation'));
-  if (isSame) askToClose();
+  if (isShown(field('process'), field('conversation'))) askToClose();
   else closing.close();
 };
 const dropClosed = (process, conversation) => {
@@ -317,12 +323,18 @@ document.addEventListener('htmx:after:swap', ({ target, detail }) => {
     showDraft();
     followAgent();
   } else {
-    const { body } = detail.ctx.request;
+    const { action, body } = detail.ctx.request;
     if (draftName(body.get('process'), body.get('conversation')) !== shown.draft) dropOffer();
     if (answer.querySelector('[data-arrived]')) dropDraft(body.get('text'));
-    if (answer.querySelector('[data-arrived]:not([data-shows-screen])')) showSent();
+    if (answer.querySelector('[data-sent]')) showSent(body.get('process'), body.get('conversation'));
     if (answer.querySelector('[data-closed]')) dropClosed(body.get('process'), body.get('conversation'));
-    if (answer.querySelector('[data-shows-screen]')) showView('?view=screen');
+    if (answer.querySelector('[data-shows-screen]')) {
+      if (action.endsWith('/stop')) {
+        sent = nothingSent;
+        showActivity();
+      }
+      showView('?view=screen');
+    }
     if (answer.querySelector('[data-started], [data-closed]')) showView('');
   }
   fitText();

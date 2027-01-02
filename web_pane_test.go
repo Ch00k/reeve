@@ -199,15 +199,18 @@ func TestConversationPage(t *testing.T) {
 	}
 
 	list("busy")
-	tool := assistantBlocks("2026-11-04T05:03:00Z", map[string]any{
-		"type": "tool_use", "id": "1", "name": "Bash", "input": map[string]any{"description": "Count <parts>"},
-	})
-	writeSessionFile(t, transcript, strings.Join(append(lines, record(t, tool)), "\n")+"\n")
-	expire(shared)
-	for _, view := range []string{"", "?view=screen"} {
-		requireInOrder(
-			t, get(shared, "/panes/0/updates"+view).Body.String(), `id="activity" value="Count &lt;parts&gt;">`,
-		)
+	for field, want := range map[string]string{
+		"description": `id="activity" value="Count &lt;parts&gt;">`,
+		"command":     `id="activity" value="Count &lt;parts&gt;" data-command>`,
+	} {
+		tool := assistantBlocks("2026-11-04T05:03:00Z", map[string]any{
+			"type": "tool_use", "id": "1", "name": "Bash", "input": map[string]any{field: "Count <parts>"},
+		})
+		writeSessionFile(t, transcript, strings.Join(append(slices.Clone(lines), record(t, tool)), "\n")+"\n")
+		expire(shared)
+		for _, view := range []string{"", "?view=screen"} {
+			requireInOrder(t, get(shared, "/panes/0/updates"+view).Body.String(), want)
+		}
 	}
 	say()
 

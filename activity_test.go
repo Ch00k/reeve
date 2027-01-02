@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestActivity says what Claude does by the first tool call of its last message that has
 // no result. Without one that is known, it says only that the agent works, and nothing
@@ -33,7 +36,7 @@ func TestActivity(t *testing.T) {
 		want   string
 	}{
 		"a description":         {"busy", []string{prompt, call("m1", "1", "Bash", test)}, "Run tests"},
-		"a command":             {"busy", []string{call("m1", "1", "Bash", map[string]any{"command": "\ncd src\nmake"})}, "cd src"},
+		"a command line":        {"busy", []string{call("m1", "1", "Bash", map[string]any{"command": "\ncd src\nmake"})}, "cd src"},
 		"a subagent":            {"busy", []string{call("m1", "1", "Agent", map[string]any{"description": "Find parts"})}, "Find parts"},
 		"a read file":           {"busy", []string{call("m1", "1", "Read", read)}, "Reading parts.go"},
 		"an edited file":        {"busy", []string{call("m1", "1", "Edit", read)}, "Editing parts.go"},
@@ -58,19 +61,20 @@ func TestActivity(t *testing.T) {
 			"busy", []string{call("m1", "1", "Bash", test), record(t, userText(interruptNotices[0], at))}, "Working",
 		},
 		"a record of Claude Code": {"busy", []string{call("m1", "1", "Bash", test), record(t, meta)}, "Run tests"},
-		"characters that set the direction": {
+		"directions in a command line": {
 			"busy", []string{call("m1", "1", "Bash", map[string]any{"command": "rm \u202eparts\u2069"})}, "rm parts",
 		},
-		"a subagent's record": {"busy", []string{call("m1", "1", "Bash", test), record(t, sidechain)}, "Run tests"},
-		"an idle agent":       {"idle", []string{call("m1", "1", "Bash", test)}, ""},
-		"a waiting agent":     {"waiting", []string{call("m1", "1", "Bash", test)}, ""},
-		"an unknown state":    {"unknown", []string{call("m1", "1", "Bash", test)}, "May be working"},
+		"a subagent's record":  {"busy", []string{call("m1", "1", "Bash", test), record(t, sidechain)}, "Run tests"},
+		"an idle agent":        {"idle", []string{call("m1", "1", "Bash", test)}, ""},
+		"a background command": {"shell", []string{call("m1", "1", "Bash", test)}, ""},
+		"a waiting agent":      {"waiting", []string{call("m1", "1", "Bash", test)}, ""},
+		"an unknown state":     {"unknown", []string{call("m1", "1", "Bash", test)}, "May be working"},
 	} {
 		t.Run(title, func(t *testing.T) {
 			session := Session{Status: test.status, Transcript: writeTranscript(t, test.lines...)}
-			got, isKnown := session.activity()
-			if got != test.want || isKnown != (test.status != "unknown") {
-				t.Errorf("activity %q, known %v, want %q", got, isKnown, test.want)
+			want := agentActivity{test.want, test.status != "unknown", strings.HasSuffix(title, "command line")}
+			if got := session.activity(); got != want {
+				t.Errorf("activity %+v, want %+v", got, want)
 			}
 		})
 	}
@@ -80,8 +84,8 @@ func TestActivity(t *testing.T) {
 		"no transcript":        {Status: "busy"},
 		"a missing transcript": {Status: "busy", Transcript: t.TempDir() + "/none.jsonl"},
 	} {
-		if got, isKnown := session.activity(); got != "Working" || !isKnown {
-			t.Errorf("%s: activity %q, known %v", title, got, isKnown)
+		if got := session.activity(); got != (agentActivity{Text: "Working", IsKnown: true}) {
+			t.Errorf("%s: activity %+v", title, got)
 		}
 	}
 }
