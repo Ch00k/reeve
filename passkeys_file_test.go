@@ -314,6 +314,10 @@ func addTestPasskeys(prefix string) error {
 // Processes that change the file at the same time don't lose each other's changes.
 func TestPasskeyWriters(t *testing.T) {
 	stateHome(t)
+	// macOS can refuse to open a file that several processes create at the same moment.
+	if err := changePasskeys(func(*passkeyData) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
 	program, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
