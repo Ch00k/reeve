@@ -817,7 +817,7 @@ i {
 
 .app:not(:has(#process)) .send,
 .app:has(#waits):not(:has(#own-answer)) .send,
-.app:has(#own-answer) .send .button:not([name="insert"]),
+.app:has(#own-answer) .send .button:not([name="insert"], .mic),
 .app:not(:has(#own-answer)) .send [name="insert"],
 .app:not(:has([data-pastes-anyway])) .anyway,
 .app:not(:has([data-lacks-prompt])) .anyway,
@@ -899,6 +899,55 @@ i {
   background: var(--fill);
   line-height: 18px;
   resize: none;
+}
+
+/* A recording, and the button that starts and ends it */
+
+.button.mic {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  padding: 0;
+}
+
+.mic svg {
+  width: 16px;
+  fill: currentColor;
+}
+
+.mic path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.mic:not(.on) .stop,
+.mic.on :not(svg, .stop) {
+  display: none;
+}
+
+.mic.on {
+  border-color: transparent; /* visible with forced colours */
+  background: var(--wait);
+  color: var(--onwait);
+}
+
+.voice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.voice p {
+  flex: 1;
+}
+
+.voice [role="timer"] {
+  font-variant-numeric: tabular-nums;
 }
 
 /* The buttons for an idle shell */
@@ -1061,11 +1110,18 @@ dialog h2 {
   color: var(--bg);
 }
 
+.button:disabled,
+.switch:disabled,
 .button.htmx-request,
 .move.htmx-request ~ .enter,
 .start:has(.htmx-request) .button,
 .send:has(form.htmx-request) [form] {
   opacity: 0.5;
+}
+
+.button:disabled,
+.switch:disabled {
+  cursor: default;
 }
 
 /* The pages before the sign-in */

@@ -25,7 +25,7 @@ func request(t *testing.T, method, path string, change func(*http.Request)) *htt
 		change(r)
 	}
 	w := httptest.NewRecorder()
-	localWeb(&snapshots{}, nil).ServeHTTP(w, r)
+	localWeb(&snapshots{}, nil, nil).ServeHTTP(w, r)
 	return w
 }
 

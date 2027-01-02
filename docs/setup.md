@@ -10,6 +10,7 @@ part works without the ones after it.
 5. [Run the web page as a service](#run-the-web-page-as-a-service)
 6. [Open the web page from your phone](#open-the-web-page-from-your-phone)
 7. [List and revoke passkeys](#list-and-revoke-passkeys)
+8. [Dictate prompts](#dictate-prompts)
 
 If something fails, see [Problems](#problems).
 
@@ -340,6 +341,87 @@ Reeve keeps the passkeys in `~/.local/state/reeve/passkeys.json`, or under `XDG_
 no secrets, and you need no backup. If it is lost, restart `reeve web -url`, as the file also has the public address.
 Then enrol your devices again.
 
+## Dictate prompts
+
+With an API key of [OpenRouter](https://openrouter.ai), the page of a pane has a microphone button that
+[records a prompt and turns it into text](web-page.md#dictate). This is off unless you turn it on. Your recordings go to
+OpenRouter and to the provider of the model.
+
+The browser gives the microphone only to pages over HTTPS or on `localhost` and loopback addresses, so the address that
+you set up above works.
+
+### Turn it on
+
+1. Create an API key at <https://openrouter.ai/settings/keys>, and give it a spending limit. Whoever gets the key can
+   use up no more than that.
+2. Save only the key, without a name or quotes, in a file that only you can read:
+
+   ```
+   mkdir -p ~/.local/share/reeve
+   install -m 600 /dev/null ~/.local/share/reeve/openrouter-key
+   cat > ~/.local/share/reeve/openrouter-key
+   ```
+
+   Paste the key, press Enter, then Ctrl-D.
+
+3. Add `-voice-key` with the path of the file to your `reeve web`, for example:
+
+   ```
+   reeve web -local -voice-key ~/.local/share/reeve/openrouter-key
+   ```
+
+   In a systemd service, write `%h` in place of `~`. With launchd, write the whole path.
+
+Reeve reads the key when it starts, so restart it after you change the file. It doesn't start if the file is missing or
+empty, or if its mode lets other users read it.
+
+`-voice-model` chooses the model:
+
+| Model                                    | Price per hour of speech | Good to know                       |
+| ---------------------------------------- | ------------------------ | ---------------------------------- |
+| `microsoft/mai-transcribe-2.5` (default) | about $0.10              | a preview, so its price can change |
+| `elevenlabs/scribe-v3`                   | about $0.28 with hints   | slower with recordings of minutes  |
+
+Both are set to English. In a test in January 2027 with twelve prompts and 66 technical terms, the default got 53 of
+them right, and 64 with hints. Scribe got 48, and 60 to 62 with hints.
+
+### Write hints
+
+Names of your project, its commands, files and tools come out right much more often if the model expects them. List them
+in `.reeve/hints` in the directory of the project, one per line:
+
+```
+Reeve
+tmux pane
+htmx
+web_pane.go
+make release-patch
+```
+
+- Reeve looks in the directory of the pane, then in each parent directory up to your home directory, and uses only the
+  first file that it finds. So a file in a parent directory can serve several projects. Outside your home directory, it
+  looks only in the directory of the pane.
+- Write each name as you want to read it. Take the names that are special to the project, not common words.
+- Keep the list short, at most about 150 names. The default model got worse with 240 and more. Reeve takes the
+  first 200.
+- Reeve skips lines over 50 characters. For Scribe, it also skips those with more than four spaces or with one of
+  `< > { } [ ] \`.
+- Reeve reads the file for every recording, so a change needs no restart.
+- The file goes to OpenRouter with each recording, so put nothing secret into it. Neither it nor `.reeve` can be a
+  symbolic link.
+
+### Check your proxy
+
+A recording of 5 minutes has about 2.5 MB, in some browsers more. Reeve takes up to 10 MB. Caddy passes that on as it
+is. nginx refuses more than 1 MB unless you allow it:
+
+```
+client_max_body_size 10m;
+```
+
+If your proxy limits how long an answer may take, allow more than a minute. nginx needs `proxy_read_timeout 75s;` for
+that.
+
 ## Problems
 
 | What you see                                                | What to do                                                                                                                                                                                                    |
@@ -354,3 +436,7 @@ Then enrol your devices again.
 | "the public address is not known yet"                       | Start `reeve web -url` before `reeve enroll`, as the same user and with the same `XDG_STATE_HOME`.                                                                                                            |
 | "other users can write to ..., so its passkeys don't count" | Stop Reeve and run `chmod go-w` with the path in the message. If someone else could have changed `passkeys.json`, delete it. Start `reeve web -url` again. If you deleted the file, enrol your devices again. |
 | "This passkey was not accepted."                            | The log of Reeve has the reason. If it is "User verification required", the device did not check that it is you. For a security key, set a FIDO2 PIN, then try again.                                         |
+| The page of a pane has no microphone button                 | Start Reeve with `-voice-key`. Open the page over HTTPS or on `localhost`. The browser also has to be able to record AAC or Ogg Opus: Chromium on Linux can't, Firefox can.                                   |
+| "The microphone is blocked."                                | Allow the microphone for the site in the settings of the browser, then reload the page. On an iPhone, this is under Settings > Apps > Safari > Microphone.                                                    |
+| "The server did not transcribe the recording (status 413)." | The proxy refuses large requests. [Allow 10 MB](#check-your-proxy). Reeve itself takes no more than that.                                                                                                                                           |
+| "OpenRouter could not transcribe the recording."            | Try again. If it stays, the log of Reeve has the status of OpenRouter's answer, or why there was none.                                                                                                                        |

@@ -55,7 +55,7 @@ func installAgents(t *testing.T) agents {
 // get requests a path of the local web mode.
 func get(shared *snapshots, path string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	localWeb(shared, nil).ServeHTTP(w, httptest.NewRequest("GET", "http://localhost"+path, nil))
+	localWeb(shared, nil, nil).ServeHTTP(w, httptest.NewRequest("GET", "http://localhost"+path, nil))
 	return w
 }
 

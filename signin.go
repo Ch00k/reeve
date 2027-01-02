@@ -21,7 +21,7 @@ const (
 	signInLifetime = 12 * time.Hour
 	// maxPasskeyAnswer limits what is read of a request before the sign-in, in bytes.
 	maxPasskeyAnswer = 64 << 10
-	// maxRequest limits the body of all other requests, in bytes.
+	// maxRequest limits the body of all other requests but recordings, in bytes.
 	maxRequest = 1 << 20
 
 	signInPath    = "/sign-in"
@@ -63,7 +63,12 @@ func withoutDefaultPort(scheme, host string) string {
 }
 
 // publicWeb serves the pages at a public address, after a sign-in with a passkey.
-func publicWeb(address *url.URL, shared *snapshots, commands startCommands) (http.Handler, error) {
+func publicWeb(
+	address *url.URL,
+	shared *snapshots,
+	commands startCommands,
+	voice *transcriber,
+) (http.Handler, error) {
 	site, err := newPasskeySite(address)
 	if err != nil {
 		return nil, err
@@ -72,9 +77,9 @@ func publicWeb(address *url.URL, shared *snapshots, commands startCommands) (htt
 	mux := http.NewServeMux()
 	guard.routeOpenPages(mux)
 	pages := http.NewServeMux()
-	routePages(pages, shared, commands, true)
+	routePages(pages, shared, commands, voice, true)
 	mux.Handle("/", guard.require(pages))
-	return protected(onlyAt(address, limitRequest(mux))), nil
+	return protected(onlyAt(address, limitRequest(mux, voice != nil))), nil
 }
 
 // onlyAt answers only requests for the public address, whose host the proxy has to
@@ -89,8 +94,16 @@ func onlyAt(address *url.URL, next http.Handler) http.Handler {
 	})
 }
 
-func limitRequest(next http.Handler) http.Handler {
+func limitRequest(next http.Handler, hasVoice bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hasVoice && transcribePath.MatchString(r.URL.Path) {
+			// Without a sign-in, it has to arrive too before the browser takes the answer.
+			allowRecordingTime(w)
+			// The transcriber refuses a larger one in the form that the page expects.
+			r.Body = http.MaxBytesReader(w, r.Body, maxRecording)
+			next.ServeHTTP(w, r)
+			return
+		}
 		if r.ContentLength > maxRequest {
 			refuseSize(w)
 			return
@@ -234,6 +247,8 @@ func (g *signInGuard) require(next http.Handler) http.Handler {
 			w.Header().Set("HX-Redirect", signInAddress(r.Header.Get("HX-Current-URL")))
 			w.WriteHeader(http.StatusNoContent)
 		default:
+			// A browser can miss the answer while it still sends a recording.
+			_, _ = io.Copy(io.Discard, r.Body)
 			http.Redirect(w, r, signInAddress(r.URL.String()), http.StatusSeeOther)
 		}
 	})

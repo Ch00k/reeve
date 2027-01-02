@@ -98,8 +98,15 @@ reeve enroll "my phone"
 | `reeve revoke NAME`             | remove a passkey and end its sign-ins                                            |
 | `reeve statusline [COMMAND...]` | store what Claude Code reports to its status line, then run your own status line |
 
-`reeve web` also takes `-listen ADDRESS` (`127.0.0.1:7433` by default), and `-claude COMMAND` and `-codex COMMAND`, the
-commands that start the agents.
+`reeve web` also takes these options:
+
+| Option               | What it does                                                                                                          |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `-listen ADDRESS`    | listen on another address than `127.0.0.1:7433`                                                                       |
+| `-claude COMMAND`    | start Claude Code with this command                                                                                   |
+| `-codex COMMAND`     | start Codex with this command                                                                                         |
+| `-voice-key FILE`    | turn on [dictation](docs/setup.md#dictate-prompts), with the [OpenRouter](https://openrouter.ai) API key in this file |
+| `-voice-model MODEL` | transcribe with `microsoft/mai-transcribe-2.5` (default) or `elevenlabs/scribe-v3`                                    |
 
 ## Documents
 
