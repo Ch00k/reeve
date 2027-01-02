@@ -171,7 +171,12 @@ func (s *passkeySite) finishSignIn(response []byte) (passkey, error) {
 	return used, nil
 }
 
+// notVerified adds the cause that go-webauthn leaves out of the text of its errors.
 func notVerified(err error) error {
+	var refusal *protocol.Error
+	if errors.As(err, &refusal) && refusal.DevInfo != "" {
+		return fmt.Errorf("%w: %w: %s", errNotVerified, err, refusal.DevInfo)
+	}
 	return fmt.Errorf("%w: %w", errNotVerified, err)
 }
 

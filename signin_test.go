@@ -15,6 +15,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/go-webauthn/webauthn/protocol"
 )
 
 // testWeb is a public web mode, and the browser of one person who uses it.
@@ -396,6 +398,9 @@ func TestRefusedPasskeys(t *testing.T) {
 	web := startPublicWeb(t, "https://agents.example.com")
 	web.enrol(t, "phone")
 	stranger := newTestDevice(t)
+	withoutPIN := newTestDevice(t)
+	withoutPIN.flags = protocol.FlagUserPresent
+	token := createTestLink(t, "security key")
 
 	for _, test := range []struct {
 		path, body string
@@ -405,6 +410,10 @@ func TestRefusedPasskeys(t *testing.T) {
 		{
 			signInPath, string(stranger.sign(t, web.postOptions(t, signInPath, ""))), http.StatusForbidden,
 			"This passkey was not accepted.", `refused a sign-in: "the passkey could not be verified: `,
+		},
+		{
+			enrolmentPath, string(withoutPIN.create(t, web.postOptions(t, enrolmentPath, token))), http.StatusForbidden,
+			"This passkey was not accepted.", "User verification required but flag not set by authenticator",
 		},
 		{signInPath, "a\nb", http.StatusForbidden, "This passkey was not accepted.", `refused a sign-in: "`},
 		{enrolmentPath, "{}", http.StatusForbidden, "This passkey was not accepted.", `refused an enrolment: "`},
