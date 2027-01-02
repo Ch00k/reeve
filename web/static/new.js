@@ -4,13 +4,13 @@ const noMatch = document.querySelector('.none');
 const answer = document.querySelector('#answer');
 
 const showMatches = () => {
-  const text = filter.value.trim().toLowerCase();
+  const text = filter.value.trim().normalize().toLowerCase();
   for (const project of document.querySelectorAll('.project')) {
-    project.hidden = !project.querySelector('b').textContent.toLowerCase().includes(text);
+    project.hidden = !project.querySelector('b').textContent.normalize().toLowerCase().includes(text);
   }
   const directories = [...document.querySelectorAll('section')];
   for (const directory of directories) {
-    directory.hidden = text !== '' && !directory.querySelector('.project:not([hidden])');
+    directory.hidden = text !== '' && !directory.querySelector('.error, .project:not([hidden])');
   }
   const isEmpty = directories.length > 0 && directories.every(({ hidden }) => hidden);
   const note = isEmpty ? 'No project matches.' : '';

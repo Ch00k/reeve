@@ -131,7 +131,8 @@ func (s projectSession) projects() ([]string, error) {
 	for _, entry := range entries {
 		name := entry.Name()
 		path := filepath.Join(s.directory, name)
-		info, err := os.Stat(path)
+		// With the dot, this also fails for a directory that the user can't enter.
+		info, err := os.Stat(path + "/.")
 		if strings.HasPrefix(name, ".") || err != nil || !info.IsDir() {
 			continue
 		}

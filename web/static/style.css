@@ -398,7 +398,6 @@ i {
 
 .ses b,
 .win .nm,
-.project b,
 .ag p,
 .sh :is(span, code) {
   overflow: hidden;
@@ -540,6 +539,7 @@ i {
 }
 
 .project .button {
+  scroll-margin-top: 36px;
   height: 32px;
   padding: 0 10px;
   line-height: 30px;

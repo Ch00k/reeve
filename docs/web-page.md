@@ -19,8 +19,8 @@ Code or Codex, with their state, title, the start of the last message and its ag
 time since anything last happened in the window. On top, the page shows how much of the 5-hour and the weekly limit of
 each agent is used.
 
-- Select a tmux session to fold it. It still shows how many agents it has, and how many of them wait or work. Without
-  an agent, it shows its number of windows. Your browser remembers which sessions are folded.
+- Select a tmux session to fold it. It still shows how many agents it has, and how many of them wait or work. Without an
+  agent, it shows its number of windows. Your browser remembers which sessions are folded.
 - Select a window to see its panes without an agent, with their command and directory.
 - Type in the filter to see only the windows with that text in their name or in the title of an agent.
 - If an agent waits for you, a button shows how many do. Select it to see only those agents.
@@ -114,8 +114,8 @@ the agent are off. To stop the agent meanwhile, cancel the recording first.
 - **If the page is hidden or the microphone is taken away**, for example by a call or a locked screen, the recording
   ends too. What was recorded until then is transcribed once you are back on the page.
 - **After an error**, the page keeps the recording. **Try again** sends it again, and **Discard** drops it.
-- **If your sign-in has expired**, sign in again in another tab, then select **Try again**. On an iPhone, a page
-  that you opened from the home screen has no other tab, so there the recording is lost.
+- **If your sign-in has expired**, sign in again in another tab, then select **Try again**. On an iPhone, a page that
+  you opened from the home screen has no other tab, so there the recording is lost.
 
 Reeve asks before you follow a link away from a recording. When you go back, reload or close the page, the browser can
 skip the question, as on iOS. The recording is only in the memory of the page, so it is lost then, or when iOS ends it.
@@ -124,7 +124,8 @@ skip the question, as on iOS. The recording is only in the memory of the page, s
 
 **New agent**, above the list of sessions, opens a page with your projects. These are the subdirectories of the
 directories that you [named with `-projects`](setup.md#name-your-projects-directories), also those behind links, but not
-the hidden ones. The ones that changed last come first. Type in the filter to find one by its name.
+the hidden ones. In each directory, the ones that changed last come first: those with a new file or directory in them,
+or with a commit. Type in the filter to find one by its name.
 
 **Start Claude** and **Start Codex** open a new tmux window in the directory of that project and start the agent there.
 Then its page opens. The window has the name of the project, and is in the session of its projects directory, such as
@@ -132,6 +133,7 @@ Then its page opens. The window has the name of the project, and is in the sessi
 
 - Reeve types the agent's command into the shell of the window. So aliases work, and so do tools that load a directory's
   environment at the prompt. [These are the commands](#start-and-close-agents).
+- If a startup file of your shell asks a question, for example with `read -n`, it can get the command as the answer.
 - If you ended the session meanwhile, Reeve makes it again.
 - If the shell isn't at its prompt within 10 seconds, or no agent shows within 5 seconds after that, the window stays.
   The page says so and leads to it.
@@ -140,7 +142,7 @@ Then its page opens. The window has the name of the project, and is in the sessi
 ### New projects
 
 Make the directory of a new project in one of your projects directories yourself, for example with `git clone`. Then
-reload the page. The project is on top of the list.
+reload the page. The project is the first one of that directory.
 
 ## Start and close agents
 

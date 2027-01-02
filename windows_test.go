@@ -229,6 +229,39 @@ func TestFailedStart(t *testing.T) {
 	}
 }
 
+// TestLostWindow types nothing once the window has closed, got another program or shares
+// its input, and the page doesn't lead to one that is gone.
+func TestLostWindow(t *testing.T) {
+	for title, test := range map[string]struct {
+		hook  string
+		shell string
+		want  refusal
+		leads bool
+	}{
+		"closed":             {"", "sleep 0.3; exit", windowLost, false},
+		"another program":    {"respawn-pane -k -t =reeve-work:parts 'exec cat'", "", windowLost, false},
+		"synchronised panes": {"set-option -w -t =reeve-work:parts synchronize-panes on", "", synchronizedPane, true},
+	} {
+		t.Run(title, func(t *testing.T) {
+			sessions := useProjects(t, "bash", nil, "parts")
+			useLoginShell(t, "bash", test.shell)
+			if test.hook != "" {
+				runTmux(t, "set-hook", "-g", "after-resize-window", test.hook)
+			}
+			logged := captureLog(t)
+
+			got := postStart(&snapshots{}, nil, sessions, "parts").Body.String()
+			if !strings.HasPrefix(got, `<p class="note">`+string(test.want)) ||
+				strings.Contains(got, "href") != test.leads {
+				t.Errorf("answer %s, want %s", got, test.want)
+			}
+			if logged.Len() > 0 {
+				t.Errorf("logged %q", logged)
+			}
+		})
+	}
+}
+
 // TestUnmarkedWindow closes a window that can't get its mark, and reports the error.
 func TestUnmarkedWindow(t *testing.T) {
 	startTmux(t, "-s", "other", "cat")
@@ -472,7 +505,7 @@ func TestNewAgentPage(t *testing.T) {
 	requireInOrder(
 		t, page, "<title>New agent</title>", "~/work</b>", `hx-post="/new"`, "<b>&lt;b&gt;parts</b>",
 		`name="session" value="reeve-work"`, `name="project" value="&lt;b&gt;parts"`,
-		`name="agent" value="codex">Start Codex</button></form>`,
+		`name="agent" value="codex" aria-label="Start Codex in &lt;b&gt;parts">Start Codex</button></form>`,
 		"~/empty</b>", "No projects found.", "~/gone</b>", "no such file or directory",
 	)
 	for _, text := range []string{"Start Claude", noAgents, temporarySession, "name your projects directories"} {

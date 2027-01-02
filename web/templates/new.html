@@ -14,9 +14,9 @@
 <h2 class="ses"><b>{{.Directory}}</b></h2>
 {{with .Error}}<p class="note error" role="alert">{{.}}</p>
 {{else}}{{with .Projects}}<div class="box"><div class="panes">
-{{range .}}<form class="project" method="post" action="/new" hx-post="/new" hx-target="#answer"><b>{{.}}</b>
+{{range $project := .}}<form class="project" method="post" action="/new" hx-post="/new" hx-target="#answer" hx-sync="this:drop"><b>{{.}}</b>
 <input type="hidden" name="session" value="{{$directory.Session}}"><input type="hidden" name="project" value="{{.}}">
-{{- range $.Starts}}<button class="button" type="submit" name="agent" value="{{.Agent}}">Start {{.Label}}</button>{{end}}</form>
+{{- range $.Starts}}<button class="button" type="submit" name="agent" value="{{.Agent}}" aria-label="Start {{.Label}} in {{$project}}">Start {{.Label}}</button>{{end}}</form>
 {{end}}</div></div>
 {{else}}<p class="note">No projects found.</p>
 {{end}}{{end}}</section>

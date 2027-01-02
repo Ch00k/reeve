@@ -264,13 +264,13 @@ func signInAddress(page string) string {
 	return signInPath + "?next=" + url.QueryEscape(next)
 }
 
-var panePagePath = regexp.MustCompile(`^/panes/[0-9]+$`)
+var returnPath = regexp.MustCompile(`^/(panes/[0-9]+|new)$`)
 
 // pageAddress returns the path of the page that an address leads to, or else that of
 // the start page. The address can come from anyone, so nothing else of it is used.
 func pageAddress(address string) string {
 	page, err := url.Parse(address)
-	if err != nil || !panePagePath.MatchString(page.Path) {
+	if err != nil || !returnPath.MatchString(page.Path) {
 		return "/"
 	}
 	if view := knownView(page.Query().Get("view")); view != "" {

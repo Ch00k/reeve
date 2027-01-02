@@ -27,6 +27,7 @@ var windowShellLimit = 10 * time.Second
 
 const (
 	shellNotReady refusal = "Nothing was started: the shell of the new window was not at its prompt within 10 seconds."
+	windowLost    refusal = "Nothing was started: the new window was closed or changed before the agent could start."
 	shellMoved    refusal = "Nothing was started: the shell of the new window is not in the directory of the project."
 )
 
@@ -85,12 +86,14 @@ func startInWindow(pane, directory string, size screenSize, agent, command strin
 	if err := fitWindow(pane, size); err != nil {
 		return err
 	}
-	opened, err := awaitWindowShell(pane)
-	if err != nil {
+	shell, err := awaitWindowShell(pane)
+	switch {
+	case err != nil:
 		return err
-	}
-	// tmux silently takes another directory if it can't open the one that it gets.
-	if !isSameDirectory(opened, directory) {
+	case shell.synchronized:
+		return synchronizedPane
+	case !isSameDirectory(shell.directory, directory):
+		// tmux silently takes another directory if it can't open the one that it gets.
 		return shellMoved
 	}
 	return typeCommand(pane, agent, command)
@@ -112,22 +115,26 @@ func fitWindow(pane string, size screenSize) error {
 	return err
 }
 
-// awaitWindowShell waits until the shell of a new window is at its prompt and returns
-// the directory that it is in. tmux knows that only once the shell runs, so it takes a
-// second look.
-func awaitWindowShell(pane string) (directory string, err error) {
+// awaitWindowShell waits until the shell of a new window is at its prompt. tmux knows
+// the directory of a shell only once that runs, so it takes a second look.
+func awaitWindowShell(pane string) (shell terminalPane, err error) {
 	wasIdle := false
 	for deadline := time.Now().Add(windowShellLimit); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		shell, err := livePane(pane)
-		if err != nil || !shell.isIdleShell() || shell.directory == "" {
+		shell, err = livePane(pane)
+		switch {
+		case err != nil || !shell.isIdleShell() && shell.mark != "":
 			continue
-		}
-		if wasIdle {
-			return shell.directory, nil
+		case shell.mark == "":
+			return terminalPane{}, windowLost
+		case wasIdle && shell.directory != "":
+			return shell, nil
 		}
 		wasIdle = true
 	}
-	return "", shellNotReady
+	if err == nil {
+		err = shellNotReady
+	}
+	return terminalPane{}, err
 }
 
 // isSameDirectory reports whether two paths lead to the same directory, also through

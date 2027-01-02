@@ -66,7 +66,7 @@ func newAgents(mux router, shared *snapshots, commands startCommands, projects *
 		} else {
 			log.Print(err)
 		}
-		if pane != "" {
+		if pane != "" && !errors.Is(err, windowLost) {
 			answer.Address = paneAddress(pane)
 		}
 		renderPage(w, http.StatusOK, "start-answer", answer)
