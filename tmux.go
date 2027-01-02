@@ -249,15 +249,17 @@ func pressKey(pane, key string) error {
 	return err
 }
 
-// typeLine types a text into the program in a pane and presses Enter, after it has
-// ended any tmux mode. At the end of an argument, tmux takes a semicolon for the
-// end of its own command.
-func typeLine(pane, text string) error {
+// typeLineOnClearScreen types a text into the program in a pane and presses Enter,
+// after it has ended any tmux mode and moved what the screen shows to the history.
+// It leaves the clearing to tmux, as not every shell has a key for it. At the end
+// of an argument, tmux takes a semicolon for the end of its own command.
+func typeLineOnClearScreen(pane, text string) error {
 	if line, ends := strings.CutSuffix(text, ";"); ends {
 		text = line + `\;`
 	}
 	_, err := tmuxOutput(
 		"copy-mode", "-q", "-t", pane, ";",
+		"send-keys", "-R", "-t", pane, ";",
 		"send-keys", "-t", pane, "-l", "--", text, ";",
 		"send-keys", "-t", pane, "Enter",
 	)

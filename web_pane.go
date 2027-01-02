@@ -103,7 +103,12 @@ type panePart struct {
 	// conversation, if it is known. An action on the agent sends both along.
 	Process   int
 	SessionID string
-	Waits     bool
+	// Activity says what the agent does, if it may be working.
+	Activity agentActivity
+	// OffersCancel is set if the Screen has something that Escape closes, and no
+	// Activity that it would stop.
+	OffersCancel bool
+	Waits        bool
 	// MayWait is set if Waits is not, but nothing told whether the agent waits.
 	MayWait bool
 	// IsCollapsed is set while a question of Codex shows only as a line above the
@@ -229,6 +234,7 @@ func newPanePart(s snapshot, number, view string) panePart {
 			part.View, part.OtherView = conversationView, paneViewAddress(pane.id, screenView)
 			part.Process, part.Closing = agent, newCloseQuestion(current, session)
 			part.MayWait = waits && !part.Waits
+			part.Activity = session.activity()
 			part.Messages, part.Error = conversation(session)
 			return part
 		}
@@ -244,13 +250,16 @@ func newPanePart(s snapshot, number, view string) panePart {
 			if captureErr == nil {
 				part.Question, _ = findOwnAnswer(current.foreground.name, screen)
 				digest, target := enterDigest(current.foreground.name, screen)
-				part.Digest, part.LacksPrompt = digest, target != promptTarget
+				part.Digest, part.LacksPrompt = digest, target == dialogTarget || target == unknownTarget
 				part.Waits = part.Waits || screen.asks(current.foreground.name)
 			}
 			part.MayWait = !part.Waits && (captureErr != nil || waits && part.LacksPrompt)
 			if part.Waits {
 				session.Status = "waiting"
 			}
+			part.Activity = session.activity()
+			part.OffersCancel = part.Activity.Text == "" &&
+				(part.Waits || captureErr == nil && !hasPlainPrompt(current.foreground.name, screen))
 			part.Closing = newCloseQuestion(current, session)
 			part.LacksThread = known && current.foreground.name == "codex" && len(threadsInTitle(pane.title)) == 0
 			switch {
@@ -280,17 +289,21 @@ func newPanePart(s snapshot, number, view string) panePart {
 	return part
 }
 
-// shownScreen returns the text of a screen for the page. A browser would follow the
-// characters that set the direction of a text, and show a command in another order
-// than the one in which it runs.
+// shownScreen returns the text of a screen for the page.
 func shownScreen(screen paneScreen) string {
-	text := strings.Map(func(r rune) rune {
+	return strings.TrimRight(withoutDirections(withoutBoxLines(screen.joined)), " \n")
+}
+
+// withoutDirections removes the characters that set the direction of a text. A
+// browser would follow them, and show a command in another order than the one in
+// which it runs.
+func withoutDirections(text string) string {
+	return strings.Map(func(r rune) rune {
 		if unicode.Is(unicode.Bidi_Control, r) {
 			return -1
 		}
 		return r
-	}, withoutBoxLines(screen.joined))
-	return strings.TrimRight(text, " \n")
+	}, text)
 }
 
 // newCloseQuestion says what ends with an agent. Its session is empty if it is not
@@ -299,6 +312,8 @@ func newCloseQuestion(pane terminalPane, session Session) closeQuestion {
 	var effects []string
 	switch session.Status {
 	case "idle":
+	case "shell":
+		effects = append(effects, "It still runs a command in the background.")
 	case "busy":
 		effects = append(effects, "It is still working.")
 	case "waiting":

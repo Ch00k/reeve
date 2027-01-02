@@ -15,10 +15,12 @@
 <button class="button" type="button" id="drop-recording"></button>
 <button class="button main" type="button" id="retry-recording" hidden>Try again</button>
 </div>
-{{end}}<div class="keys" id="keys">
+{{end}}<div class="activity"><span class="working"></span><span></span>
+<button class="button" type="button" hx-post="{{.Address}}/stop" hx-include="#process, #conversation" hx-target="#answer" hx-sync="this:drop">Stop</button></div>
+<div class="keys" id="keys">
 <button class="button move" type="button" aria-label="Up" hx-post="{{.Address}}/up" hx-include="#process, #conversation" hx-target="#answer" hx-sync="closest .keys:queue all">&uarr;</button>
 <button class="button move" type="button" aria-label="Down" hx-post="{{.Address}}/down" hx-include="#process, #conversation" hx-target="#answer" hx-sync="closest .keys:queue all">&darr;</button>
-{{template "stop" .}}
+<button class="button cancel" type="button" hx-post="{{.Address}}/stop" hx-include="#process, #conversation" hx-target="#answer" hx-sync="this:drop">Cancel</button>
 <button class="button main open" type="button" hx-post="{{.Address}}/open" hx-include="#process, #conversation" hx-target="#answer" hx-sync="closest .keys:drop">Open the question</button>
 <button class="button main enter" type="button" hx-post="{{.Address}}/enter" hx-include="#process, #conversation, #digest, #waits input" hx-target="#answer" hx-sync="closest .keys:drop">Enter</button>
 </div>
@@ -29,8 +31,7 @@
 </form>
 {{if .Voice}}<button class="button mic" id="mic" type="button" aria-label="Record a message" data-address="{{.Address}}/transcribe" hidden>
 <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1" width="5" height="8.5" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5V15"/><rect class="stop" x="3.5" y="3.5" width="9" height="9" rx="1"/></svg></button>
-{{end}}{{template "stop" .}}
-<button class="button main" type="submit" form="send">Send</button>
+{{end}}<button class="button main" type="submit" form="send">Send</button>
 <button class="button main" type="submit" form="send" name="insert" value="true">Insert</button>
 </div>
 {{with .Starts}}<div class="start">
@@ -45,8 +46,6 @@
 </dialog>
 </body>
 </html>
-
-{{define "stop"}}<button class="button" type="button" hx-post="{{.Address}}/stop" hx-include="#process, #conversation" hx-target="#answer" hx-sync="this:drop">Stop</button>{{end}}
 
 {{define "pane"}}
 {{- if .Missing}}<div class="shell"><h2>{{.Missing}}</h2>
@@ -76,7 +75,9 @@
 {{- else}}<div class="shell"><h2>{{.State}}</h2><code>{{.Directory}}</code></div>{{end}}</div>
 {{if .Process}}<input type="hidden" id="process" form="send" name="process" value="{{.Process}}"{{if .MayWait}} data-may-wait{{end}}>
 <input type="hidden" id="conversation" form="send" name="conversation" value="{{.SessionID}}">
-{{with .Digest}}<input type="hidden" id="digest" form="send" name="digest" value="{{.}}"{{if $.LacksPrompt}} data-lacks-prompt{{end}}>
+{{with .Activity}}{{if .Text}}<input type="hidden" id="activity" value="{{.Text}}"{{if not .IsKnown}} data-unknown{{end}}{{if .IsCommand}} data-command{{end}}>
+{{end}}{{end}}{{if .OffersCancel}}<input type="hidden" id="cancels">
+{{end}}{{with .Digest}}<input type="hidden" id="digest" form="send" name="digest" value="{{.}}"{{if $.LacksPrompt}} data-lacks-prompt{{end}}>
 {{end}}{{if .Waits}}<div id="waits"{{if .IsCollapsed}} data-collapsed{{end}}><input type="hidden" name="waits" value="true">
 {{- if eq .View "conversation"}}<div class="keys"><a class="button main" href="{{.OtherView}}">Answer</a></div>
 {{- else if .Question}}<input type="hidden" id="own-answer" form="send" name="question" value="{{.Question}}">{{end}}</div>
@@ -92,4 +93,4 @@
 <input type="hidden" id="directory" name="directory" value="{{.Directory}}">
 {{end}}{{end}}{{end}}
 
-{{define "answer"}}<p class="note"{{if .Arrived}} data-arrived{{end}}{{if .ShowsScreen}} data-shows-screen{{end}}{{if .PastesAnyway}} data-pastes-anyway{{end}}{{if .Started}} data-started{{end}}{{if .Closed}} data-closed{{end}}{{if not .Note}} hidden{{end}}>{{.Note}}</p>{{end}}
+{{define "answer"}}<p class="note"{{if .Arrived}} data-arrived{{end}}{{if .Sent}} data-sent{{end}}{{if .ShowsScreen}} data-shows-screen{{end}}{{if .PastesAnyway}} data-pastes-anyway{{end}}{{if .Started}} data-started{{end}}{{if .Closed}} data-closed{{end}}{{if not .Note}} hidden{{end}}>{{.Note}}</p>{{end}}

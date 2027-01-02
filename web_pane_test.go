@@ -121,7 +121,7 @@ func TestPanePage(t *testing.T) {
 // TestConversationPage shows the last messages of a matched agent: its replies as
 // Markdown, and what the user typed as it is. The screen takes their place on
 // request, and while the agent waits. New messages don't wait for the next
-// snapshot.
+// snapshot. Above the prompt box, the page says what the agent does while it works.
 func TestConversationPage(t *testing.T) {
 	pane := startTmux(t, "env", filepath.Join(installStandIns(t), "bin", "claude"))
 	claude := waitForAgent(t, pane, "claude", 0)
@@ -198,6 +198,22 @@ func TestConversationPage(t *testing.T) {
 		t.Errorf("an idle agent that may wait in %s", page)
 	}
 
+	list("busy")
+	for field, want := range map[string]string{
+		"description": `id="activity" value="Count &lt;parts&gt;">`,
+		"command":     `id="activity" value="Count &lt;parts&gt;" data-command>`,
+	} {
+		tool := assistantBlocks("2026-11-04T05:03:00Z", map[string]any{
+			"type": "tool_use", "id": "1", "name": "Bash", "input": map[string]any{field: "Count <parts>"},
+		})
+		writeSessionFile(t, transcript, strings.Join(append(slices.Clone(lines), record(t, tool)), "\n")+"\n")
+		expire(shared)
+		for _, view := range []string{"", "?view=screen"} {
+			requireInOrder(t, get(shared, "/panes/0/updates"+view).Body.String(), want)
+		}
+	}
+	say()
+
 	// The state is unknown while the list fails.
 	if err := os.Remove(a.list); err != nil {
 		t.Fatal(err)
@@ -206,9 +222,27 @@ func TestConversationPage(t *testing.T) {
 	requireView("/panes/0", "/panes/0/updates", "/panes/0?view=conversation", screen)
 	requireInOrder(t, get(shared, "/panes/0?view=conversation").Body.String(), mayWait)
 	requireInOrder(t, get(shared, "/panes/0?view=screen").Body.String(), mayWait)
+	requireInOrder(
+		t,
+		get(shared, "/panes/0/updates").Body.String(),
+		`id="activity" value="May be working" data-unknown>`,
+	)
 
-	list("waiting")
-	expire(shared)
+	for _, status := range []string{"idle", "waiting"} {
+		list(status)
+		expire(shared)
+		for _, view := range []string{conversationView, screenView} {
+			if page := get(
+				shared,
+				"/panes/0/updates?view="+view,
+			).Body.String(); strings.Contains(
+				page,
+				`id="activity"`,
+			) {
+				t.Errorf("an activity of an agent that is %s in %s", status, page)
+			}
+		}
+	}
 	requireView("/panes/0", "/panes/0/updates", "/panes/0?view=conversation", screen)
 	requireView("/panes/0?view=screen", "/panes/0/updates?view=screen", "/panes/0?view=conversation", screen)
 	requireView("/panes/0?view=conversation", "/panes/0/updates?view=conversation", "/panes/0?view=screen", talk)
@@ -346,6 +380,42 @@ func TestQuestionPage(t *testing.T) {
 			page := openPane(t, &snapshots{}, pane)
 			if got := strings.Contains(page, `<input type="hidden" name="waits" value="true">`); got != test.waits {
 				t.Errorf("waits: %t, want %t", got, test.waits)
+			}
+			if got := strings.Contains(page, `id="cancels"`); got != test.waits {
+				t.Errorf("offers Cancel: %t, want %t", got, test.waits)
+			}
+		})
+	}
+}
+
+// TestCancelPage offers Cancel for what Escape closes on the screen of an agent that
+// doesn't work, which is all but a prompt without completions. While the agent works,
+// Stop takes its place.
+func TestCancelPage(t *testing.T) {
+	line := strings.Repeat("─", 100)
+	// The box comes last, so that the cursor stays in it.
+	prompt := func(below string) string { return "\x1b[3H" + line + "\n" + below + "\x1b[H" + line + "\n❯ /hel" }
+	for title, test := range map[string]struct {
+		status string
+		screen string
+		offers bool
+	}{
+		"a prompt":               {"idle", prompt(""), false},
+		"completions":            {"idle", prompt(" ❯ /help   Show help"), true},
+		"a menu":                 {"idle", "Select a model", true},
+		"a menu while it works":  {"busy", "Select a model", false},
+		"a menu while it may":    {"unknown", "Select a model", false},
+		"a question in the list": {"waiting", prompt(""), true},
+	} {
+		t.Run(title, func(t *testing.T) {
+			pane := startTmux(t, "env", filepath.Join(installStandIns(t), "bin", "claude"))
+			claude := waitForAgent(t, pane, "claude", 0)
+			writeSessionFile(t, installAgents(t).list, claudeList(claude.pid, talk, test.status))
+			writeScreen(t, pane, strings.ReplaceAll(test.screen, "\n", "\r\n"))
+
+			page := get(&snapshots{}, "/panes/0?view=screen").Body.String()
+			if got := strings.Contains(page, `id="cancels"`); got != test.offers {
+				t.Errorf("offers Cancel: %t, want %t, in %s", got, test.offers, page)
 			}
 		})
 	}

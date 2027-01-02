@@ -29,9 +29,10 @@ The list is updated every 3 seconds while it is visible and no text in it is sel
 
 ## The page of a pane
 
-Open a pane to read the last 30 messages of its agent's conversation, or switch to the agent's screen. The screen shows
-by itself while the agent waits for your answer, and if Reeve doesn't know which conversation the pane shows. For Codex,
-Reeve needs the conversation's ID in the [terminal title](setup.md#terminal-title-of-codex).
+Open a pane to read the last 30 messages of its agent's conversation, or switch to the agent's screen. The screen is
+what the pane shows now, without tmux's history. It shows by itself while the agent waits for your answer, and if Reeve
+doesn't know which conversation the pane shows. For Codex, Reeve needs the conversation's ID in the
+[terminal title](setup.md#terminal-title-of-codex).
 
 Replies are rendered as Markdown. Images in them are links, and links to anything but web and mail addresses are plain
 text. The page is updated every second while it is visible and no text on it is selected. Tabs lead to the other panes
@@ -52,11 +53,18 @@ Below the conversation or the screen, you can write a prompt to the agent:
 - **Send** puts your text into the agent's prompt in tmux and presses Enter. An agent that is still working gets it as
   in the terminal: it queues the message or takes it into its work. If the prompt already had a text, such as one you
   started in the terminal, Send adds yours on a new line, and Enter sends both.
-- **Stop** presses Escape, which stops the agent's work or closes its dialog. The page then shows the screen.
+- **Stop** is there while the agent works, next to what it does. It presses Escape, which stops the agent's work. The
+  page then shows the screen.
+- **Cancel** is there on the screen if Stop is not, while the agent asks something, lists completions or shows no
+  prompt. It presses Escape too, which closes the question, the list or the dialog.
 - **Up**, **Down** and **Enter** are there on the screen. They press these keys, for example to
   [answer a question](#answer-questions).
 - **Paste anyway** appears if Send didn't recognise the prompt on the screen, for example while a subagent of Claude
   Code is open. It puts your text where the cursor is. Check the screen, then press Enter. It needs tmux 3.7 or later.
+
+Next to Stop, the page shows which file Claude Code reads or edits, or how it describes the command or the subagent that
+it runs. Of a command without a description, it shows the first line. This can be a few seconds late. In all other
+cases, and for Codex, the page says "Working". If Reeve can't tell whether the agent works, it says "May be working".
 
 Send presses Enter by itself only if the prompt was empty and shows your text within half a second. Otherwise the page
 shows the screen and tells you what to do.
@@ -67,7 +75,7 @@ text or a key, never the text.
 ## Answer questions
 
 While an agent waits for an answer, the prompt box is hidden. Answer on the screen with **Up**, **Down** and **Enter**,
-as in the terminal. These buttons come in addition:
+as in the terminal, or close the question with **Cancel**. These buttons come in addition:
 
 - **Answer**, below the conversation, leads to the screen.
 - **Insert** takes the place of Send when you select the row for an answer of your own: `Type something else` in Claude
@@ -78,9 +86,9 @@ as in the terminal. These buttons come in addition:
 Read the question before you press Enter. One that is longer than the pane is cut off on the page too, so you may see
 only the end of a long command.
 
-If Reeve doesn't recognise the row for your own answer, for example in a very narrow pane, there is no box. Stop then
-cancels the question, and you can send your answer as a prompt. A question of Codex can need a second Stop, as the first
-one only clears open notes or collapses the question.
+If Reeve doesn't recognise the row for your own answer, for example in a very narrow pane, there is no box. Cancel then
+closes the question, and you can send your answer as a prompt. A question of Codex can need a second Cancel, as the
+first one only clears open notes or collapses the question.
 
 An answer that you have not inserted stays with its question, and moves to the prompt box once the agent no longer
 waits.
@@ -113,9 +121,9 @@ skip the question, as on iOS. The recording is only in the memory of the page, s
 ## Start and close agents
 
 If the shell of a pane is idle, **Start Claude** and **Start Codex** start an agent in it. Reeve presses Ctrl-C to clear
-a half-typed line, waits for the prompt, then types the command and presses Enter. It types nothing if the shell is busy
-or in another directory than your page showed. Only shells that edit their command line count, such as bash, zsh and
-fish.
+a half-typed line, waits for the prompt, clears the screen, then types the command and presses Enter. What was on the
+screen stays in tmux's history. Reeve types nothing if the shell is busy or in another directory than your page showed.
+Only shells that edit their command line count, such as bash, zsh and fish.
 
 - A shell that waits in `read -e` or `read -n`, or in fish in any `read`, looks idle too. It loses that input.
 - If Ctrl-C doesn't interrupt in your shell (`stty intr`), a half-typed line stays, and the agent's command is added to
@@ -145,9 +153,9 @@ page says so. The browser drops the unsent text of a closed agent.
 ## When Reeve refuses
 
 Reeve checks where your text or Enter would go, and refuses if that is something else than the page showed. It says why
-on the page. **Up**, **Down** and **Stop** act on what the agent shows by then, even if that has changed since you
-looked. Reeve refuses them only if it sees that the pane has another agent or another conversation by now, or passes its
-input on to others (`synchronize-panes`).
+on the page. **Up**, **Down**, **Stop** and **Cancel** act on what the agent shows by then, even if that has changed
+since you looked. Reeve refuses them only if it sees that the pane has another agent or another conversation by now, or
+passes its input on to others (`synchronize-panes`).
 
 **Send** puts nothing into the pane in these cases:
 

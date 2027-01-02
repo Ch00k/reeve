@@ -52,6 +52,8 @@ flowchart TB
 - **The model, the effort, the context and the limits** of Codex are in its transcripts too. Claude Code gives the
   limits and the share of its context only to its status line, from which `reeve statusline` stores all four. Without
   that data, the model, the effort and the tokens in the context come from the transcript.
+- **What Claude Code does** is the first tool call without a result in its last message in the transcript. Codex has
+  none that says it in a few words.
 - **The screen** comes from `tmux capture-pane`. It is the only source for an open question, and shows only while an
   agent is in the foreground.
 - **The pane of a conversation** is found by the terminal of the process for Claude Code, and by the conversation's ID
@@ -68,8 +70,8 @@ The same key can send a prompt, approve a command or end a program, and the pane
 tap. Therefore:
 
 - The page sends along which process and which conversation it showed. Reeve checks both again right before it types. If
-  the page did not know the conversation, only the process counts. Up, Down and Stop also go through if Claude Code
-  can't say which conversation is open.
+  the page did not know the conversation, only the process counts. Up, Down, Stop and Cancel also go through if Claude
+  Code can't say which conversation is open.
 - Send and Insert put text only where Reeve recognises the agent's prompt or the row for an answer of your own. **Paste
   anyway** is the exception: it pastes at the cursor, without Enter, and only if the program there takes bracketed
   paste.

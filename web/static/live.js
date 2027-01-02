@@ -146,6 +146,45 @@ addEventListener('storage', ({ key }) => {
   fitText();
 });
 
+// Whether the pane still has the agent and the conversation of an action, which may
+// not have known the conversation yet.
+const isShown = (process, conversation) => live.querySelector('#process')?.value === process
+  && ['', live.querySelector('#conversation').value].includes(conversation);
+
+// The server can take a few seconds to see that the agent works on a prompt. Until
+// then, the page says so, as Stop is there too.
+const activity = document.querySelector('.activity');
+const unseenLimit = 4000;
+const nothingSent = { at: -Infinity };
+let sent = nothingSent;
+const hasDialog = () => Boolean(live.querySelector('#waits, #cancels'));
+const showActivity = () => {
+  const text = live.querySelector('#activity')?.value;
+  const wasSent = performance.now() - sent.at < unseenLimit
+    && isShown(sent.process, sent.conversation)
+    && !hasDialog();
+  activity.classList.toggle('sent', wasSent);
+  const shownText = activity.querySelector('.working + span');
+  const next = text ?? (wasSent ? 'Working' : '');
+  // Setting a text again would clear its selection.
+  if (shownText.textContent !== next) shownText.textContent = next;
+};
+// A dialog, or another agent or conversation, ends this for good. A conversation that
+// was not known yet can become known only once.
+const followSent = () => {
+  if (sent === nothingSent) return;
+  if (hasDialog() || !isShown(sent.process, sent.conversation)) sent = nothingSent;
+  else sent.conversation ||= live.querySelector('#conversation').value;
+};
+const showSent = (process, conversation) => {
+  sent = { at: performance.now(), process, conversation };
+  showActivity();
+  setTimeout(() => {
+    showActivity();
+    keepPlace();
+  }, unseenLimit);
+};
+
 const showView = (query) => {
   live.setAttribute('hx-get', live.getAttribute('hx-get').split('?')[0] + query);
   history.replaceState(null, '', location.pathname + query);
@@ -155,13 +194,15 @@ const showView = (query) => {
 // The second tap of a double tap can fall on a dialog that has just replaced the one
 // it was for, or on another button, which takes the place of Enter. So Enter waits
 // until what it acts on has shown for a moment, and the others after the prompt box
-// comes, goes or becomes that for an answer, or a question opens or collapses.
+// comes, goes or becomes that for an answer, a question opens or collapses, or Cancel
+// comes or goes.
 const enter = document.querySelector('.enter');
 const readFacts = () => ({
   digest: live.querySelector('#digest')?.value,
   box: [
     Boolean(live.querySelector('#waits')),
     Boolean(live.querySelector('[data-collapsed]')),
+    Boolean(live.querySelector('#cancels')),
     elements.question?.value,
   ].join(),
 });
@@ -210,7 +251,7 @@ enter.addEventListener('htmx:after:request', () => {
   enterSince = performance.now();
   atEnd = true;
 });
-for (const buttons of document.querySelectorAll('.send, .open, #keys [hx-post$="/stop"]')) {
+for (const buttons of document.querySelectorAll('.send, .open, [hx-post$="/stop"]')) {
   buttons.addEventListener('htmx:before:request', (event) => refuseEarly(
     event,
     boxSince,
@@ -248,9 +289,7 @@ closing.addEventListener('htmx:finally:request', () => {
 const followAgent = () => {
   if (!closing.open) return;
   const field = (name) => asked.querySelector(`[name="${name}"]`).value;
-  const isSame = live.querySelector('#process')?.value === field('process')
-    && ['', live.querySelector('#conversation').value].includes(field('conversation'));
-  if (isSame) askToClose();
+  if (isShown(field('process'), field('conversation'))) askToClose();
   else closing.close();
 };
 const dropClosed = (process, conversation) => {
@@ -288,14 +327,23 @@ document.addEventListener('htmx:after:swap', ({ target, detail }) => {
   if (target === live) {
     keepCurrentTab();
     markChanges();
+    followSent();
+    showActivity();
     showDraft();
     followAgent();
   } else {
-    const { body } = detail.ctx.request;
+    const { action, body } = detail.ctx.request;
     if (draftName(body.get('process'), body.get('conversation')) !== shown.draft) dropOffer();
     if (answer.querySelector('[data-arrived]')) dropDraft(body.get('text'));
+    if (answer.querySelector('[data-sent]')) showSent(body.get('process'), body.get('conversation'));
     if (answer.querySelector('[data-closed]')) dropClosed(body.get('process'), body.get('conversation'));
-    if (answer.querySelector('[data-shows-screen]')) showView('?view=screen');
+    if (answer.querySelector('[data-shows-screen]')) {
+      if (action.endsWith('/stop')) {
+        sent = nothingSent;
+        showActivity();
+      }
+      showView('?view=screen');
+    }
     if (answer.querySelector('[data-started], [data-closed]')) showView('');
   }
   fitText();
@@ -318,6 +366,7 @@ document.fonts.addEventListener('loadingdone', () => {
 });
 
 showCurrentTab();
+showActivity();
 showDraft();
 fitText();
 scrollToEnd();

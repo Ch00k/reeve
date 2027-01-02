@@ -45,7 +45,7 @@
 {{- if not .Matched}}No conversation found
 {{- else if eq .Status "waiting"}}Waiting{{with .WaitingFor}}: {{.}}{{end}}
 {{- else if eq .Status "busy"}}<span class="working"></span>Working
-{{- else if eq .Status "idle"}}Idle
+{{- else if or (eq .Status "idle") (eq .Status "shell")}}Idle
 {{- else}}Unknown{{end}}</span> <span class="age">{{.Age}}</span></div>
 {{if or .Title .Message}}<div class="about">{{with .Title}}<p class="title">{{.}}</p>{{end}}{{with .Message}}<p class="m">{{.}}</p>{{end}}</div>
 {{end}}</a>

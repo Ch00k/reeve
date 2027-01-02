@@ -513,7 +513,7 @@ func (a shownAgent) pressEnter(digest string, sawWaiting bool) error {
 	switch {
 	case current == "" || current != digest:
 		return screenChanged
-	case isWaiting && (target == promptTarget || target == unknownTarget && !sawWaiting):
+	case isWaiting && (target == promptTarget || target == completionTarget || target == unknownTarget && !sawWaiting):
 		return agentWaits
 	case a.pending.blocks(digest):
 		return noReaction
