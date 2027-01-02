@@ -34,7 +34,7 @@ const formatTime = (milliseconds) => {
 };
 const showVoice = () => {
   const stage = recording?.stage;
-  const buttons = document.querySelectorAll('.keys button, .send button:not(#mic), .start button, #close');
+  const buttons = document.querySelectorAll('.activity button, .keys button, .send button:not(#mic), .start button, #close');
   for (const button of buttons) button.disabled = Boolean(recording) || isOutdated;
   mic.disabled = recording ? stage !== 'recording' : requests.size > 0;
   mic.classList.toggle('on', stage === 'recording');

@@ -1225,8 +1225,9 @@ func TestActionsPage(t *testing.T) {
 			get(shared, "/panes/0"+view).Body.String(),
 			`id="process" form="send" name="process" value="`+process+`"`,
 			`id="conversation" form="send" name="conversation" value="`+talk+`"`,
+			`hx-post="/panes/0/stop"`, "Stop</button>",
+			`hx-post="/panes/0/stop"`, "Cancel</button>",
 			`method="post" action="/panes/0/prompt" hx-post="/panes/0/prompt"`,
-			`hx-post="/panes/0/stop"`,
 		)
 	}
 

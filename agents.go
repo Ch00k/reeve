@@ -126,7 +126,8 @@ func (s shownShell) interrupt() error {
 }
 
 // start types a command at the prompt of the shell and presses Enter, then waits
-// until an agent shows.
+// until an agent shows. The screen is cleared first, so that it doesn't show the
+// end of an earlier conversation above the new one.
 func (s shownShell) start(agent, command string) error {
 	if err := s.check(); err != nil {
 		return err
@@ -138,7 +139,7 @@ func (s shownShell) start(agent, command string) error {
 			return err
 		}
 	}
-	if err := typeLine(s.pane, command); err != nil {
+	if err := typeLineOnClearScreen(s.pane, command); err != nil {
 		return err
 	}
 

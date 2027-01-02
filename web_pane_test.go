@@ -121,7 +121,7 @@ func TestPanePage(t *testing.T) {
 // TestConversationPage shows the last messages of a matched agent: its replies as
 // Markdown, and what the user typed as it is. The screen takes their place on
 // request, and while the agent waits. New messages don't wait for the next
-// snapshot.
+// snapshot. Above the prompt box, the page says what the agent does while it works.
 func TestConversationPage(t *testing.T) {
 	pane := startTmux(t, "env", filepath.Join(installStandIns(t), "bin", "claude"))
 	claude := waitForAgent(t, pane, "claude", 0)
@@ -198,6 +198,19 @@ func TestConversationPage(t *testing.T) {
 		t.Errorf("an idle agent that may wait in %s", page)
 	}
 
+	list("busy")
+	tool := assistantBlocks("2026-11-04T05:03:00Z", map[string]any{
+		"type": "tool_use", "id": "1", "name": "Bash", "input": map[string]any{"description": "Count <parts>"},
+	})
+	writeSessionFile(t, transcript, strings.Join(append(lines, record(t, tool)), "\n")+"\n")
+	expire(shared)
+	for _, view := range []string{"", "?view=screen"} {
+		requireInOrder(
+			t, get(shared, "/panes/0/updates"+view).Body.String(), `id="activity" value="Count &lt;parts&gt;">`,
+		)
+	}
+	say()
+
 	// The state is unknown while the list fails.
 	if err := os.Remove(a.list); err != nil {
 		t.Fatal(err)
@@ -206,9 +219,27 @@ func TestConversationPage(t *testing.T) {
 	requireView("/panes/0", "/panes/0/updates", "/panes/0?view=conversation", screen)
 	requireInOrder(t, get(shared, "/panes/0?view=conversation").Body.String(), mayWait)
 	requireInOrder(t, get(shared, "/panes/0?view=screen").Body.String(), mayWait)
+	requireInOrder(
+		t,
+		get(shared, "/panes/0/updates").Body.String(),
+		`id="activity" value="May be working" data-unknown>`,
+	)
 
-	list("waiting")
-	expire(shared)
+	for _, status := range []string{"idle", "waiting"} {
+		list(status)
+		expire(shared)
+		for _, view := range []string{conversationView, screenView} {
+			if page := get(
+				shared,
+				"/panes/0/updates?view="+view,
+			).Body.String(); strings.Contains(
+				page,
+				`id="activity"`,
+			) {
+				t.Errorf("an activity of an agent that is %s in %s", status, page)
+			}
+		}
+	}
 	requireView("/panes/0", "/panes/0/updates", "/panes/0?view=conversation", screen)
 	requireView("/panes/0?view=screen", "/panes/0/updates?view=screen", "/panes/0?view=conversation", screen)
 	requireView("/panes/0?view=conversation", "/panes/0/updates?view=conversation", "/panes/0?view=screen", talk)

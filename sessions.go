@@ -485,6 +485,7 @@ type transcriptRecord struct {
 	Timestamp   time.Time `json:"timestamp"`
 	Effort      string    `json:"effort"`
 	Message     struct {
+		ID      string          `json:"id"`
 		Role    string          `json:"role"`
 		Content json.RawMessage `json:"content"`
 		Model   string          `json:"model"`

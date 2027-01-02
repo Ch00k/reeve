@@ -71,7 +71,8 @@ func limitWaits(t *testing.T, limit time.Duration) {
 }
 
 // TestStartAgent starts an agent in each kind of shell, with the arguments that
-// its command has. A half-typed line goes first, also in copy mode.
+// its command has. A half-typed line goes first, also in copy mode. What the screen
+// showed before moves to the history.
 func TestStartAgent(t *testing.T) {
 	for _, command := range [][]string{
 		{"bash", "--norc", "--noprofile"},
@@ -89,6 +90,11 @@ func TestStartAgent(t *testing.T) {
 			t.Run(command[0]+" with "+title, func(t *testing.T) {
 				limitWaits(t, 10*time.Second)
 				shell := startShell(t, command...)
+				runTmux(t, "send-keys", "-t", shell.pane, "echo earlier talk", "Enter")
+				waitFor(t, "the earlier text", func() bool {
+					return strings.Contains(screenText(t, shell.pane), "\nearlier talk")
+				})
+				awaitShell(t, shell.pane)
 				prepare(t, shell)
 				logged := captureLog(t)
 
@@ -103,6 +109,23 @@ func TestStartAgent(t *testing.T) {
 				)
 				if strings.Count(screen, "option ") != 3 {
 					t.Errorf("more options in %s", screen)
+				}
+				if strings.Contains(screen, "earlier") {
+					t.Errorf("earlier text in %s", screen)
+				}
+				if history := runTmux(
+					t,
+					"capture-pane",
+					"-p",
+					"-S",
+					"-",
+					"-t",
+					shell.pane,
+				); !strings.Contains(
+					history,
+					"\nearlier talk",
+				) {
+					t.Errorf("no earlier text in the history %s", history)
 				}
 				if got := logged.String(); !strings.HasSuffix(got, "started codex in pane %0\n") ||
 					strings.Contains(got, "daemon") {

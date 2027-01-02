@@ -103,7 +103,11 @@ type panePart struct {
 	// conversation, if it is known. An action on the agent sends both along.
 	Process   int
 	SessionID string
-	Waits     bool
+	// Activity says what the agent does, if it may be working. IsActivityKnown is not
+	// set if nothing told whether it is.
+	Activity        string
+	IsActivityKnown bool
+	Waits           bool
 	// MayWait is set if Waits is not, but nothing told whether the agent waits.
 	MayWait bool
 	// IsCollapsed is set while a question of Codex shows only as a line above the
@@ -229,6 +233,7 @@ func newPanePart(s snapshot, number, view string) panePart {
 			part.View, part.OtherView = conversationView, paneViewAddress(pane.id, screenView)
 			part.Process, part.Closing = agent, newCloseQuestion(current, session)
 			part.MayWait = waits && !part.Waits
+			part.Activity, part.IsActivityKnown = session.activity()
 			part.Messages, part.Error = conversation(session)
 			return part
 		}
@@ -251,6 +256,7 @@ func newPanePart(s snapshot, number, view string) panePart {
 			if part.Waits {
 				session.Status = "waiting"
 			}
+			part.Activity, part.IsActivityKnown = session.activity()
 			part.Closing = newCloseQuestion(current, session)
 			part.LacksThread = known && current.foreground.name == "codex" && len(threadsInTitle(pane.title)) == 0
 			switch {

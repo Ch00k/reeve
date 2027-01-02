@@ -146,6 +146,11 @@ addEventListener('storage', ({ key }) => {
   fitText();
 });
 
+const showActivity = () => {
+  const text = live.querySelector('#activity')?.value;
+  if (text) document.querySelector('.activity .working + span').textContent = text;
+};
+
 const showView = (query) => {
   live.setAttribute('hx-get', live.getAttribute('hx-get').split('?')[0] + query);
   history.replaceState(null, '', location.pathname + query);
@@ -210,7 +215,7 @@ enter.addEventListener('htmx:after:request', () => {
   enterSince = performance.now();
   atEnd = true;
 });
-for (const buttons of document.querySelectorAll('.send, .open, #keys [hx-post$="/stop"]')) {
+for (const buttons of document.querySelectorAll('.send, .open, [hx-post$="/stop"]')) {
   buttons.addEventListener('htmx:before:request', (event) => refuseEarly(
     event,
     boxSince,
@@ -288,6 +293,7 @@ document.addEventListener('htmx:after:swap', ({ target, detail }) => {
   if (target === live) {
     keepCurrentTab();
     markChanges();
+    showActivity();
     showDraft();
     followAgent();
   } else {
@@ -318,6 +324,7 @@ document.fonts.addEventListener('loadingdone', () => {
 });
 
 showCurrentTab();
+showActivity();
 showDraft();
 fitText();
 scrollToEnd();
