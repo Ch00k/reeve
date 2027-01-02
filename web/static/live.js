@@ -262,8 +262,22 @@ const dropClosed = (process, conversation) => {
   drafts.forEach((draft) => localStorage.removeItem(draft));
   if (drafts.includes(shown.draft)) elements.text.value = '';
 };
+
+// An agent that starts or stops waiting or working changes the width of its tab, which
+// moves those after it.
+const showCurrentTab = () => document.querySelector('.tabs [aria-current]')?.scrollIntoView({ inline: 'center' });
+const readTabsWidth = () => document.querySelector('.tabs')?.scrollWidth;
+let tabsWidth = readTabsWidth();
+const keepCurrentTab = () => {
+  const width = readTabsWidth();
+  if (width !== tabsWidth) showCurrentTab();
+  tabsWidth = width;
+};
+addEventListener('resize', showCurrentTab);
+
 document.addEventListener('htmx:after:swap', ({ target, detail }) => {
   if (target === live) {
+    keepCurrentTab();
     markChanges();
     showDraft();
     followAgent();
@@ -288,8 +302,6 @@ const showFailure = ({ target }, failed) => {
 document.addEventListener('htmx:error', (event) => showFailure(event, true));
 document.addEventListener('htmx:after:request', (event) => showFailure(event, event.detail.ctx.response.status >= 400));
 
-const showCurrentTab = () => document.querySelector('.tabs [aria-current]')?.scrollIntoView({ inline: 'center' });
-addEventListener('resize', showCurrentTab);
 showCurrentTab();
 showDraft();
 fitText();

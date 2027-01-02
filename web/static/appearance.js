@@ -8,3 +8,9 @@ showTheme();
 addEventListener('storage', ({ key }) => {
   if (key === 'theme') showTheme();
 });
+
+// Safari on iOS zooms into a field with a text below 16px unless the page limits the
+// scale. Pinching still zooms there, but not in other browsers, so only iOS gets this.
+if (CSS.supports('-webkit-touch-callout', 'none')) {
+  document.querySelector('[name="viewport"]').content += ', maximum-scale=1';
+}

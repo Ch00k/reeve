@@ -166,6 +166,12 @@ pre {
   --used: var(--wait);
 }
 
+@media (forced-colors: active) {
+  .high + b {
+    outline: 1px solid;
+  }
+}
+
 /* A count or a tab of agents that wait */
 .w {
   padding: 1px 6px;
@@ -441,6 +447,11 @@ i {
 .ag[data-waiting] .h {
   background: var(--wait);
   color: var(--onwait);
+}
+
+.ag[data-waiting]:focus-visible .h {
+  outline: 2px solid var(--onwait);
+  outline-offset: -4px;
 }
 
 .ag .working {
@@ -988,9 +999,12 @@ dialog h2 {
   cursor: pointer;
 }
 
-.themes input {
-  position: absolute;
-  opacity: 0;
+/* Forced colours leave only the button to show the choice. */
+@media (forced-colors: none) {
+  .themes input {
+    position: absolute;
+    opacity: 0;
+  }
 }
 
 .themes label:has(:checked) {

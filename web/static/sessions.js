@@ -101,15 +101,20 @@ addEventListener('pagehide', () => {
 });
 
 const themes = document.querySelector('#themes');
-document.querySelector('.pick').addEventListener('click', () => {
-  const { theme } = document.documentElement.dataset;
-  const choice = themes.querySelector(`[value="${theme}"]`);
+const markTheme = () => {
+  const choice = themes.querySelector(`[value="${document.documentElement.dataset.theme}"]`);
   if (choice) choice.checked = true;
+};
+document.querySelector('.pick').addEventListener('click', () => {
+  markTheme();
   themes.showModal();
 });
+addEventListener('storage', ({ key }) => {
+  if (key === 'theme') markTheme();
+});
 themes.addEventListener('change', ({ target }) => {
+  document.documentElement.dataset.theme = target.value;
   localStorage.setItem('theme', target.value);
-  showTheme();
 });
 themes.addEventListener('click', ({ target }) => {
   if (target === themes) themes.close();

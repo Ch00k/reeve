@@ -69,6 +69,7 @@ func serveStatic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path.Ext(name) == ".woff2" {
+		w.Header().Set("Content-Type", "font/woff2")
 		w.Header().Set("Cache-Control", "max-age=604800") // a week
 	}
 	http.ServeFileFS(w, r, webFiles, name)

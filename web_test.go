@@ -142,7 +142,8 @@ func TestWebForeignOrigin(t *testing.T) {
 }
 
 // TestWebHeaders protects every answer, also a refusal and a missing page,
-// against caches, frames, and foreign or inline scripts.
+// against caches, frames, and foreign or inline scripts. Only the fonts may be in a
+// cache.
 func TestWebHeaders(t *testing.T) {
 	foreign := func(r *http.Request) { r.Host = "example.com" }
 	for _, w := range []*httptest.ResponseRecorder{
