@@ -8,6 +8,7 @@
 - [Send prompts and stop agents](#send-prompts-and-stop-agents)
 - [Answer questions](#answer-questions)
 - [Dictate](#dictate)
+- [New agents](#new-agents)
 - [Start and close agents](#start-and-close-agents)
 - [When Reeve refuses](#when-reeve-refuses)
 
@@ -23,6 +24,7 @@ each agent is used.
 - Select a window to see its panes without an agent, with their command and directory.
 - Type in the filter to see only the windows with that text in their name or in the title of an agent.
 - If an agent waits for you, a button shows how many do. Select it to see only those agents.
+- **New agent** leads to your projects, where you [start an agent](#new-agents).
 - The half-filled circle opens the themes: Flat, Light and Dark. Your browser remembers the theme.
 
 The list is updated every 3 seconds while it is visible and no text in it is selected.
@@ -117,6 +119,28 @@ the agent are off. To stop the agent meanwhile, cancel the recording first.
 
 Reeve asks before you follow a link away from a recording. When you go back, reload or close the page, the browser can
 skip the question, as on iOS. The recording is only in the memory of the page, so it is lost then, or when iOS ends it.
+
+## New agents
+
+**New agent**, above the list of sessions, opens a page with your projects. These are the subdirectories of the
+directories that you [named with `-projects`](setup.md#name-your-projects-directories), also those behind links, but not
+the hidden ones. The ones that changed last come first. Type in the filter to find one by its name.
+
+**Start Claude** and **Start Codex** open a new tmux window in the directory of that project and start the agent there.
+Then its page opens. The window has the name of the project, and is in the session of its projects directory, such as
+`reeve-personal`. It starts at the size of your browser, and takes the size of a terminal once you open it there.
+
+- Reeve types the agent's command into the shell of the window. So aliases work, and so do tools that load a directory's
+  environment at the prompt. [These are the commands](#start-and-close-agents).
+- If you ended the session meanwhile, Reeve makes it again.
+- If the shell isn't at its prompt within 10 seconds, or no agent shows within 5 seconds after that, the window stays.
+  The page says so and leads to it.
+- The agent can first ask whether you trust the directory. Answer it on its screen.
+
+### New projects
+
+Make the directory of a new project in one of your projects directories yourself, for example with `git clone`. Then
+reload the page. The project is on top of the list.
 
 ## Start and close agents
 

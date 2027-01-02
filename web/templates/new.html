@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{template "head" "New agent"}}
+<script src="/static/size.js" defer></script>
+<script src="/static/new.js" defer></script>
+</head>
+<body>
+<main class="app">
+<div class="top"><a class="back" href="/" aria-label="All sessions"></a><input type="search" id="filter" placeholder="Filter projects" aria-label="Filter projects" autocomplete="off"></div>
+<div class="scroll" tabindex="-1">
+{{with .Notice}}<p class="note">{{.}}</p>
+{{end}}{{range $directory := .Directories}}<section>
+<h2 class="ses"><b>{{.Directory}}</b></h2>
+{{with .Error}}<p class="note error" role="alert">{{.}}</p>
+{{else}}{{with .Projects}}<div class="box"><div class="panes">
+{{range .}}<form class="project" method="post" action="/new" hx-post="/new" hx-target="#answer"><b>{{.}}</b>
+<input type="hidden" name="session" value="{{$directory.Session}}"><input type="hidden" name="project" value="{{.}}">
+{{- range $.Starts}}<button class="button" type="submit" name="agent" value="{{.Agent}}">Start {{.Label}}</button>{{end}}</form>
+{{end}}</div></div>
+{{else}}<p class="note">No projects found.</p>
+{{end}}{{end}}</section>
+{{else}}<p class="note">To start agents here, <a href="https://github.com/Ch00k/reeve/blob/main/docs/setup.md#name-your-projects-directories" target="_blank">name your projects directories</a>.</p>
+{{end}}<p class="none" role="status"></p>
+</div>
+<div id="answer" role="status"></div>
+</main>
+</body>
+</html>
+
+{{define "start-answer"}}<p class="note">{{.Note}}{{with .Address}} <a href="{{.}}">Open the pane</a>{{end}}</p>{{end}}

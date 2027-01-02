@@ -67,6 +67,7 @@ func publicWeb(
 	address *url.URL,
 	shared *snapshots,
 	commands startCommands,
+	projects *projectSessions,
 	voice *transcriber,
 ) (http.Handler, error) {
 	site, err := newPasskeySite(address)
@@ -77,7 +78,7 @@ func publicWeb(
 	mux := http.NewServeMux()
 	guard.routeOpenPages(mux)
 	pages := http.NewServeMux()
-	routePages(pages, shared, commands, voice, true)
+	routePages(pages, shared, commands, projects, voice, true)
 	mux.Handle("/", guard.require(pages))
 	return protected(onlyAt(address, limitRequest(mux, voice != nil))), nil
 }

@@ -130,6 +130,9 @@ type tmuxPane struct {
 	inMode bool
 	// synchronized panes pass their input on to each other.
 	synchronized bool
+	// mark says what Reeve made the pane for, such as projectPane. It is "" for
+	// all other panes.
+	mark string
 }
 
 // paneFields describe a pane, its window and its session. The directory comes
@@ -139,6 +142,7 @@ var paneFields = []string{
 	"#{window_id}", "#{window_index}", "#{window_name}", "#{window_activity}",
 	"#{pane_id}", "#{pane_index}", "#{pane_title}",
 	"#{pane_tty}", "#{?pane_dead,,#{pane_pid}}", "#{pane_in_mode}", "#{pane_synchronized}",
+	"#{?" + markCounts + ",#{" + paneMark + "},}",
 	"#{pane_current_path}",
 }
 
@@ -207,7 +211,10 @@ func parseTmuxSessions(out, end string) ([]tmuxSession, error) {
 			pid:          number(fields[10]),
 			inMode:       number(fields[11]) > 0,
 			synchronized: number(fields[12]) > 0,
-			directory:    fields[13],
+			directory:    fields[14],
+		}
+		if mark := strings.SplitN(fields[13], " ", 3); len(mark) == 3 {
+			pane.mark = mark[2]
 		}
 		if errs != nil {
 			return nil, fmt.Errorf("unexpected pane from tmux: %w", errs)

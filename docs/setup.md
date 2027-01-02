@@ -88,7 +88,8 @@ reeve web -local -projects ~/projects/personal -projects ~/projects/work
 
 When Reeve starts, it makes a tmux session for each of them, here `reeve-personal` and `reeve-work`, and always
 `reeve-tmp` for temporary projects, in `/tmp`. Each has one window, which Reeve leaves to you. Sessions that it made
-earlier stay as they are.
+earlier stay as they are. On the page, **New agent** lists your projects and [starts agents](web-page.md#new-agents) in
+new windows of these sessions.
 
 - In the name of a session, Reeve replaces all characters but letters with their accents and vowel signs, digits, `-`
   and `_` by `_`. It doesn't start if two directories would get the same session.

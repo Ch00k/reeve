@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -91,6 +92,60 @@ func sessionName(directory string) string {
 		}
 		return '_'
 	}, filepath.Base(directory))
+}
+
+// configured returns the sessions for the projects directories of the user.
+func (s *projectSessions) configured() []projectSession {
+	return s.all[:len(s.all)-1]
+}
+
+// findProject returns the session of a projects directory, by its name, if it lists the
+// project. Otherwise it refuses.
+func (s *projectSessions) findProject(name, project string) (projectSession, error) {
+	for _, session := range s.configured() {
+		if session.name != name {
+			continue
+		}
+		projects, err := session.projects()
+		if err != nil {
+			return projectSession{}, err
+		}
+		if slices.Contains(projects, project) {
+			return session, nil
+		}
+	}
+	return projectSession{}, unknownProject
+}
+
+// projects lists the subdirectories of the session's directory, also those behind
+// links, without the hidden ones. Those that changed last come first. Git changes the
+// index of a repository for a commit or a checkout.
+func (s projectSession) projects() ([]string, error) {
+	entries, err := os.ReadDir(s.directory)
+	if err != nil {
+		return nil, err
+	}
+
+	var names []string
+	changed := make(map[string]time.Time)
+	for _, entry := range entries {
+		name := entry.Name()
+		path := filepath.Join(s.directory, name)
+		info, err := os.Stat(path)
+		if strings.HasPrefix(name, ".") || err != nil || !info.IsDir() {
+			continue
+		}
+		names = append(names, name)
+		changed[name] = info.ModTime()
+		if index, err := os.Stat(
+			filepath.Join(path, ".git", "index"),
+		); err == nil &&
+			index.ModTime().After(info.ModTime()) {
+			changed[name] = index.ModTime()
+		}
+	}
+	slices.SortStableFunc(names, func(a, b string) int { return changed[b].Compare(changed[a]) })
+	return names, nil
 }
 
 // ensureAll makes the sessions that don't exist. It logs what fails.

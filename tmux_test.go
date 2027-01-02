@@ -321,7 +321,7 @@ func TestNoTmuxServer(t *testing.T) {
 // TestParseTmuxSessionsRejectsMalformedOutput reports panes that lack fields
 // or their end, and wrong numbers.
 func TestParseTmuxSessionsRejectsMalformedOutput(t *testing.T) {
-	const pane = "$0\ts\t@0\t0\tw\t1700000000\t%0\t0\t\t/dev/tty\t1\t0\t0\t/tmp"
+	const pane = "$0\ts\t@0\t0\tw\t1700000000\t%0\t0\t\t/dev/tty\t1\t0\t0\t\t/tmp"
 	if sessions, err := parseTmuxSessions(pane+"END\n", "END"); err != nil || len(sessions) != 1 {
 		t.Fatalf("well-formed pane: %v, %v", sessions, err)
 	}

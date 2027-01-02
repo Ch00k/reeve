@@ -83,7 +83,7 @@ func readSnapshot(previous []Session) snapshot {
 		limits:     limits,
 		mayWait:    listed.err != nil,
 		err:        errors.Join(listed.err, limitsErr),
-		missing:    make(map[string]bool),
+		missing:    missingPrograms(),
 	}
 
 	for _, pane := range listed.panes {
@@ -93,13 +93,18 @@ func readSnapshot(previous []Session) snapshot {
 		}
 	}
 
-	for _, program := range []string{"tmux", "claude", "codex"} {
-		_, err := exec.LookPath(program)
-		s.missing[program] = errors.Is(err, exec.ErrNotFound)
-	}
-
 	s.readAt = time.Now()
 	return s
+}
+
+// missingPrograms returns which of tmux, claude and codex are not installed.
+func missingPrograms() map[string]bool {
+	missing := make(map[string]bool)
+	for _, program := range []string{"tmux", "claude", "codex"} {
+		_, err := exec.LookPath(program)
+		missing[program] = errors.Is(err, exec.ErrNotFound)
+	}
+	return missing
 }
 
 // snapshots gives all requests the same snapshot, read when one of them needs
@@ -118,4 +123,12 @@ func (s *snapshots) current() snapshot {
 		s.last = readSnapshot(s.last.sessions)
 	}
 	return s.last
+}
+
+// drop makes the next request read the state again, as after a change by Reeve itself.
+func (s *snapshots) drop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.last.readAt = time.Time{}
 }

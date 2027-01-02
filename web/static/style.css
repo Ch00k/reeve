@@ -194,6 +194,17 @@ pre {
   border-bottom: 1px solid var(--rule);
 }
 
+.top .back {
+  height: 32px;
+  margin: 0 -6px;
+}
+
+.top .button {
+  height: 32px;
+  padding: 0 10px;
+  line-height: 30px;
+}
+
 .top input {
   flex: 1;
   height: 32px;
@@ -379,13 +390,15 @@ i {
   color: var(--soft);
 }
 
-.win .nm {
+.win .nm,
+.project b {
   flex: 1;
   font-weight: 600;
 }
 
 .ses b,
 .win .nm,
+.project b,
 .ag p,
 .sh :is(span, code) {
   overflow: hidden;
@@ -504,6 +517,32 @@ i {
   padding: 28px 20px;
   color: var(--soft);
   text-align: center;
+}
+
+/* The page that starts agents in new windows */
+
+.ses > b {
+  display: block;
+  padding: 0 14px;
+  line-height: 34px;
+}
+
+.ses:has(> b) ~ .box {
+  padding-top: 6px;
+}
+
+.project {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 3px 3px 8px;
+  background: var(--bg);
+}
+
+.project .button {
+  height: 32px;
+  padding: 0 10px;
+  line-height: 30px;
 }
 
 /* The page of a pane */
@@ -1151,7 +1190,8 @@ dialog h2 {
 .button.htmx-request,
 .move.htmx-request ~ .enter,
 .start:has(.htmx-request) .button,
-.send:has(form.htmx-request) [form] {
+.send:has(form.htmx-request) [form],
+.scroll:has(.project.htmx-request) .button {
   opacity: 0.5;
 }
 

@@ -25,6 +25,9 @@ type router interface {
 	HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request))
 }
 
+// noAgents says that there is no program to start an agent with.
+const noAgents = "Neither Claude Code nor Codex was found in the PATH of this server."
+
 // sessionsPage is the start page. The browser replaces its Part while it is open.
 type sessionsPage struct {
 	Part       template.HTML
@@ -37,6 +40,7 @@ func routePages(
 	mux router,
 	shared *snapshots,
 	commands startCommands,
+	projects *projectSessions,
 	voice *transcriber,
 	canSignOut bool,
 ) {
@@ -63,6 +67,7 @@ func routePages(
 		}
 		renderUpdate(w, r, part.title(), "pane", part)
 	})
+	newAgents(mux, shared, commands, projects)
 	agentActions(mux, shared, commands)
 	if voice != nil {
 		mux.HandleFunc("POST /panes/{id}/transcribe", voice.serve)
@@ -196,7 +201,7 @@ func newSessionsPart(s snapshot) sessionsPart {
 	}
 	switch {
 	case s.missing["claude"] && s.missing["codex"]:
-		part.Notices = append(part.Notices, "Neither Claude Code nor Codex was found in the PATH of this server.")
+		part.Notices = append(part.Notices, noAgents)
 	case s.missing["claude"] && s.runsClaude():
 		part.Notices = append(part.Notices, "Claude Code was not found in the PATH of this server.")
 	}

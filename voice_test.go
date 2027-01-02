@@ -177,7 +177,7 @@ func TestVoiceIsOptional(t *testing.T) {
 		"off": {nil, 0, http.StatusNotFound},
 		"on":  {startOpenRouter(t).transcriber(maiModel), 3, http.StatusOK},
 	} {
-		web := localWeb(shared, nil, test.voice)
+		web := localWeb(shared, nil, nil, test.voice)
 		page := httptest.NewRecorder()
 		web.ServeHTTP(page, httptest.NewRequest("GET", "http://localhost/panes/0", nil))
 		marks := 0
@@ -200,7 +200,7 @@ func TestTranscribe(t *testing.T) {
 	for mediaType, format := range map[string]string{"audio/mp4;codecs=mp4a.40.2": "m4a", "audio/ogg; codecs=opus": "ogg"} {
 		logged := captureLog(t)
 		router := startOpenRouter(t)
-		web := localWeb(&snapshots{}, nil, router.transcriber(scribeModel))
+		web := localWeb(&snapshots{}, nil, nil, router.transcriber(scribeModel))
 		w := sendRecording(web, "/panes/7/transcribe?process=1", mediaType, "sound")
 		requireTranscription(t, w, http.StatusOK, "text", "Check the tmux pane.")
 
@@ -232,7 +232,7 @@ func TestTranscribeSilence(t *testing.T) {
 	router := startOpenRouter(t)
 	router.content = `{"text":""}`
 	w := sendRecording(
-		localWeb(&snapshots{}, nil, router.transcriber(maiModel)),
+		localWeb(&snapshots{}, nil, nil, router.transcriber(maiModel)),
 		"/panes/0/transcribe?process=1",
 		"audio/mp4",
 		"sound",
@@ -276,7 +276,7 @@ func TestTranscribeFailures(t *testing.T) {
 				// A busy computer still sends the request in this time.
 				transcriptionLimit = 2 * time.Second
 			}
-			web := localWeb(&snapshots{}, nil, router.transcriber(maiModel))
+			web := localWeb(&snapshots{}, nil, nil, router.transcriber(maiModel))
 			w := sendRecording(web, "/panes/0/transcribe?process=1", "audio/mp4", "sound")
 			requireTranscription(t, w, http.StatusBadGateway, "error", string(test.want))
 			// This waits for the end of a request that got no answer in time.
@@ -295,7 +295,7 @@ func TestTranscribeFailures(t *testing.T) {
 		logged := captureLog(t)
 		router := startOpenRouter(t)
 		router.Close()
-		web := localWeb(&snapshots{}, nil, router.transcriber(maiModel))
+		web := localWeb(&snapshots{}, nil, nil, router.transcriber(maiModel))
 		w := sendRecording(web, "/panes/0/transcribe?process=1", "audio/mp4", "sound")
 		requireTranscription(t, w, http.StatusBadGateway, "error", string(transcriptionFailed))
 		if !strings.Contains(logged.String(), "connection refused") || strings.Contains(logged.String(), testVoiceKey) {
@@ -318,7 +318,12 @@ func TestTranscribeFailures(t *testing.T) {
 		http.DefaultTransport = impatient
 
 		voice := &transcriber{address: "https://" + listener.Addr().String(), key: testVoiceKey, model: maiModel}
-		w := sendRecording(localWeb(&snapshots{}, nil, voice), "/panes/0/transcribe?process=1", "audio/mp4", "sound")
+		w := sendRecording(
+			localWeb(&snapshots{}, nil, nil, voice),
+			"/panes/0/transcribe?process=1",
+			"audio/mp4",
+			"sound",
+		)
 		requireTranscription(t, w, http.StatusBadGateway, "error", string(transcriptionLate))
 	})
 }
@@ -327,7 +332,7 @@ func TestTranscribeFailures(t *testing.T) {
 // request to OpenRouter.
 func TestTranscribeRefused(t *testing.T) {
 	router := startOpenRouter(t)
-	web := localWeb(&snapshots{}, nil, router.transcriber(maiModel))
+	web := localWeb(&snapshots{}, nil, nil, router.transcriber(maiModel))
 	const path = "/panes/0/transcribe"
 	for name, test := range map[string]struct {
 		target, mediaType, recording string
@@ -358,7 +363,7 @@ func startPublicVoice(t *testing.T, voice *transcriber) *testWeb {
 	t.Helper()
 	stateHome(t)
 	web := startPublicWeb(t, "https://agents.example.com")
-	handler, err := publicWeb(web.address, &snapshots{}, nil, voice)
+	handler, err := publicWeb(web.address, &snapshots{}, nil, nil, voice)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +437,7 @@ func TestRecordingTime(t *testing.T) {
 	router := startOpenRouter(t)
 	router.delay = 3 * serverLimit
 
-	server := httptest.NewUnstartedServer(localWeb(&snapshots{}, nil, router.transcriber(maiModel)))
+	server := httptest.NewUnstartedServer(localWeb(&snapshots{}, nil, nil, router.transcriber(maiModel)))
 	server.Config.ReadTimeout, server.Config.WriteTimeout = serverLimit, serverLimit
 	server.Start()
 	t.Cleanup(server.Close)
@@ -483,7 +488,7 @@ func TestHintsOfPane(t *testing.T) {
 	process := waitForAgent(t, pane, "claude", 0).pid
 	logged := captureLog(t)
 	router := startOpenRouter(t)
-	web := localWeb(&snapshots{}, nil, router.transcriber(maiModel))
+	web := localWeb(&snapshots{}, nil, nil, router.transcriber(maiModel))
 	send := func(process int) any {
 		t.Helper()
 		path := fmt.Sprintf("%s/transcribe?process=%d", paneAddress(pane), process)
