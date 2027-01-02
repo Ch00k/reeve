@@ -146,9 +146,27 @@ addEventListener('storage', ({ key }) => {
   fitText();
 });
 
+// The server can take a few seconds to see that the agent works on a prompt. Until
+// then, the page says so, as Stop is there too.
+const activity = document.querySelector('.activity');
+const unseenLimit = 4000;
+let sentAt = -Infinity;
 const showActivity = () => {
   const text = live.querySelector('#activity')?.value;
-  if (text) document.querySelector('.activity .working + span').textContent = text;
+  const wasSent = performance.now() - sentAt < unseenLimit && !live.querySelector('#waits');
+  activity.classList.toggle('sent', wasSent);
+  const shownText = activity.querySelector('.working + span');
+  const next = text ?? (wasSent ? 'Working' : '');
+  // Setting a text again would clear its selection.
+  if (shownText.textContent !== next) shownText.textContent = next;
+};
+const showSent = () => {
+  sentAt = performance.now();
+  showActivity();
+  setTimeout(() => {
+    showActivity();
+    keepPlace();
+  }, unseenLimit);
 };
 
 const showView = (query) => {
@@ -160,13 +178,15 @@ const showView = (query) => {
 // The second tap of a double tap can fall on a dialog that has just replaced the one
 // it was for, or on another button, which takes the place of Enter. So Enter waits
 // until what it acts on has shown for a moment, and the others after the prompt box
-// comes, goes or becomes that for an answer, or a question opens or collapses.
+// comes, goes or becomes that for an answer, a question opens or collapses, or Cancel
+// comes or goes.
 const enter = document.querySelector('.enter');
 const readFacts = () => ({
   digest: live.querySelector('#digest')?.value,
   box: [
     Boolean(live.querySelector('#waits')),
     Boolean(live.querySelector('[data-collapsed]')),
+    Boolean(live.querySelector('#cancels')),
     elements.question?.value,
   ].join(),
 });
@@ -300,6 +320,7 @@ document.addEventListener('htmx:after:swap', ({ target, detail }) => {
     const { body } = detail.ctx.request;
     if (draftName(body.get('process'), body.get('conversation')) !== shown.draft) dropOffer();
     if (answer.querySelector('[data-arrived]')) dropDraft(body.get('text'));
+    if (answer.querySelector('[data-arrived]:not([data-shows-screen])')) showSent();
     if (answer.querySelector('[data-closed]')) dropClosed(body.get('process'), body.get('conversation'));
     if (answer.querySelector('[data-shows-screen]')) showView('?view=screen');
     if (answer.querySelector('[data-started], [data-closed]')) showView('');

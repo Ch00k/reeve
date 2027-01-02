@@ -55,16 +55,16 @@ Below the conversation or the screen, you can write a prompt to the agent:
   started in the terminal, Send adds yours on a new line, and Enter sends both.
 - **Stop** is there while the agent works, next to what it does. It presses Escape, which stops the agent's work. The
   page then shows the screen.
-- **Cancel** is there on the screen while the agent asks something or shows no prompt. It presses Escape too, which
-  closes a question or a dialog.
+- **Cancel** is there on the screen if Stop is not, while the agent asks something, lists completions or shows no
+  prompt. It presses Escape too, which closes the question, the list or the dialog.
 - **Up**, **Down** and **Enter** are there on the screen. They press these keys, for example to
   [answer a question](#answer-questions).
 - **Paste anyway** appears if Send didn't recognise the prompt on the screen, for example while a subagent of Claude
   Code is open. It puts your text where the cursor is. Check the screen, then press Enter. It needs tmux 3.7 or later.
 
 Next to Stop, the page shows which file Claude Code reads or edits, or how it describes the command or the subagent that
-it runs. A command without a description is shown itself. This can be a few seconds late. In all other cases, and for
-Codex, the page says "Working". If Reeve can't tell whether the agent works, it says "May be working".
+it runs. Of a command without a description, it shows the first line. This can be a few seconds late. In all other
+cases, and for Codex, the page says "Working". If Reeve can't tell whether the agent works, it says "May be working".
 
 Send presses Enter by itself only if the prompt was empty and shows your text within half a second. Otherwise the page
 shows the screen and tells you what to do.

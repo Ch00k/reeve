@@ -819,8 +819,7 @@ i {
 }
 
 /* What the agent does, the keys for its screen, and the prompt box. While the agent waits,
-   the box is there only for an answer of the user's own. Cancel is there for a question,
-   and for a screen without a prompt unless Stop is there, which presses the same key. */
+   the box is there only for an answer of the user's own. */
 
 .app:not(:has(#process)) .send,
 .app:has(#waits):not(:has(#own-answer)) .send,
@@ -829,9 +828,8 @@ i {
 .app:not(:has([data-pastes-anyway])) .anyway,
 .app:not(:has([data-lacks-prompt])) .anyway,
 .app:not(:has(#screen)) #keys,
-.app:not(:has(#waits, [data-lacks-prompt])) .cancel,
-.app:has(#activity) .cancel,
-.app:not(:has(#activity)) .activity,
+.app:not(:has(#cancels)) .cancel,
+.app:not(:has(#activity)) .activity:not(.sent),
 .app:has([data-unknown]) .activity .working,
 .app:has([data-collapsed]) #keys :is(.move, .enter),
 .app:not(:has([data-collapsed])) .open,
@@ -895,7 +893,7 @@ i {
 }
 
 .app:has(#screen) .send,
-.app:has(#activity) :is(#keys, .send) {
+.app:has(#activity, .sent) :is(#keys, .send) {
   border-top: 0;
 }
 

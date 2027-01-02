@@ -107,7 +107,10 @@ type panePart struct {
 	// set if nothing told whether it is.
 	Activity        string
 	IsActivityKnown bool
-	Waits           bool
+	// OffersCancel is set if the Screen has something that Escape closes, and no
+	// Activity that it would stop.
+	OffersCancel bool
+	Waits        bool
 	// MayWait is set if Waits is not, but nothing told whether the agent waits.
 	MayWait bool
 	// IsCollapsed is set while a question of Codex shows only as a line above the
@@ -257,6 +260,8 @@ func newPanePart(s snapshot, number, view string) panePart {
 				session.Status = "waiting"
 			}
 			part.Activity, part.IsActivityKnown = session.activity()
+			part.OffersCancel = part.Activity == "" &&
+				(part.Waits || captureErr == nil && !hasPlainPrompt(current.foreground.name, screen))
 			part.Closing = newCloseQuestion(current, session)
 			part.LacksThread = known && current.foreground.name == "codex" && len(threadsInTitle(pane.title)) == 0
 			switch {
@@ -286,17 +291,21 @@ func newPanePart(s snapshot, number, view string) panePart {
 	return part
 }
 
-// shownScreen returns the text of a screen for the page. A browser would follow the
-// characters that set the direction of a text, and show a command in another order
-// than the one in which it runs.
+// shownScreen returns the text of a screen for the page.
 func shownScreen(screen paneScreen) string {
-	text := strings.Map(func(r rune) rune {
+	return strings.TrimRight(withoutDirections(withoutBoxLines(screen.joined)), " \n")
+}
+
+// withoutDirections removes the characters that set the direction of a text. A
+// browser would follow them, and show a command in another order than the one in
+// which it runs.
+func withoutDirections(text string) string {
+	return strings.Map(func(r rune) rune {
 		if unicode.Is(unicode.Bidi_Control, r) {
 			return -1
 		}
 		return r
-	}, withoutBoxLines(screen.joined))
-	return strings.TrimRight(text, " \n")
+	}, text)
 }
 
 // newCloseQuestion says what ends with an agent. Its session is empty if it is not

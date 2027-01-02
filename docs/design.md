@@ -52,8 +52,8 @@ flowchart TB
 - **The model, the effort, the context and the limits** of Codex are in its transcripts too. Claude Code gives the
   limits and the share of its context only to its status line, from which `reeve statusline` stores all four. Without
   that data, the model, the effort and the tokens in the context come from the transcript.
-- **What Claude Code does** is its last tool call without a result in the transcript. Codex has none that says it in a
-  few words.
+- **What Claude Code does** is the first tool call without a result in its last message in the transcript. Codex has
+  none that says it in a few words.
 - **The screen** comes from `tmux capture-pane`. It is the only source for an open question, and shows only while an
   agent is in the foreground.
 - **The pane of a conversation** is found by the terminal of the process for Claude Code, and by the conversation's ID

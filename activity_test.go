@@ -21,6 +21,8 @@ func TestActivity(t *testing.T) {
 	}
 	sidechain := userText("Look around", at)
 	sidechain["isSidechain"] = true
+	meta := userText("Loaded", at)
+	meta["isMeta"] = true
 
 	test := map[string]any{"command": "make test", "description": "Run tests"}
 	read := map[string]any{"file_path": "/src/parts.go"}
@@ -49,10 +51,20 @@ func TestActivity(t *testing.T) {
 			"busy", []string{call("m1", "1", "Bash", test), call("m2", "2", "Read", read), result("2")}, "Working",
 		},
 		"a tool before a prompt": {"busy", []string{call("m1", "1", "Bash", test), prompt}, "Working"},
-		"a subagent's record":    {"busy", []string{call("m1", "1", "Bash", test), record(t, sidechain)}, "Run tests"},
-		"an idle agent":          {"idle", []string{call("m1", "1", "Bash", test)}, ""},
-		"a waiting agent":        {"waiting", []string{call("m1", "1", "Bash", test)}, ""},
-		"an unknown state":       {"unknown", []string{call("m1", "1", "Bash", test)}, "May be working"},
+		"a tool before a command": {
+			"busy", []string{call("m1", "1", "Bash", test), record(t, userText("<command-name>/compact</command-name>", at))}, "Working",
+		},
+		"an interrupted tool": {
+			"busy", []string{call("m1", "1", "Bash", test), record(t, userText(interruptNotices[0], at))}, "Working",
+		},
+		"a record of Claude Code": {"busy", []string{call("m1", "1", "Bash", test), record(t, meta)}, "Run tests"},
+		"characters that set the direction": {
+			"busy", []string{call("m1", "1", "Bash", map[string]any{"command": "rm \u202eparts\u2069"})}, "rm parts",
+		},
+		"a subagent's record": {"busy", []string{call("m1", "1", "Bash", test), record(t, sidechain)}, "Run tests"},
+		"an idle agent":       {"idle", []string{call("m1", "1", "Bash", test)}, ""},
+		"a waiting agent":     {"waiting", []string{call("m1", "1", "Bash", test)}, ""},
+		"an unknown state":    {"unknown", []string{call("m1", "1", "Bash", test)}, "May be working"},
 	} {
 		t.Run(title, func(t *testing.T) {
 			session := Session{Status: test.status, Transcript: writeTranscript(t, test.lines...)}

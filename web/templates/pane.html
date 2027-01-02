@@ -76,6 +76,7 @@
 {{if .Process}}<input type="hidden" id="process" form="send" name="process" value="{{.Process}}"{{if .MayWait}} data-may-wait{{end}}>
 <input type="hidden" id="conversation" form="send" name="conversation" value="{{.SessionID}}">
 {{with .Activity}}<input type="hidden" id="activity" value="{{.}}"{{if not $.IsActivityKnown}} data-unknown{{end}}>
+{{end}}{{if .OffersCancel}}<input type="hidden" id="cancels">
 {{end}}{{with .Digest}}<input type="hidden" id="digest" form="send" name="digest" value="{{.}}"{{if $.LacksPrompt}} data-lacks-prompt{{end}}>
 {{end}}{{if .Waits}}<div id="waits"{{if .IsCollapsed}} data-collapsed{{end}}><input type="hidden" name="waits" value="true">
 {{- if eq .View "conversation"}}<div class="keys"><a class="button main" href="{{.OtherView}}">Answer</a></div>

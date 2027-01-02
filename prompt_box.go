@@ -278,6 +278,13 @@ func (s paneScreen) endsWith(text string) bool {
 	return isPlaceholder || strings.HasSuffix(shown, compactText(lines[len(lines)-1]))
 }
 
+// hasPlainPrompt reports whether a screen has the prompt of an agent, without a list
+// of completions.
+func hasPlainPrompt(agent string, screen paneScreen) bool {
+	box, found := findPrompt(agent, screen)
+	return found && !box.completes
+}
+
 // enterTarget is what Enter acts on in a screen.
 type enterTarget string
 

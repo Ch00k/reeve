@@ -31,7 +31,7 @@ func (s Session) activity() (text string, isKnown bool) {
 			return "Working", true
 		}
 		tool, _ := runningTool(s.Transcript)
-		return cmp.Or(tool.describe(), "Working"), true
+		return cmp.Or(withoutDirections(tool.describe()), "Working"), true
 	}
 	return "May be working", false
 }
@@ -47,7 +47,9 @@ func runningTool(path string) (toolBlock, error) {
 		if !ok || record.IsSidechain {
 			return false
 		}
-		if _, isText := record.message(); isText && record.Type == "user" {
+		// A turn starts with a text, such as a prompt or a command, and an interrupt ends
+		// it. While a tool runs, Claude Code adds only records that are marked as its own.
+		if record.Type == "user" && !record.IsMeta && contentText(record.Message.Content) != "" {
 			return true
 		}
 		if record.Type == "assistant" {

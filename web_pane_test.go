@@ -378,6 +378,42 @@ func TestQuestionPage(t *testing.T) {
 			if got := strings.Contains(page, `<input type="hidden" name="waits" value="true">`); got != test.waits {
 				t.Errorf("waits: %t, want %t", got, test.waits)
 			}
+			if got := strings.Contains(page, `id="cancels"`); got != test.waits {
+				t.Errorf("offers Cancel: %t, want %t", got, test.waits)
+			}
+		})
+	}
+}
+
+// TestCancelPage offers Cancel for what Escape closes on the screen of an agent that
+// doesn't work, which is all but a prompt without completions. While the agent works,
+// Stop takes its place.
+func TestCancelPage(t *testing.T) {
+	line := strings.Repeat("─", 100)
+	// The box comes last, so that the cursor stays in it.
+	prompt := func(below string) string { return "\x1b[3H" + line + "\n" + below + "\x1b[H" + line + "\n❯ /hel" }
+	for title, test := range map[string]struct {
+		status string
+		screen string
+		offers bool
+	}{
+		"a prompt":               {"idle", prompt(""), false},
+		"completions":            {"idle", prompt(" ❯ /help   Show help"), true},
+		"a menu":                 {"idle", "Select a model", true},
+		"a menu while it works":  {"busy", "Select a model", false},
+		"a menu while it may":    {"unknown", "Select a model", false},
+		"a question in the list": {"waiting", prompt(""), true},
+	} {
+		t.Run(title, func(t *testing.T) {
+			pane := startTmux(t, "env", filepath.Join(installStandIns(t), "bin", "claude"))
+			claude := waitForAgent(t, pane, "claude", 0)
+			writeSessionFile(t, installAgents(t).list, claudeList(claude.pid, talk, test.status))
+			writeScreen(t, pane, strings.ReplaceAll(test.screen, "\n", "\r\n"))
+
+			page := get(&snapshots{}, "/panes/0?view=screen").Body.String()
+			if got := strings.Contains(page, `id="cancels"`); got != test.offers {
+				t.Errorf("offers Cancel: %t, want %t, in %s", got, test.offers, page)
+			}
 		})
 	}
 }
