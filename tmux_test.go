@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"net"
 	"os"
 	"os/exec"
@@ -24,29 +23,54 @@ func requireProgram(t *testing.T, name string) {
 	}
 }
 
-// startTmux gives the test a tmux server of its own, with one session that
-// runs command, and returns the id of its pane.
-func startTmux(t *testing.T, command ...string) string {
+// isolateTmux gives the test a socket directory and a home directory of its own,
+// and ends the tmux server that it starts there.
+func isolateTmux(t *testing.T) {
 	t.Helper()
 	requireProgram(t, "tmux")
 
-	dir, err := shortTempDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("TMUX_TMPDIR", dir)
-	t.Setenv("SHELL", "/bin/sh")
-	// The shells of the tests leave the user's history and settings alone.
+	// The shells of the tests leave the user's history and settings alone. The home
+	// directory comes first, so that it is deleted after the server has ended.
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TMUX_TMPDIR", makeSocketDirectory(t))
+	t.Setenv("SHELL", "/bin/sh")
 	t.Setenv("HISTFILE", "")
 	t.Setenv("INPUTRC", "/dev/null")
 	for _, name := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"} {
 		t.Setenv(name, "")
 	}
+}
+
+// makeSocketDirectory creates a directory for the socket of a tmux server, which ends
+// with the test. Its shells end too before the test goes on, as one that still starts
+// can write to the home directory.
+func makeSocketDirectory(t *testing.T) string {
+	t.Helper()
+	dir, err := shortTempDir()
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
-		_ = tmuxCommand(context.Background(), "kill-server").Run()
+		environment := append(os.Environ(), "TMUX_TMPDIR="+dir)
+		panes, _ := tmuxRun("", environment, "list-panes", "-a", "-F", "#{pane_pid}")
+		_, _ = tmuxRun("", environment, "kill-server")
 		_ = os.RemoveAll(dir)
+		for field := range strings.FieldsSeq(panes) {
+			pid, err := strconv.Atoi(field)
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "the end of the shell "+field, func() bool { return !processExists(pid) })
+		}
 	})
+	return dir
+}
+
+// startTmux gives the test a tmux server of its own, with one session that
+// runs command, and returns the id of its pane.
+func startTmux(t *testing.T, command ...string) string {
+	t.Helper()
+	isolateTmux(t)
 
 	return runTmux(t, append([]string{
 		"-f", "/dev/null", "new-session", "-d", "-x", "100", "-y", "30", "-P", "-F", "#{pane_id}",

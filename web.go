@@ -46,6 +46,8 @@ func serveWeb(args []string) error {
 	}
 
 	logPrograms()
+	// A startup file of the login shell that hangs doesn't keep the page waiting.
+	go settings.projects.ensureAll()
 	if settings.voice != nil {
 		log.Printf("recordings go to %s on OpenRouter", settings.voice.model)
 	}
@@ -68,7 +70,8 @@ type webSettings struct {
 	public   *url.URL
 	commands startCommands
 	// voice is nil if recordings are off.
-	voice *transcriber
+	voice    *transcriber
+	projects *projectSessions
 }
 
 func parseWebSettings(args []string) (webSettings, error) {
@@ -82,6 +85,12 @@ func parseWebSettings(args []string) (webSettings, error) {
 	voiceKey := flags.String("voice-key", "", "turn on dictation, with the OpenRouter API key in this `file`")
 	voiceModel := flags.String("voice-model", "", "the `model` on OpenRouter that transcribes: "+
 		strings.Join(voiceModels, "\nor ")+" (default "+voiceModels[0]+")")
+	var directories []string
+	flags.Func("projects", "a `directory` whose subdirectories are your projects, which gets a tmux session\n"+
+		"of its own. Repeat the option for more directories", func(directory string) error {
+		directories = append(directories, directory)
+		return nil
+	})
 	_ = flags.Parse(args) // exits on an error
 
 	if flags.NArg() > 0 {
@@ -114,8 +123,12 @@ func parseWebSettings(args []string) (webSettings, error) {
 	if err != nil {
 		return webSettings{}, err
 	}
+	projects, err := newProjectSessions(directories)
+	if err != nil {
+		return webSettings{}, fmt.Errorf("-projects: %w", err)
+	}
 	commands := startCommands{"claude": *claude, "codex": *codex}
-	return webSettings{address, publicAddress, commands, voice}, nil
+	return webSettings{address, publicAddress, commands, voice, projects}, nil
 }
 
 // logPrograms logs where tmux and the agents are, as a service often has a

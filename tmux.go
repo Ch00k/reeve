@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,11 +34,32 @@ func tmuxOutput(args ...string) (string, error) {
 
 // tmuxFilter is tmuxOutput for a command that reads input.
 func tmuxFilter(input string, args ...string) (string, error) {
+	return tmuxRun(input, nil, args...)
+}
+
+// tmuxWithServerPath is tmuxOutput for a command that makes a session or a window.
+// tmux gives those the PATH of the client, and that of a service is often short.
+func tmuxWithServerPath(args ...string) (string, error) {
+	path, err := tmuxOutput("show-environment", "-g", "PATH")
+	if err != nil {
+		return "", err
+	}
+	if !strings.HasPrefix(path, "PATH=") {
+		return "", fmt.Errorf("unexpected PATH from tmux: %q", path)
+	}
+	return tmuxRun("", append(os.Environ(), strings.TrimSuffix(path, "\n")), args...)
+}
+
+// tmuxRun runs a tmux command with an input and an environment, which is that of
+// this program if it is nil. With -N, it never starts a server, which would have that
+// environment.
+func tmuxRun(input string, environment []string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
 
-	cmd := tmuxCommand(ctx, args...)
+	cmd := tmuxCommand(ctx, append([]string{"-N"}, args...)...)
 	cmd.Stdin = strings.NewReader(input)
+	cmd.Env = environment
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
 		return "", fmt.Errorf("tmux %s: %w", args[0], ctx.Err())
@@ -50,6 +72,30 @@ func tmuxFilter(input string, args ...string) (string, error) {
 		return "", fmt.Errorf("tmux %s: %w", args[0], err)
 	}
 	return string(out), nil
+}
+
+// escapeLastSemicolon prepares a text as an argument for tmux, which takes a
+// semicolon at its end for the end of the command.
+func escapeLastSemicolon(text string) string {
+	if start, ends := strings.CutSuffix(text, ";"); ends {
+		return start + `\;`
+	}
+	return text
+}
+
+// numberSigns matches the number signs in a tmux format and a bracket after them.
+var numberSigns = regexp.MustCompile(`#+\[?`)
+
+// literalArgument prepares a text as an argument in which tmux expands formats, such
+// as a directory or the name of a window. tmux takes two number signs for one, but
+// leaves any number of them as they are before a bracket, which starts a style.
+func literalArgument(text string) string {
+	return escapeLastSemicolon(numberSigns.ReplaceAllStringFunc(text, func(signs string) string {
+		if strings.HasSuffix(signs, "[") {
+			return signs
+		}
+		return signs + signs
+	}))
 }
 
 // tmuxSession is a session of the tmux server with its windows.
@@ -251,16 +297,12 @@ func pressKey(pane, key string) error {
 
 // typeLineOnClearScreen types a text into the program in a pane and presses Enter,
 // after it has ended any tmux mode and moved what the screen shows to the history.
-// It leaves the clearing to tmux, as not every shell has a key for it. At the end
-// of an argument, tmux takes a semicolon for the end of its own command.
+// It leaves the clearing to tmux, as not every shell has a key for it.
 func typeLineOnClearScreen(pane, text string) error {
-	if line, ends := strings.CutSuffix(text, ";"); ends {
-		text = line + `\;`
-	}
 	_, err := tmuxOutput(
 		"copy-mode", "-q", "-t", pane, ";",
 		"send-keys", "-R", "-t", pane, ";",
-		"send-keys", "-t", pane, "-l", "--", text, ";",
+		"send-keys", "-t", pane, "-l", "--", escapeLastSemicolon(text), ";",
 		"send-keys", "-t", pane, "Enter",
 	)
 	return err

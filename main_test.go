@@ -66,9 +66,10 @@ func TestUsageNamesCommands(t *testing.T) {
 }
 
 // runStandIn shows a prompt if its first argument is "prompt", adds passkeys if it
-// is "add-passkeys", or else runs the command in its arguments, if any. Without one,
-// it handles each key itself, as the interface of an agent does, and waits until its
-// terminal closes. If it has options instead, it also prints them.
+// is "add-passkeys", serves the web mode if it is "web", or else runs the command in
+// its arguments, if any. Without one, it handles each key itself, as the interface of
+// an agent does, and waits until its terminal closes. If it has options instead, it
+// also prints them.
 func runStandIn() {
 	command := os.Args[1:]
 	if len(command) > 0 && command[0] == "prompt" {
@@ -77,6 +78,13 @@ func runStandIn() {
 	}
 	if len(command) > 1 && command[0] == "add-passkeys" {
 		if err := addTestPasskeys(command[1]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(command) > 0 && command[0] == "web" {
+		if err := serveWeb(command[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
