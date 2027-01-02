@@ -40,8 +40,11 @@ flowchart TB
 
 - **One program.** `reeve web` is a mode of the same binary as the terminal UI. It runs in the foreground, needs only
   tmux and an agent, and contains its pages and scripts.
-- **tmux is in charge.** The page mirrors tmux's sessions, windows and panes. It creates none and resizes none. The
-  agents belong to tmux, so they run on when Reeve stops.
+- **tmux is in charge.** The page mirrors tmux's sessions, windows and panes. It resizes none. The agents belong to
+  tmux, so they run on when Reeve stops.
+- **Reeve has sessions of its own in tmux**: one for each directory in `-projects`, and `reeve-tmp`. It makes those that
+  are missing when it starts, and marks them with the option `@reeve-session`. It leaves alone a session with such a
+  name but without the mark.
 - **The server makes the pages.** They are HTML from Go templates. [htmx](https://htmx.org) replaces the parts that
   change.
 
@@ -162,7 +165,8 @@ These hold in both modes:
 - Replies of agents are Markdown from a source that isn't trusted. HTML in them shows as text, links lead only to web
   and mail addresses, and images are links, as loading one could send data to another site.
 - Reeve runs programs such as tmux without a shell, and checks pane IDs against those of tmux. Only the command that
-  starts an agent is typed into the shell of a pane. It is set when Reeve starts, never by a request.
+  starts an agent is typed into the shell of a pane. It is set when Reeve starts, never by a request. The login shell
+  that starts a tmux server gets a fixed command, and the directory of the session in a variable.
 
 With `-url`, requests are limited to 1 MB, and recordings to 10 MB. There can be at most 50,000 unfinished sign-ins, of
 which the oldest go first. Reeve has no rate limit, so a flood of requests can keep you from signing in while it lasts.
@@ -210,6 +214,7 @@ Only with `-voice-key`, and only when you dictate:
 | Decision                                    | Reason                                                                                              |
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | tmux, not the protocols of the agents       | Both agents work the same way, and you can go on with the same session in the terminal.             |
+| A tmux server starts through the login shell | All programs in tmux get the environment of its server, and a service has little in it.             |
 | A proxy of your choice, no TLS in Reeve     | Most servers already have a proxy that handles certificates.                                        |
 | No second login at a provider in front      | The provider could read all traffic.                                                                |
 | No list of users                            | It is a tool for one person. An agent has all rights of its user anyway.                            |

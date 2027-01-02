@@ -78,6 +78,25 @@ reeve web -local -listen 127.0.0.1:7500
 
 Then add `-listen` to every `reeve web` in this guide, also in the service, and replace 7433 in the addresses.
 
+### Name your projects directories
+
+`-projects` names a directory whose subdirectories are your projects. Repeat it if you have several:
+
+```
+reeve web -local -projects ~/projects/personal -projects ~/projects/work
+```
+
+When Reeve starts, it makes a tmux session for each of them, here `reeve-personal` and `reeve-work`, and always
+`reeve-tmp` for temporary projects, in `/tmp`. Each has one window, which Reeve leaves to you. Sessions that it made
+earlier stay as they are.
+
+- In the name of a session, Reeve replaces all characters but letters, digits, `-` and `_` by `_`. It doesn't start if
+  two directories would get the same session.
+- If no tmux server runs, Reeve starts one through your login shell. So the programs in tmux have what your startup
+  files set, also if Reeve runs as a service.
+
+### Who can use the page
+
 **This page has no sign-in:**
 
 - Everyone who uses this computer, and every program on it, can open the page, read your conversations and the screens
@@ -157,6 +176,12 @@ If it prints an alias, use the directory of the program that the alias runs.
 
 First stop the `reeve web` in your terminal, as both use the same port.
 
+If no tmux server runs, Reeve starts one, which then belongs to the service. `KillMode=process` and
+`AbandonProcessGroup` in the examples keep it and all agents in it running when the service stops or restarts.
+
+Add [`-projects`](#name-your-projects-directories) with your own directories to the examples. With systemd, write `%h`
+in place of `~`. With launchd, write the whole path, and the option and the path as two strings.
+
 Use the examples as they are to see the page on this computer. For your phone, replace `-local` with
 `-url=https://reeve.example.com`, with your own host name from the [next part](#open-the-web-page-from-your-phone).
 
@@ -173,9 +198,10 @@ directory. Put the path of `reeve` in `ExecStart`, and every directory that the 
 Description=Reeve web page
 
 [Service]
-Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=%h/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ExecStart=%h/.local/bin/reeve web -local
 Restart=on-failure
+KillMode=process
 
 [Install]
 WantedBy=default.target
@@ -214,11 +240,13 @@ Put the path of `reeve` in `ProgramArguments`, and every directory that the comm
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
-    <string>/Users/you/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <string>/Users/you/.local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
+  <true/>
+  <key>AbandonProcessGroup</key>
   <true/>
   <key>StandardErrorPath</key>
   <string>/Users/you/Library/Logs/reeve.log</string>
@@ -427,7 +455,9 @@ that.
 | What you see                                                | What to do                                                                                                                                                                                                    |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | "address already in use"                                    | Stop the other `reeve web`, or set another port with `-listen`.                                                                                                                                               |
-| "No tmux session is running."                               | Start a tmux session as the same user. If you set `TMUX_TMPDIR`, Reeve needs the same value.                                                                                                                  |
+| "No tmux session is running."                               | Restart Reeve, which makes its own sessions. If that fails, its log has the reason. If you set `TMUX_TMPDIR`, Reeve needs the same value.                                                                     |
+| "start tmux through ..." in the log                         | The startup files of your login shell failed or took longer than 15 seconds. The line ends with what they printed. Correct them, or start a tmux session yourself, then restart Reeve.                        |
+| "Reeve did not make the tmux session ..." in the log        | Rename the session with `tmux rename-session`, then restart Reeve.                                                                                                                                            |
 | "tmux was not found in the PATH of this server."            | Add its directory to the `PATH` of the service. The same goes for Claude Code and Codex.                                                                                                                      |
 | The page has no Start Claude or Start Codex                 | Select the window, then the pane. If they are missing there, the pane is not at a shell's prompt, or the agent is not in Reeve's `PATH`.                                                                      |
 | A Codex pane shows only its screen                          | [Add the ID to the terminal title](#terminal-title-of-codex).                                                                                                                                                 |

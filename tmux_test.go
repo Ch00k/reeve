@@ -24,9 +24,9 @@ func requireProgram(t *testing.T, name string) {
 	}
 }
 
-// startTmux gives the test a tmux server of its own, with one session that
-// runs command, and returns the id of its pane.
-func startTmux(t *testing.T, command ...string) string {
+// isolateTmux gives the test a socket directory and a home directory of its own,
+// and ends the tmux server that it starts there.
+func isolateTmux(t *testing.T) {
 	t.Helper()
 	requireProgram(t, "tmux")
 
@@ -47,6 +47,13 @@ func startTmux(t *testing.T, command ...string) string {
 		_ = tmuxCommand(context.Background(), "kill-server").Run()
 		_ = os.RemoveAll(dir)
 	})
+}
+
+// startTmux gives the test a tmux server of its own, with one session that
+// runs command, and returns the id of its pane.
+func startTmux(t *testing.T, command ...string) string {
+	t.Helper()
+	isolateTmux(t)
 
 	return runTmux(t, append([]string{
 		"-f", "/dev/null", "new-session", "-d", "-x", "100", "-y", "30", "-P", "-F", "#{pane_id}",
