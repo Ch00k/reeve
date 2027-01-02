@@ -79,7 +79,7 @@ func publicWeb(
 	pages := http.NewServeMux()
 	routePages(pages, shared, commands, voice, true)
 	mux.Handle("/", guard.require(pages))
-	return protected(onlyAt(address, limitRequest(mux))), nil
+	return protected(onlyAt(address, limitRequest(mux, voice != nil))), nil
 }
 
 // onlyAt answers only requests for the public address, whose host the proxy has to
@@ -94,19 +94,21 @@ func onlyAt(address *url.URL, next http.Handler) http.Handler {
 	})
 }
 
-func limitRequest(next http.Handler) http.Handler {
+func limitRequest(next http.Handler, hasVoice bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		limit := int64(maxRequest)
-		if transcribePath.MatchString(r.URL.Path) {
-			limit = maxRecording
+		if hasVoice && transcribePath.MatchString(r.URL.Path) {
 			// Without a sign-in, it has to arrive too before the browser takes the answer.
 			allowRecordingTime(w)
+			// The transcriber refuses a larger one in the form that the page expects.
+			r.Body = http.MaxBytesReader(w, r.Body, maxRecording)
+			next.ServeHTTP(w, r)
+			return
 		}
-		if r.ContentLength > limit {
+		if r.ContentLength > maxRequest {
 			refuseSize(w)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, limit)
+		r.Body = http.MaxBytesReader(w, r.Body, maxRequest)
 		next.ServeHTTP(w, r)
 	})
 }

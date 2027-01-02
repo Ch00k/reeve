@@ -903,7 +903,7 @@ i {
 
 /* A recording, and the button that starts and ends it */
 
-.mic {
+.button.mic {
   display: grid;
   place-items: center;
   width: 36px;

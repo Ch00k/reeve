@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -144,7 +145,8 @@ func TestVoiceSettingsRefused(t *testing.T) {
 		"an export line": {
 			[]string{"-voice-key", writeVoiceKey(t, "export KEY="+testVoiceKey, 0o600)}, "must have only the API key",
 		},
-		"the key itself": {[]string{"-voice-key", testVoiceKey}, "not the key itself"},
+		"the key itself":     {[]string{"-voice-key", testVoiceKey}, "not the key itself"},
+		"the key in a space": {[]string{"-voice-key", " " + testVoiceKey}, "not the key itself"},
 		"two lines": {
 			[]string{"-voice-key", writeVoiceKey(t, testVoiceKey+"\n"+testVoiceKey, 0o600)}, "must have only the API key",
 		},
@@ -271,7 +273,8 @@ func TestTranscribeFailures(t *testing.T) {
 			router.status, router.content, router.delay = test.status, test.content, test.delay
 			transcriptionLimit = limit
 			if test.delay > 0 {
-				transcriptionLimit = 300 * time.Millisecond
+				// A busy computer still sends the request in this time.
+				transcriptionLimit = 2 * time.Second
 			}
 			web := localWeb(&snapshots{}, nil, router.transcriber(maiModel))
 			w := sendRecording(web, "/panes/0/transcribe?process=1", "audio/mp4", "sound")
@@ -298,6 +301,25 @@ func TestTranscribeFailures(t *testing.T) {
 		if !strings.Contains(logged.String(), "connection refused") || strings.Contains(logged.String(), testVoiceKey) {
 			t.Errorf("logged %q", logged)
 		}
+	})
+
+	t.Run("late connection", func(t *testing.T) {
+		captureLog(t)
+		// Connections to it wait, as it takes none.
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = listener.Close() })
+		usual := http.DefaultTransport
+		t.Cleanup(func() { http.DefaultTransport = usual })
+		impatient := usual.(*http.Transport).Clone()
+		impatient.TLSHandshakeTimeout = 50 * time.Millisecond
+		http.DefaultTransport = impatient
+
+		voice := &transcriber{address: "https://" + listener.Addr().String(), key: testVoiceKey, model: maiModel}
+		w := sendRecording(localWeb(&snapshots{}, nil, voice), "/panes/0/transcribe?process=1", "audio/mp4", "sound")
+		requireTranscription(t, w, http.StatusBadGateway, "error", string(transcriptionLate))
 	})
 }
 
@@ -346,8 +368,8 @@ func startPublicVoice(t *testing.T, voice *transcriber) *testWeb {
 }
 
 // TestRecordingLimits takes recordings of up to 10 MB at the public address, and other
-// requests of up to 1 MB as before. Without a sign-in, a recording leads to the sign-in
-// page and not to OpenRouter.
+// requests of up to 1 MB as before, which is the limit for all without voice. Without a
+// sign-in, a recording leads to the sign-in page and not to OpenRouter.
 func TestRecordingLimits(t *testing.T) {
 	requireProgram(t, "tmux")
 	captureLog(t)
@@ -361,21 +383,24 @@ func TestRecordingLimits(t *testing.T) {
 	}
 
 	requireTranscription(t, send(path, maxRecording), http.StatusOK, "text", "Check")
-	for path, size := range map[string]int{
-		path:                                 maxRecording + 1,
-		"/panes/0/prompt":                    maxRequest + 1,
-		"/panes/0/transcribe/more?process=1": maxRequest + 1,
-	} {
-		if w := send(path, size); w.Code != http.StatusRequestEntityTooLarge {
-			t.Errorf("%s with %d bytes: status %d", path, size, w.Code)
+	requireTranscription(t, send(path, maxRecording+1), http.StatusRequestEntityTooLarge, "error", "too large")
+	refuseLarge := func(path string) {
+		t.Helper()
+		if w := send(path, maxRequest+1); w.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("%s: status %d", path, w.Code)
 		}
 	}
+	refuseLarge("/panes/0/prompt")
+	refuseLarge("/panes/0/transcribe/more?process=1")
 
 	web.cookie = nil
 	expectSignInPage(t, send(path, maxRecording), signInPath)
 	if len(router.requests) != 1 {
 		t.Errorf("%d requests", len(router.requests))
 	}
+
+	web = startPublicVoice(t, nil)
+	refuseLarge(path)
 }
 
 // slowReader gives its text in two parts, with a pause before the second one.

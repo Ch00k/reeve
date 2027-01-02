@@ -76,6 +76,8 @@ const finishRecording = (note) => {
     showNote(note);
     keepPlace();
   }
+  // A new version of the page would wait until no text of it is selected.
+  if (getSelection().containsNode(live, true)) getSelection().removeAllRanges();
   live.dispatchEvent(new Event('update'));
 };
 
@@ -84,8 +86,8 @@ const insertText = (text) => {
   const draft = localStorage.getItem(shown.draft) ?? '';
   if (elements.text.value !== draft) elements.text.value = draft;
   const { value, selectionStart, selectionEnd } = elements.text;
-  const before = /\S$/.test(value.slice(0, selectionStart)) ? ' ' : '';
-  const after = /^[^\s.,;:!?)]/.test(value.slice(selectionEnd)) ? ' ' : '';
+  const before = /[^\s([{]$/.test(value.slice(0, selectionStart)) ? ' ' : '';
+  const after = /^[^\s.,;:!?)\]}]/.test(value.slice(selectionEnd)) ? ' ' : '';
   elements.text.setRangeText(before + text + after, selectionStart, selectionEnd, 'end');
   // The page keeps it as it keeps a typed text.
   elements.text.dispatchEvent(new Event('input'));
@@ -232,8 +234,9 @@ document.addEventListener('htmx:finally:request', ({ target, detail }) => {
   if (target === live && detail.ctx.response?.status === 204) isOutdated = false;
   showVoice();
 });
-document.addEventListener('htmx:after:swap', ({ target }) => {
-  if (target === live) isOutdated = false;
+document.addEventListener('htmx:after:swap', ({ target, detail }) => {
+  // It also comes after an error, which changes nothing on the page.
+  if (target === live && detail.ctx.response.status === 200) isOutdated = false;
   showVoice();
 });
 

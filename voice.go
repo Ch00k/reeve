@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"mime"
+	"net"
 	"net/http"
 	"os"
 	"regexp"
@@ -82,7 +83,7 @@ func newTranscriber(keyFile, model string) (*transcriber, error) {
 
 // readVoiceKey reads the API key from a file that no other user can read.
 func readVoiceKey(path string) (string, error) {
-	if strings.HasPrefix(path, "sk-") {
+	if strings.HasPrefix(strings.TrimSpace(path), "sk-") {
 		// The error must not show it, as a service logs that.
 		return "", errors.New("this needs the path of a file with the API key, not the key itself")
 	}
@@ -216,13 +217,13 @@ func (t *transcriber) transcribe(
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return "", err.Error(), unanswered(ctx)
+		return "", err.Error(), unanswered(err)
 	}
 	defer func() { _ = response.Body.Close() }()
 	outcome = fmt.Sprintf("status %d", response.StatusCode)
 	content, err := io.ReadAll(io.LimitReader(response.Body, maxTranscription))
 	if err != nil {
-		return "", fmt.Sprintf("%s, then %v", outcome, err), unanswered(ctx)
+		return "", fmt.Sprintf("%s, then %v", outcome, err), unanswered(err)
 	}
 
 	var result struct {
@@ -251,8 +252,10 @@ func (t *transcriber) transcribe(
 }
 
 // unanswered returns the refusal for a request to OpenRouter that got no answer.
-func unanswered(ctx context.Context) refusal {
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+func unanswered(err error) refusal {
+	// The limits for the connection are shorter than that for the answer.
+	var failure net.Error
+	if errors.As(err, &failure) && failure.Timeout() {
 		return transcriptionLate
 	}
 	return transcriptionFailed

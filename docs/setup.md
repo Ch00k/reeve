@@ -373,7 +373,7 @@ you set up above works.
    In a systemd service, write `%h` in place of `~`. With launchd, write the whole path.
 
 Reeve reads the key when it starts, so restart it after you change the file. It doesn't start if the file is missing or
-empty, or if other users can read it.
+empty, or if its mode lets other users read it.
 
 `-voice-model` chooses the model:
 
