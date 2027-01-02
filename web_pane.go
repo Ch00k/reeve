@@ -250,7 +250,7 @@ func newPanePart(s snapshot, number, view string) panePart {
 			if captureErr == nil {
 				part.Question, _ = findOwnAnswer(current.foreground.name, screen)
 				digest, target := enterDigest(current.foreground.name, screen)
-				part.Digest, part.LacksPrompt = digest, target != promptTarget
+				part.Digest, part.LacksPrompt = digest, target == dialogTarget || target == unknownTarget
 				part.Waits = part.Waits || screen.asks(current.foreground.name)
 			}
 			part.MayWait = !part.Waits && (captureErr != nil || waits && part.LacksPrompt)
@@ -312,6 +312,8 @@ func newCloseQuestion(pane terminalPane, session Session) closeQuestion {
 	var effects []string
 	switch session.Status {
 	case "idle":
+	case "shell":
+		effects = append(effects, "It still runs a command in the background.")
 	case "busy":
 		effects = append(effects, "It is still working.")
 	case "waiting":

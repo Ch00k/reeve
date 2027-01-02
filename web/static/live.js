@@ -157,16 +157,23 @@ const activity = document.querySelector('.activity');
 const unseenLimit = 4000;
 const nothingSent = { at: -Infinity };
 let sent = nothingSent;
+const hasDialog = () => Boolean(live.querySelector('#waits, #cancels'));
 const showActivity = () => {
   const text = live.querySelector('#activity')?.value;
   const wasSent = performance.now() - sent.at < unseenLimit
     && isShown(sent.process, sent.conversation)
-    && !live.querySelector('#waits, #cancels');
+    && !hasDialog();
   activity.classList.toggle('sent', wasSent);
   const shownText = activity.querySelector('.working + span');
   const next = text ?? (wasSent ? 'Working' : '');
   // Setting a text again would clear its selection.
   if (shownText.textContent !== next) shownText.textContent = next;
+};
+// A dialog, or another agent or conversation, ends this for good. A conversation that
+// was not known yet can become known only once.
+const followSent = () => {
+  if (hasDialog() || !isShown(sent.process, sent.conversation)) sent = nothingSent;
+  else sent.conversation ||= live.querySelector('#conversation').value;
 };
 const showSent = (process, conversation) => {
   sent = { at: performance.now(), process, conversation };
@@ -319,6 +326,7 @@ document.addEventListener('htmx:after:swap', ({ target, detail }) => {
   if (target === live) {
     keepCurrentTab();
     markChanges();
+    followSent();
     showActivity();
     showDraft();
     followAgent();

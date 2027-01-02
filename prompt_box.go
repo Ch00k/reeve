@@ -290,7 +290,9 @@ type enterTarget string
 
 const (
 	promptTarget enterTarget = "prompt"
-	dialogTarget enterTarget = "dialog"
+	// completionTarget stands for the prompt while a list of completions is open.
+	completionTarget enterTarget = "completion"
+	dialogTarget     enterTarget = "dialog"
 	// unknownTarget stands for a screen with neither of them.
 	unknownTarget enterTarget = "screen"
 )
@@ -306,11 +308,10 @@ func enterDigest(agent string, screen paneScreen) (digest string, target enterTa
 	switch {
 	case hasPrompt && box.empty, box.takesNoInput:
 		return "", promptTarget
+	case hasPrompt && box.completes:
+		target = completionTarget
 	case hasPrompt:
-		target = promptTarget
-		if !box.completes {
-			shown = box.shown
-		}
+		target, shown = promptTarget, box.shown
 	case hasDialog:
 		// The styles of its first line depend on the output above it.
 		lines := slices.Concat([]string{ansi.Strip(dialog[0])}, dialog[1:])

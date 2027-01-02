@@ -515,6 +515,10 @@ func TestCloseQuestion(t *testing.T) {
 		"idle":    {"claude", shell, Session{Status: "idle"}, "You get the shell back."},
 		"waiting": {"claude", shell, Session{Status: "waiting"}, "It waits for your answer. You get the shell back."},
 		"unknown": {"claude", shell, Session{}, "It may still be working. You get the shell back."},
+		"a background command": {
+			"claude", shell, Session{Status: "shell"},
+			"It still runs a command in the background. You get the shell back.",
+		},
 		"without a shell": {
 			"claude", agent, Session{Status: "busy", Transcript: "talk"},
 			"It is still working. This pane has no shell, so it can close too. " +

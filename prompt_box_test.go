@@ -291,7 +291,7 @@ func TestEnterDigest(t *testing.T) {
 	}{
 		"a form":             {form, unknownTarget},
 		"a part of a prompt": {part, promptTarget},
-		"a list":             {list, promptTarget},
+		"a list":             {list, completionTarget},
 	} {
 		if _, got := enterDigest("claude", drawnScreen(t, screen.lines...)); got != screen.target {
 			t.Errorf("%s: target %s, want %s", title, got, screen.target)
