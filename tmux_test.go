@@ -54,6 +54,7 @@ func makeSocketDirectory(t *testing.T) string {
 		environment := append(os.Environ(), "TMUX_TMPDIR="+dir)
 		panes, _ := tmuxRun("", environment, "list-panes", "-a", "-F", "#{pane_pid}")
 		_, _ = tmuxRun("", environment, "kill-server")
+		_ = os.RemoveAll(dir)
 		for field := range strings.FieldsSeq(panes) {
 			pid, err := strconv.Atoi(field)
 			if err != nil {
@@ -61,7 +62,6 @@ func makeSocketDirectory(t *testing.T) string {
 			}
 			waitFor(t, "the end of the shell "+field, func() bool { return !processExists(pid) })
 		}
-		_ = os.RemoveAll(dir)
 	})
 	return dir
 }

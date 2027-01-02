@@ -168,7 +168,7 @@ These hold in both modes:
 - Reeve runs programs such as tmux without a shell, and checks pane IDs against those of tmux. Only the command that
   starts an agent is typed into the shell of a pane. It is set when Reeve starts, never by a request. The login shell
   that starts a tmux server gets the directory of a session in a variable. Its command has the name of the session, in
-  which Reeve keeps only letters, digits, `-` and `_`.
+  which Reeve keeps only letters with their accents and vowel signs, digits, `-` and `_`.
 
 With `-url`, requests are limited to 1 MB, and recordings to 10 MB. There can be at most 50,000 unfinished sign-ins, of
 which the oldest go first. Reeve has no rate limit, so a flood of requests can keep you from signing in while it lasts.

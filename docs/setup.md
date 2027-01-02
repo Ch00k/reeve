@@ -90,8 +90,8 @@ When Reeve starts, it makes a tmux session for each of them, here `reeve-persona
 `reeve-tmp` for temporary projects, in `/tmp`. Each has one window, which Reeve leaves to you. Sessions that it made
 earlier stay as they are.
 
-- In the name of a session, Reeve replaces all characters but letters, digits, `-` and `_` by `_`. It doesn't start if
-  two directories would get the same session.
+- In the name of a session, Reeve replaces all characters but letters with their accents and vowel signs, digits, `-`
+  and `_` by `_`. It doesn't start if two directories would get the same session.
 - If no tmux server runs, Reeve starts one through your login shell. So the programs in tmux have what your startup
   files set, also if Reeve runs as a service. This works with bash, zsh and fish. With another shell, start a tmux
   session yourself before Reeve.
@@ -458,7 +458,7 @@ that.
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | "address already in use"                                    | Stop the other `reeve web`, or set another port with `-listen`.                                                                                                                                               |
 | "No tmux session is running."                               | Restart Reeve, which makes its own sessions. If that fails, its log has the reason.                                                                                                                           |
-| The page shows only sessions that start with `reeve-`       | If you set `TMUX_TMPDIR`, give Reeve the same value and restart it. Then end the tmux server that it started without the value: `env -u TMUX TMUX_TMPDIR=/tmp tmux kill-server`.                              |
+| The page shows only sessions that start with `reeve-`       | If you set `TMUX_TMPDIR`, give Reeve the same value and restart it. The tmux server that it started without the value runs on. `env -u TMUX TMUX_TMPDIR=/tmp tmux attach` opens it.                           |
 | "start tmux through ..." in the log                         | Your login shell or tmux failed, or both together took longer than 15 seconds. The line has the error and what they printed. Correct it, or start a tmux session yourself, then restart Reeve.                |
 | "Reeve did not make the tmux session ..." in the log        | Rename the session with `tmux rename-session`, then restart Reeve.                                                                                                                                            |
 | "tmux was not found in the PATH of this server."            | Add its directory to the `PATH` of the service. The same goes for Claude Code and Codex.                                                                                                                      |
