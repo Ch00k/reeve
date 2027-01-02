@@ -262,8 +262,31 @@ const dropClosed = (process, conversation) => {
   drafts.forEach((draft) => localStorage.removeItem(draft));
   if (drafts.includes(shown.draft)) elements.text.value = '';
 };
+
+const readCurrentTab = () => document.querySelector('.tabs [aria-current]');
+const showCurrentTab = () => readCurrentTab()?.scrollIntoView({ inline: 'center' });
+// An agent that starts or stops waiting or working changes the width of its tab, which
+// moves those after it. The current tab stays in sight, unless the user has scrolled
+// away from it. Without tabs, as when tmux doesn't answer, it counts as in sight, so
+// that it is when they return.
+const isCurrentTabInSight = () => {
+  const tab = readCurrentTab();
+  if (!tab) return true;
+  const place = tab.getBoundingClientRect();
+  const strip = tab.parentElement.getBoundingClientRect();
+  // Scrolling can leave a tab a fraction of a pixel outside.
+  return place.left >= strip.left - 1 && place.right <= strip.right + 1;
+};
+let wasCurrentTabInSight = false;
+document.addEventListener('htmx:before:swap', () => { wasCurrentTabInSight = isCurrentTabInSight(); });
+const keepCurrentTab = () => {
+  if (wasCurrentTabInSight && !isCurrentTabInSight()) readCurrentTab()?.scrollIntoView({ inline: 'nearest' });
+};
+addEventListener('resize', showCurrentTab);
+
 document.addEventListener('htmx:after:swap', ({ target, detail }) => {
   if (target === live) {
+    keepCurrentTab();
     markChanges();
     showDraft();
     followAgent();
@@ -288,8 +311,12 @@ const showFailure = ({ target }, failed) => {
 document.addEventListener('htmx:error', (event) => showFailure(event, true));
 document.addEventListener('htmx:after:request', (event) => showFailure(event, event.detail.ctx.response.status >= 400));
 
-const showCurrentTab = () => document.querySelector('.tabs [aria-current]')?.scrollIntoView({ inline: 'center' });
-addEventListener('resize', showCurrentTab);
+// The page shows before its fonts, which have other widths.
+document.fonts.addEventListener('loadingdone', () => {
+  showCurrentTab();
+  fitText();
+});
+
 showCurrentTab();
 showDraft();
 fitText();

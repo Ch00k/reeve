@@ -84,11 +84,11 @@ func TestPanePage(t *testing.T) {
 		`hx-get="/panes/0/updates"`,
 		`href="/"`,
 		"<b>&lt;b&gt;api&lt;/b&gt;</b><small>work</small>",
-		`<a id="tab-0" href="/panes/0" aria-current="page"><span class="waiting" role="img" aria-label="Waiting"></span>0 Claude</a>`,
+		`<a id="tab-0" href="/panes/0" aria-current="page"><i>0</i> Claude <span class="w">Waiting</span></a>`,
 		"<pre>\nRun &lt;make&gt;?\n 1. Yes\n 2. No</pre>",
 	)
 	for id, label := range map[string]string{shell: "bash", busy: "cat", ended: "exited"} {
-		link := regexp.MustCompile(fmt.Sprintf(`href="%s">[1-3] %s</a>`, paneAddress(id), label))
+		link := regexp.MustCompile(fmt.Sprintf(`href="%s"><i>[1-3]</i> %s</a>`, paneAddress(id), label))
 		if !link.MatchString(page) {
 			t.Errorf("no link %s in %s", link, page)
 		}
@@ -369,7 +369,7 @@ func TestEndedAgent(t *testing.T) {
 		return foregroundOf(t, p).pid == p.pid && !isCanonical(t, p)
 	})
 	page := openPane(t, shared, pane)
-	requireInOrder(t, page, "0 Claude</a>", "<h2>Idle shell</h2>")
+	requireInOrder(t, page, "<i>0</i> Claude</a>", "<h2>Idle shell</h2>")
 	if strings.Contains(page, "<pre>") {
 		t.Errorf("the screen of the shell in %s", page)
 	}

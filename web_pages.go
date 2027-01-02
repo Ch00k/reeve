@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path"
 	"strings"
 	"time"
 )
@@ -66,6 +67,10 @@ func serveStatic(w http.ResponseWriter, r *http.Request) {
 	if _, err := fs.Stat(webFiles, name); err != nil {
 		http.NotFound(w, r)
 		return
+	}
+	if path.Ext(name) == ".woff2" {
+		w.Header().Set("Content-Type", "font/woff2")
+		w.Header().Set("Cache-Control", "max-age=604800") // a week
 	}
 	http.ServeFileFS(w, r, webFiles, name)
 }
@@ -131,10 +136,12 @@ type sessionsPart struct {
 	Sessions []sessionView
 }
 
-// sessionView is a tmux session and how many agents in it wait or work.
+// sessionView is a tmux session, how many agents it has, and how many of them wait
+// or work.
 type sessionView struct {
 	ID      string
 	Name    string
+	Agents  int
 	Waiting int
 	Working int
 	Windows []windowView
@@ -146,6 +153,11 @@ type windowView struct {
 	Name   string
 	Agents int
 	Panes  []paneView
+}
+
+// Others is how many panes have no agent.
+func (w windowView) Others() int {
+	return len(w.Panes) - w.Agents
 }
 
 // paneView is a pane, and if it IsAgent the state of its session. Matched is set if
@@ -211,6 +223,9 @@ func newSessionsPart(s snapshot) sessionsPart {
 					view.Working++
 				}
 				shownWindow.Panes = append(shownWindow.Panes, shownPane)
+			}
+			if link == "" {
+				view.Agents += shownWindow.Agents
 			}
 			view.Windows = append(view.Windows, shownWindow)
 		}

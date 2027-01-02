@@ -1,12 +1,65 @@
-:root {
-  color-scheme: light dark;
-  --bg: light-dark(#fff, #101213);
-  --ink: light-dark(#15181a, #eef0f1);
-  --soft: light-dark(#5b6266, #a3abb0);
-  --rule: light-dark(#e2e5e6, #2a2f32);
-  --fill: light-dark(#f1f3f3, #1c2022);
-  --wait: light-dark(#c2410c, #ff9a5c);
-  --onwait: light-dark(#fff, #1a0d04);
+/* Plex moves a backtick and an acute accent onto the letter before them, so these two
+   come from the next font. */
+
+@font-face {
+  font-family: "Plex Sans Condensed";
+  src: url("plex-sans-condensed-regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0-5F, U+61-B3, U+B5-10FFFF;
+}
+
+@font-face {
+  font-family: "Plex Sans Condensed";
+  src: url("plex-sans-condensed-semibold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+0-5F, U+61-B3, U+B5-10FFFF;
+}
+
+@font-face {
+  font-family: "Iosevka Fixed";
+  src: url("iosevka-fixed-regular.woff2") format("woff2");
+  font-display: swap;
+}
+
+/* The themes. Flat has the colours of base16-flat, with a lighter grey for text. */
+
+:root,
+[data-theme="flat"] {
+  color-scheme: dark;
+  --bg: #2c3e50;
+  --fill: #34495e;
+  --ink: #ecf0f1;
+  --soft: #bdc3c7;
+  --rule: #56697b;
+  --wait: #f1c40f;
+  --onwait: #2c3e50;
+  --work: #2ecc71;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #fff;
+  --fill: #f1f3f3;
+  --ink: #15181a;
+  --soft: #5b6266;
+  --rule: #d5d9db;
+  --wait: #c2410c;
+  --onwait: #fff;
+  --work: #15803d;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #101213;
+  --fill: #1c2022;
+  --ink: #eef0f1;
+  --soft: #a3abb0;
+  --rule: #343a3e;
+  --wait: #ff9a5c;
+  --onwait: #1a0d04;
+  --work: #4ade80;
 }
 
 *,
@@ -20,7 +73,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font: 16px/1.45 system-ui, sans-serif;
+  font: 13px/1.4 "Plex Sans Condensed", system-ui, sans-serif;
   overflow-wrap: anywhere;
   -webkit-text-size-adjust: 100%;
 }
@@ -40,20 +93,38 @@ textarea {
   font: inherit;
 }
 
+::placeholder {
+  color: var(--soft);
+  opacity: 1;
+}
+
 a {
   color: inherit;
 }
 
+b,
+strong,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+th {
+  font-weight: 600;
+}
+
 code,
-pre {
-  font-family: ui-monospace, Menlo, Consolas, monospace;
+pre,
+i {
+  font-family: "Iosevka Fixed", ui-monospace, Menlo, Consolas, monospace;
 }
 
 pre {
   margin: 0;
-  padding: 14px;
-  font-size: 13px;
-  line-height: 1.5;
+  padding: 6px;
+  font-size: 12px;
+  line-height: 1.25;
   white-space: pre-wrap;
 }
 
@@ -84,19 +155,32 @@ pre {
 }
 
 .meter::-webkit-progress-value {
-  background: var(--ink);
+  background: var(--used, var(--ink));
 }
 
 .meter::-moz-progress-bar {
-  background: var(--ink);
+  background: var(--used, var(--ink));
 }
 
-.hi {
-  padding: 0 5px;
-  border-radius: 5px;
-  background: var(--ink);
-  color: var(--bg);
+.high {
+  --used: var(--wait);
+}
+
+@media (forced-colors: active) {
+  .high + b {
+    outline: 1px solid;
+  }
+}
+
+/* A count or a tab of agents that wait */
+.w {
+  padding: 1px 6px;
+  border-radius: 3.5px;
+  background: var(--wait);
+  color: var(--onwait);
   outline: 1px solid transparent; /* visible with forced colours */
+  font-size: 12px;
+  font-weight: 600;
 }
 
 /* The page of all sessions */
@@ -105,26 +189,26 @@ pre {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: 6px;
+  padding: 6px;
   border-bottom: 1px solid var(--rule);
 }
 
 .top input {
   flex: 1;
-  height: 44px;
-  padding: 0 12px;
-  border: 1px solid transparent; /* visible with forced colours */
-  border-radius: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
   background: var(--fill);
 }
 
 .jump {
   flex: none;
-  height: 44px;
-  padding: 0 14px;
+  height: 32px;
+  padding: 0 10px;
   border: 1px solid transparent; /* visible with forced colours */
-  border-radius: 10px;
+  border-radius: 5px;
   background: var(--wait);
   color: var(--onwait);
   font-weight: 600;
@@ -141,13 +225,41 @@ pre {
   outline-offset: 2px;
 }
 
+.pick {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--fill);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pick svg {
+  width: 16px;
+}
+
+.pick circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.pick path {
+  fill: currentColor;
+}
+
 .lim {
   display: grid;
-  grid-template-columns: fit-content(20%) 1fr 1fr;
-  gap: 10px 14px;
+  grid-template-columns: fit-content(25%) 1fr 1fr;
+  gap: 3px 14px;
   margin: 0;
-  padding: 12px 14px 14px;
-  font-size: 14px;
+  padding: 6px 14px 7px;
+  font-size: 12px;
 }
 
 .lim dt {
@@ -155,29 +267,27 @@ pre {
 }
 
 .lim dd {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 3px 6px;
-  align-content: start;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 0 5px;
   margin: 0;
+  white-space: nowrap;
 }
 
 .lim .unset {
   display: block;
   grid-column: 2 / -1;
+  white-space: normal;
 }
 
-.lim :is(.meter, small) {
-  grid-column: 1 / -1;
+.lim .meter {
+  flex: 1 1 16px;
 }
 
-.lim :is(small, .unset) {
+.lim :is(span, small, .unset) {
   color: var(--soft);
-}
-
-.lim small {
-  font-size: 13px;
+  font-size: inherit;
 }
 
 .ses {
@@ -185,7 +295,8 @@ pre {
   z-index: 1;
   top: 0;
   margin: -1px 0 0;
-  border-top: 1px solid var(--rule);
+  border: solid var(--rule);
+  border-width: 1px 0;
   background: var(--fill);
   font: inherit;
 }
@@ -194,15 +305,24 @@ pre {
 .win {
   display: flex;
   align-items: center;
-  gap: 10px;
   width: 100%;
-  min-height: 46px;
-  padding: 0 14px;
   border: 0;
   background: none;
   text-align: start;
   cursor: pointer;
   touch-action: manipulation;
+}
+
+.ses button {
+  gap: 9px;
+  min-height: 34px;
+  padding: 0 14px;
+}
+
+.win {
+  gap: 7px;
+  min-height: 28px;
+  padding: 0 8px;
 }
 
 :is(.ses button, .win)[aria-disabled="true"],
@@ -212,49 +332,56 @@ div.win {
 
 .ses b {
   flex: 1;
-  font-size: 17px;
+  font-size: 14px;
 }
 
 :is(.ses, .win) small {
+  display: flex;
   flex: none;
+  align-items: center;
+  gap: 9px;
   color: var(--soft);
-  font-size: 14px;
+  font-size: 12px;
+}
+
+.busy {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
 }
 
 .chev {
   flex: none;
-  width: 9px;
-  height: 9px;
+  width: 7px;
+  height: 7px;
   border: solid var(--soft);
-  border-width: 0 2px 2px 0;
+  border-width: 0 1.5px 1.5px 0;
   transform: rotate(-45deg);
 }
 
 [aria-expanded="true"] > .chev {
-  transform: rotate(45deg);
+  transform: translateY(-2px) rotate(45deg);
 }
 
 section:has(> .ses [aria-expanded="false"]) .box,
-.win[aria-expanded="false"] ~ .sh {
+.win[aria-expanded="false"] ~ .panes:not(:has(.ag)),
+.win[aria-expanded="false"] ~ .panes .sh {
   display: none;
 }
 
-.w {
-  color: var(--wait);
-  font-weight: 600;
+i {
+  font-style: normal;
+  font-weight: 400;
 }
 
 .win i {
-  width: 20px;
   color: var(--soft);
-  font-size: 14px;
-  font-style: normal;
-  font-variant-numeric: tabular-nums;
-  text-align: end;
 }
 
 .win .nm {
   flex: 1;
+  font-weight: 600;
 }
 
 .ses b,
@@ -267,31 +394,42 @@ section:has(> .ses [aria-expanded="false"]) .box,
 }
 
 .box {
-  border-bottom: 1px solid var(--rule);
+  padding: 0 6px 6px;
+}
+
+.panes {
+  display: grid;
+  gap: 1px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--rule);
+  overflow: hidden;
 }
 
 /* The heading of the session stays above them. */
 .win,
 .ag,
 .sh {
-  scroll-margin-top: 46px;
+  scroll-margin-top: 36px;
 }
 
 .ag,
 .sh {
+  background: var(--bg);
   color: inherit;
   text-decoration: none;
   touch-action: manipulation;
 }
 
-.ag {
-  display: block;
-  min-height: 44px;
-  padding: 2px 14px 12px 44px;
+:is(.ag, button.win):active {
+  background: var(--fill);
 }
 
-:is(.ag, button.win, .sh):active {
-  background: var(--fill);
+.sh:active,
+.ag:active .h,
+.ag[data-waiting]:active .h {
+  background: var(--rule);
+  color: var(--ink);
 }
 
 .ag .h,
@@ -301,14 +439,26 @@ section:has(> .ses [aria-expanded="false"]) .box,
   gap: 8px;
 }
 
-.ag .h {
-  color: var(--soft);
-  font-size: 14px;
+.ag .h,
+.sh {
+  min-height: 26px;
+  padding: 0 7px;
+  background: var(--fill);
+  font-size: 12px;
 }
 
-.ag .h b {
+.ag .h > :is(i, b) {
   flex: none;
-  color: var(--ink);
+}
+
+.ag[data-waiting] .h {
+  background: var(--wait);
+  color: var(--onwait);
+}
+
+.ag[data-waiting]:focus-visible .h {
+  outline: 2px solid var(--onwait);
+  outline-offset: -4px;
 }
 
 .ag .working {
@@ -320,33 +470,38 @@ section:has(> .ses [aria-expanded="false"]) .box,
   margin-inline-start: auto;
 }
 
+.ag .about {
+  padding: 4px 7px 6px;
+}
+
+.ag .title {
+  font-weight: 600;
+}
+
 .ag .m {
   color: var(--soft);
-  font-size: 14px;
+  font-size: 12px;
 }
 
 .sh {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 0 14px 0 44px;
-  font-size: 15px;
+  gap: 8px;
 }
 
 .sh span {
   flex: none;
   max-width: 50%;
+  font-weight: 600;
 }
 
 .sh code {
   color: var(--soft);
-  font-size: 13px;
   white-space: pre;
 }
 
 .none:not(:empty) {
-  padding: 40px 24px;
+  padding: 28px 20px;
   color: var(--soft);
   text-align: center;
 }
@@ -386,38 +541,40 @@ section:has(> .ses [aria-expanded="false"]) .box,
   display: flex;
   flex: none;
   align-items: center;
-  gap: 2px;
-  height: 52px;
+  height: 38px;
   padding-right: 6px;
 }
 
 .bar div {
+  display: flex;
   flex: 1;
-  line-height: 1.2;
+  align-items: baseline;
+  gap: 7px;
 }
 
-.bar b,
-.bar small {
-  display: block;
+.bar :is(b, small) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.bar b {
+  font-size: 14px;
+}
+
 .bar small {
   color: var(--soft);
-  font-size: 13px;
+  font-size: 12px;
 }
 
 .switch {
   display: flex;
   flex: none;
   align-items: center;
-  height: 44px;
-  padding: 0 10px;
+  height: 38px;
+  padding: 0 8px;
   border: 0;
   background: none;
-  font-size: 15px;
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
@@ -427,15 +584,15 @@ section:has(> .ses [aria-expanded="false"]) .box,
   display: grid;
   flex: none;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 38px;
 }
 
 .back::before {
   content: "";
-  width: 11px;
-  height: 11px;
-  margin-left: 5px;
+  width: 8px;
+  height: 8px;
+  margin-left: 4px;
   border: solid var(--ink);
   border-width: 0 0 2px 2px;
   transform: rotate(45deg);
@@ -444,9 +601,11 @@ section:has(> .ses [aria-expanded="false"]) .box,
 .tabs {
   display: flex;
   flex: none;
+  gap: 6px;
   overflow-x: auto;
-  padding: 0 6px;
-  border-bottom: 1px solid var(--rule);
+  padding: 6px 6px 0;
+  background: var(--fill);
+  box-shadow: inset 0 -1px var(--rule);
   scrollbar-width: none;
 }
 
@@ -455,33 +614,28 @@ section:has(> .ses [aria-expanded="false"]) .box,
   flex: none;
   align-items: center;
   gap: 6px;
-  height: 44px;
+  height: 30px;
   padding: 0 11px;
-  border-bottom: 2px solid transparent;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 5px 5px 0 0;
   color: var(--soft);
-  font-size: 15px;
   text-decoration: none;
   white-space: nowrap;
 }
 
 .tabs [aria-current] {
-  border-color: var(--ink);
+  border-color: var(--rule);
+  background: var(--bg);
   color: var(--ink);
   font-weight: 600;
 }
 
-.waiting {
-  width: 8px;
-  height: 8px;
-  border: 4px solid var(--wait);
-  border-radius: 50%;
-}
-
 .working {
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   border: 2px solid var(--rule);
-  border-top-color: var(--ink);
+  border-top-color: var(--work);
   border-radius: 50%;
   animation: turn 1s linear infinite;
 }
@@ -502,11 +656,12 @@ section:has(> .ses [aria-expanded="false"]) .box,
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
-  padding: 7px 14px;
+  gap: 7px;
+  min-height: 26px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--rule);
   color: var(--soft);
-  font-size: 14px;
+  font-size: 12px;
 }
 
 .info span:first-child {
@@ -518,27 +673,31 @@ section:has(> .ses [aria-expanded="false"]) .box,
   width: 48px;
 }
 
-.info b:not(.hi) {
+.info b {
   color: var(--ink);
 }
 
 .talk {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 14px;
+  gap: 8px;
+  padding: 6px;
 }
 
 .me {
-  padding: 10px 12px;
-  border-radius: 12px;
+  padding: 6px 7px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
   background: var(--fill);
-  outline: 1px solid transparent; /* visible with forced colours */
   white-space: pre-wrap;
 }
 
+.ai {
+  padding: 0 8px;
+}
+
 .ai > * {
-  margin: 0 0 10px;
+  margin: 0 0 7px;
 }
 
 .ai > :last-child {
@@ -546,13 +705,13 @@ section:has(> .ses [aria-expanded="false"]) .box,
 }
 
 .ai :is(h1, h2, h3, h4, h5, h6) {
-  margin-top: 16px;
-  font-size: 16px;
+  margin-top: 12px;
+  font-size: 13px;
   line-height: 1.3;
 }
 
 .ai :is(h1, h2) {
-  font-size: 19px;
+  font-size: 15px;
 }
 
 .ai > :first-child {
@@ -560,7 +719,7 @@ section:has(> .ses [aria-expanded="false"]) .box,
 }
 
 .ai :is(ul, ol) {
-  padding-left: 24px;
+  padding-left: 20px;
 }
 
 .ai li :is(ul, ol, p) {
@@ -572,7 +731,7 @@ section:has(> .ses [aria-expanded="false"]) .box,
 }
 
 .ai blockquote {
-  padding-left: 14px;
+  padding-left: 12px;
   color: var(--soft);
 }
 
@@ -587,17 +746,23 @@ section:has(> .ses [aria-expanded="false"]) .box,
 }
 
 .ai code {
-  padding: 1px 4px;
-  border-radius: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
   background: var(--fill);
-  font-size: 14px;
 }
 
 .ai pre {
-  padding: 10px 12px;
-  border-radius: 8px;
+  padding: 6px 7px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
   background: var(--fill);
+  line-height: 1.4;
   tab-size: 4;
+}
+
+/* As wide as the user's messages */
+.ai > pre {
+  margin-inline: -8px;
 }
 
 .ai pre code {
@@ -609,12 +774,11 @@ section:has(> .ses [aria-expanded="false"]) .box,
   display: block;
   overflow-x: auto;
   border-collapse: collapse;
-  font-size: 15px;
   overflow-wrap: normal;
 }
 
 .ai :is(th, td) {
-  padding: 5px 14px 5px 0;
+  padding: 3px 12px 3px 0;
   border-bottom: 1px solid var(--rule);
   vertical-align: top;
 }
@@ -624,24 +788,22 @@ section:has(> .ses [aria-expanded="false"]) .box,
 }
 
 .shell {
-  padding: 22px 16px;
+  padding: 12px 14px;
 }
 
 .shell h2 {
-  margin: 0 0 6px;
-  font-size: 19px;
+  margin: 0 0 2px;
+  font-size: 14px;
 }
 
 .shell code {
   color: var(--soft);
-  font-size: 15px;
   white-space: pre-wrap;
 }
 
 .note {
-  padding: 10px 14px;
+  padding: 6px 14px;
   color: var(--soft);
-  font-size: 14px;
 }
 
 /* An agent's screen keeps the order of its characters, as a terminal does. */
@@ -676,21 +838,25 @@ section:has(> .ses [aria-expanded="false"]) .box,
   display: flex;
   flex: none;
   gap: 6px;
-  padding: 8px 10px 0;
+  padding: 6px 6px 0;
   border-top: 1px solid var(--rule);
 }
 
 .app:has(#waits):not(:has(#own-answer)) .keys {
-  padding-bottom: 12px;
+  padding-bottom: 6px;
 }
 
 .keys .button {
   flex: 1;
-  font-size: 15px;
 }
 
 .app:not(:has(#waits)) .enter {
   flex: 2;
+}
+
+#waits .main {
+  background: var(--wait);
+  color: var(--onwait);
 }
 
 .keys .open {
@@ -707,8 +873,8 @@ section:has(> .ses [aria-expanded="false"]) .box,
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: flex-end;
-  gap: 8px;
-  padding: 8px 10px 12px;
+  gap: 6px;
+  padding: 6px;
   border-top: 1px solid var(--rule);
 }
 
@@ -724,14 +890,14 @@ section:has(> .ses [aria-expanded="false"]) .box,
 
 .send textarea {
   flex: 1;
-  height: 44px;
-  min-height: 44px;
-  max-height: min(154px, 30dvh);
-  padding: 10px 12px;
+  height: 36px;
+  min-height: 36px;
+  max-height: min(142px, 30dvh);
+  padding: 8px 10px;
   border: 1px solid var(--rule);
-  border-radius: 12px;
-  background: var(--bg);
-  line-height: 22px;
+  border-radius: 5px;
+  background: var(--fill);
+  line-height: 18px;
   resize: none;
 }
 
@@ -740,8 +906,8 @@ section:has(> .ses [aria-expanded="false"]) .box,
 .start {
   display: flex;
   flex: none;
-  gap: 8px;
-  padding: 10px 12px 14px;
+  gap: 6px;
+  padding: 6px;
   border-top: 1px solid var(--rule);
 }
 
@@ -753,36 +919,44 @@ section:has(> .ses [aria-expanded="false"]) .box,
   flex: 1;
 }
 
-/* The question before an agent is closed */
+/* The themes, and the question before an agent is closed */
 
-#closing {
+dialog {
   width: 100%;
   max-width: 60rem;
   margin: auto auto 0;
   padding: 0;
-  border: 0;
-  border-radius: 18px 18px 0 0;
+  border: solid var(--rule);
+  border-width: 1px 0 0;
+  border-radius: 10px 10px 0 0;
   background: var(--bg);
   color: var(--ink);
 }
 
-#closing::backdrop {
-  background: rgb(0 0 0 / 0.45);
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.5);
 }
 
-#closing form,
-#closing div {
+dialog form {
+  padding: 6px;
+}
+
+dialog h2 {
+  margin: 0;
+  font-size: 14px;
+}
+
+#closing :is(form, div) {
   display: grid;
-  gap: 10px;
+  gap: 6px;
 }
 
-#closing form {
-  padding: 20px 16px 22px;
+#closing :is(h2, p) {
+  padding: 0 8px;
 }
 
 #closing h2 {
-  margin: 0;
-  font-size: 19px;
+  padding-top: 6px;
 }
 
 #closing p {
@@ -793,16 +967,83 @@ section:has(> .ses [aria-expanded="false"]) .box,
   color: var(--ink);
 }
 
+.heading {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding-left: 8px;
+}
+
+.heading h2 {
+  flex: 1;
+}
+
+.heading button {
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.themes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding-top: 6px;
+}
+
+.themes label {
+  display: grid;
+  gap: 7px;
+  padding: 9px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Forced colours leave only the button to show the choice. */
+@media (forced-colors: none) {
+  .themes input {
+    position: absolute;
+    opacity: 0;
+  }
+}
+
+.themes label:has(:checked) {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+
+.themes label:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.colours {
+  height: 10px;
+  border-radius: 3px;
+  background: linear-gradient(
+    to right,
+    var(--rule) 40%,
+    var(--soft) 40% 60%,
+    var(--wait) 60% 80%,
+    var(--work) 80%
+  );
+}
+
 .button {
   flex: none;
-  height: 44px;
-  padding: 0 15px;
-  border: 0;
-  border-radius: 11px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
   background: var(--fill);
-  outline: 1px solid transparent; /* visible with forced colours */
   font-weight: 600;
-  line-height: 44px;
+  line-height: 34px;
   text-align: center;
   text-decoration: none;
   cursor: pointer;
@@ -815,6 +1056,7 @@ section:has(> .ses [aria-expanded="false"]) .box,
 }
 
 .main {
+  border-color: transparent; /* visible with forced colours */
   background: var(--ink);
   color: var(--bg);
 }
@@ -838,9 +1080,9 @@ section:has(> .ses [aria-expanded="false"]) .box,
   width: 100%;
   max-width: 260px;
   height: auto;
-  min-height: 50px;
-  padding: 12px 15px;
-  line-height: 26px;
+  min-height: 44px;
+  padding: 9px 15px;
+  line-height: 24px;
 }
 
 .passkey .note {
@@ -855,7 +1097,7 @@ section:has(> .ses [aria-expanded="false"]) .box,
 .out {
   display: grid;
   justify-content: center;
-  padding: 14px;
+  padding: 8px;
 }
 
 .out .switch {

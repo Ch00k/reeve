@@ -1,10 +1,8 @@
-{{define "share"}}<b{{if .High}} class="hi"{{end}}>{{.}}%</b>{{end}}
-
-{{define "meter"}}<progress class="meter" max="100" value="{{.}}" aria-hidden="true"></progress>{{end}}
+{{define "meter"}}<progress class="meter{{if .High}} high{{end}}" max="100" value="{{.}}" aria-hidden="true"></progress>{{end}}
 
 {{define "limits"}}<dl class="lim">
 {{- range .}}
 <dt>{{.Agent}}</dt>
 {{- if .LacksStatusLine}}<dd class="unset">To see the limits, <a href="https://github.com/Ch00k/reeve/blob/main/docs/setup.md#status-line-of-claude-code" target="_blank">set up the status line</a>.</dd>
-{{- else}}{{range .Windows}}<dd>{{with .}}<span>{{.Name}}</span>{{template "share" .Used}}{{template "meter" .Used}}<small>resets in {{.ResetsIn}}</small>{{end}}</dd>{{end}}{{end}}{{end}}
+{{- else}}{{range .Windows}}<dd>{{with .}}<span>{{.Name}}</span>{{template "meter" .Used}}<b>{{.Used}}%</b><small>{{.ResetsIn}} left</small>{{end}}</dd>{{end}}{{end}}{{end}}
 </dl>{{end}}

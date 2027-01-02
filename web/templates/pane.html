@@ -48,11 +48,11 @@
 {{- with .OtherView}}<a class="switch" href="{{.}}">{{if eq $.View "screen"}}Conversation{{else}}Screen{{end}}</a>{{end}}
 {{- if .Process}}<button class="switch" id="close" type="button">Close</button>{{end}}</header>
 <nav class="tabs" aria-label="Panes">
-{{- range .Tabs}}<a id="tab-{{.Number}}" href="{{.Address}}"{{if .Current}} aria-current="page"{{end}}>
-{{- if .Waiting}}<span class="waiting" role="img" aria-label="Waiting"></span>
-{{- else if .Working}}<span class="working" role="img" aria-label="Working"></span>{{end}}{{.Index}} {{.Label}}</a>{{end}}</nav>
+{{- range .Tabs}}<a id="tab-{{.Number}}" href="{{.Address}}"{{if .Current}} aria-current="page"{{end}}><i>{{.Index}}</i> {{.Label}}
+{{- if .Waiting}} <span class="w">Waiting</span>
+{{- else if .Working}} <span class="working" role="img" aria-label="Working"></span>{{end}}</a>{{end}}</nav>
 {{with and .Process .Usage}}{{if or .Model .Context .Tokens}}<div class="info"><span>{{.Model}}</span>
-{{- with .Context}}<span>Context {{template "share" .}}</span>{{template "meter" .}}{{end}}
+{{- with .Context}}<span>Context</span>{{template "meter" .}}<b>{{.}}%</b>{{end}}
 {{- with .Tokens}}<span>Context <b>{{.}}</b> tokens</span>{{end}}</div>
 {{end}}{{if and .Error (not $.Error)}}<p class="note error" role="alert">{{.Error}}</p>
 {{end}}{{if and .LacksStatusLine (eq $.View "conversation")}}<p class="note">To see how full the context is, <a href="https://github.com/Ch00k/reeve/blob/main/docs/setup.md#status-line-of-claude-code" target="_blank">set up the status line</a>.</p>

@@ -118,7 +118,7 @@ func newLimitsViews(accounts []accountLimits, now time.Time) []limitsView {
 		for _, window := range []struct {
 			name  string
 			value *limitWindow
-		}{{"5 hours", account.FiveHours}, {"Week", account.Week}} {
+		}{{"5h", account.FiveHours}, {"week", account.Week}} {
 			// A window can have reset since the limits were read.
 			if window.value == nil || !window.value.ResetsAt.After(now) {
 				view.Windows = append(view.Windows, nil)

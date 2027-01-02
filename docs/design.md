@@ -136,7 +136,7 @@ These hold in both modes:
   computer.
 - Every change is a POST, and Reeve refuses those that another site asks for.
 - The pages load only Reeve's own files and run no inline scripts (Content Security Policy). No other site can show them
-  in a frame, and browsers don't store them.
+  in a frame, and browsers don't store them. Only the fonts stay in a browser, for a week.
 - Replies of agents are Markdown from a source that isn't trusted. HTML in them shows as text, links lead only to web
   and mail addresses, and images are links, as loading one could send data to another site.
 - Reeve runs programs such as tmux without a shell, and checks pane IDs against those of tmux. Only the command that
@@ -156,7 +156,7 @@ All of it is in `~/.local/state/reeve`, or under `XDG_STATE_HOME` if that is set
 - `statusline/` has the model, the effort, the share of the context and the limits of each Claude Code session, and no
   text.
 
-The browser keeps unsent texts and which sessions are folded.
+The browser keeps unsent texts, which sessions are folded, and the theme.
 
 The log has sign-ins, refused attempts, enrolments, and which pane got a text, a key or an agent. It never has the text.
 It has no addresses of visitors, as Reeve sees only the proxy.

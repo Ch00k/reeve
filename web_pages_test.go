@@ -175,33 +175,34 @@ func TestSessionsPage(t *testing.T) {
 	texts := func(counts, claudeState, codexState string) []string {
 		return []string{
 			`data-name="other"`,
-			"<b>other</b> <small>2 windows</small>",
-			`<i>0</i> <span class="nm">trial</span> <small>1 agent</small>`,
+			"<b>other</b> <small>1 agent</small>",
+			`<i>0</i> <span class="nm">trial</span> </div>`,
 			`href="/panes/3"`,
-			"<b>0 Claude</b> <span>No conversation found</span>",
+			"<i>0</i> <b>Claude</b> <span>No conversation found</span>",
 			`<span class="age">`,
-			`<i>7</i> <span class="nm">ended</span> <small></small>`,
-			`href="/panes/4"><span>0 exited</span> <code>`,
+			`<i>7</i> <span class="nm">ended</span> <small>1 pane</small>`,
+			`href="/panes/4"><i>0</i> <span>exited</span> <code>`,
 			`data-name="work"`,
 			"<b>work</b> <small>" + counts + "</small>",
-			`<i>0</i> <span class="nm">&lt;b&gt;api&lt;/b&gt;</span> <small>2 agents</small>`,
+			`<i>0</i> <span class="nm">&lt;b&gt;api&lt;/b&gt;</span> </div>`,
 			`href="/panes/0"`,
-			"<b>0 Claude</b> <span>" + claudeState + "</span>",
+			"<i>0</i> <b>Claude</b> <span>" + claudeState + "</span>",
 			"Fix &lt;img src=x onerror=alert(1)&gt;",
 			`<p class="m">Use &lt;script&gt;alert(2)&lt;/script&gt; and then stop</p>`,
 			`href="/panes/1"`,
-			"<b>1 Codex</b> <span>" + codexState + "</span>",
+			"<i>1</i> <b>Codex</b> <span>" + codexState + "</span>",
 			"Parts list",
 			`<p class="m">You: Sort the parts</p>`,
-			`<i>5</i> <span class="nm">logs</span> <small></small>`,
-			`href="/panes/2"><span>0 cat</span> <code>`,
+			`<i>5</i> <span class="nm">logs</span> <small>1 pane</small>`,
+			`href="/panes/2"><i>0</i> <span>cat</span> <code>`,
 		}
 	}
 	const working = `<span class="working"></span>Working`
+	const oneWorks = `<span class="busy"><span class="working"></span>1 working</span> 2 agents`
 
 	shared := &snapshots{}
 	page := openPage(t, shared)
-	requireInOrder(t, page, texts("1 working", "Idle", working)...)
+	requireInOrder(t, page, texts(oneWorks, "Idle", working)...)
 	if strings.Contains(page, `role="alert"`) {
 		t.Errorf("unexpected error in %s", page)
 	}
@@ -211,7 +212,7 @@ func TestSessionsPage(t *testing.T) {
 	}
 	expire(shared)
 	page = openPage(t, shared)
-	requireInOrder(t, page, texts("1 working", "Unknown", working)...)
+	requireInOrder(t, page, texts(oneWorks, "Unknown", working)...)
 	requireInOrder(t, page, `role="alert" data-may-wait>`, "claude agents --json")
 	requireInOrder(t, openPage(t, &snapshots{}), `role="alert" data-may-wait>`, "No conversation found", "1 working")
 
@@ -223,7 +224,7 @@ func TestSessionsPage(t *testing.T) {
 	writeSessionFile(t, locks, "")
 	expire(shared)
 	page = openPage(t, shared)
-	requireInOrder(t, page, texts("2 windows", "Idle", "Unknown")...)
+	requireInOrder(t, page, texts("2 agents", "Idle", "Unknown")...)
 	requireInOrder(t, page, `role="alert" data-may-wait>`, "thread-writer-locks")
 }
 
@@ -319,11 +320,11 @@ func TestMissingClaudeNotice(t *testing.T) {
 func TestUnreadableCommand(t *testing.T) {
 	windows := []tmuxWindow{{panes: []tmuxPane{{id: "%0", pid: 1, directory: "/parts"}}}}
 	page := renderSessions(t, newSessionsPart(snapshot{tmux: []tmuxSession{{windows: windows}}}))
-	requireInOrder(t, page, "<span>0 unknown</span> <code>/parts</code>")
+	requireInOrder(t, page, "<i>0</i> <span>unknown</span> <code>/parts</code>")
 }
 
-// TestSessionsStates counts the agents of each tmux session that wait and work, and
-// shows what each one waits for. A window opens only if it has a pane without an agent.
+// TestSessionsStates counts the agents of each tmux session, and those of them that
+// wait and work, and shows what each one waits for. A window opens only if it has a pane without an agent.
 // An error of something else than the sessions does not put their states in doubt.
 func TestSessionsStates(t *testing.T) {
 	now := time.Now()
@@ -368,19 +369,19 @@ func TestSessionsStates(t *testing.T) {
 		t,
 		page,
 		`role="alert">the limits`,
-		`<small><span class="w">2 waiting</span>, 1 working</small>`,
+		`<small><span class="w">2 waiting</span> <span class="busy"><span class="working"></span>1 working</span> 5 agents</small>`,
 		`id="window-1-4"`,
-		"<small>5 agents</small>",
+		"<small>1 more pane</small>",
 		`id="pane-1-0" href="/panes/0" data-waiting>`,
-		`<b>1 Claude</b> <span><span class="w">Waiting: permission prompt</span></span> <span class="age">12m</span>`,
+		`<i>1</i> <b>Claude</b> <span>Waiting: permission prompt</span> <span class="age">12m</span>`,
 		"Fix the rounding",
 		`<p class="m">`+strings.Repeat("é", messageLength)+"</p>",
-		`<span class="w">Waiting</span></span> <span class="age">3h1m</span>`,
+		`<span>Waiting</span> <span class="age">3h1m</span>`,
 		`href="/panes/2">`,
-		"<b>3 Codex</b>",
+		"<i>3</i> <b>Codex</b>",
 		"Idle",
 		"Unknown",
-		`<small><span class="w">2 waiting</span>, 1 working</small>`,
+		`<small><span class="w">2 waiting</span> <span class="busy"><span class="working"></span>1 working</span> 5 agents</small>`,
 		`id="window-2-4"`,
 		`id="pane-2-0"`,
 		`id="window-2-4-2"`,
@@ -388,9 +389,10 @@ func TestSessionsStates(t *testing.T) {
 		`id="pane-2-0-2" href="/panes/0"`,
 		"<small>1 window</small>",
 		`id="window-3-5" type="button" aria-expanded="false">`,
+		"<small>1 pane</small>",
 		`data-name="full"`,
+		"<small>1 agent</small>",
 		`<div class="win">`,
-		"<small>1 agent</small></div>",
 	)
 }
 

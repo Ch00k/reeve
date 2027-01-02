@@ -6,7 +6,7 @@
 </head>
 <body>
 <main class="app">
-<div class="top"><input type="search" id="filter" placeholder="Filter windows" aria-label="Filter windows" autocomplete="off"><button class="jump" type="button" hidden></button></div>
+<div class="top"><input type="search" id="filter" placeholder="Filter windows" aria-label="Filter windows" autocomplete="off"><button class="jump" type="button" hidden></button><button class="pick" type="button" aria-label="Theme"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z"/></svg></button></div>
 <div class="scroll" tabindex="-1">
 <div data-every="3000" hx-get="/updates" hx-trigger="update" hx-swap="innerMorph" hx-include="#shown" hx-sync="this:queue last" hx-config="timeout:10s">{{.Part}}</div>
 <p class="none" role="status"></p>
@@ -14,6 +14,16 @@
 {{end}}</div>
 <div role="status"><p class="note offline" hidden>Connection lost. Trying again.</p></div>
 </main>
+<dialog id="themes" aria-labelledby="themes-title">
+<form method="dialog">
+<div class="heading"><h2 id="themes-title">Theme</h2><button type="submit">Done</button></div>
+<div class="themes">
+<label data-theme="flat"><input type="radio" name="theme" value="flat" checked>Flat<span class="colours"></span></label>
+<label data-theme="light"><input type="radio" name="theme" value="light">Light<span class="colours"></span></label>
+<label data-theme="dark"><input type="radio" name="theme" value="dark">Dark<span class="colours"></span></label>
+</div>
+</form>
+</dialog>
 </body>
 </html>
 
@@ -23,25 +33,26 @@
 {{end}}{{with .Limits}}{{template "limits" .}}
 {{end}}{{range .Sessions}}<section id="session-{{.ID}}" data-name="{{.Name}}">
 <h2 class="ses"><button type="button" aria-expanded="true"><span class="chev"></span><b>{{.Name}}</b> <small>
-{{- if .Waiting}}<span class="w">{{.Waiting}} waiting</span>{{if .Working}}, {{end}}{{end}}
-{{- if .Working}}{{.Working}} working{{end}}
-{{- if not (or .Waiting .Working)}}{{len .Windows}} window{{if gt (len .Windows) 1}}s{{end}}{{end}}</small></button></h2>
+{{- if .Waiting}}<span class="w">{{.Waiting}} waiting</span> {{end}}
+{{- if .Working}}<span class="busy"><span class="working"></span>{{.Working}} working</span> {{end}}
+{{- if .Agents}}{{.Agents}} agent{{if gt .Agents 1}}s{{end}}{{else}}{{len .Windows}} window{{if gt (len .Windows) 1}}s{{end}}{{end}}</small></button></h2>
 {{range .Windows}}<div class="box">
-{{if eq .Agents (len .Panes)}}<div class="win">{{template "window" .}}</div>
+{{if not .Others}}<div class="win">{{template "window" .}}</div>
 {{- else}}<button class="win" id="window-{{.ID}}" type="button" aria-expanded="false">{{template "window" .}}<span class="chev"></span></button>{{end}}
+<div class="panes">
 {{range .Panes}}{{if .IsAgent}}<a class="ag" id="pane-{{.ID}}" href="{{.Address}}"{{if eq .Status "waiting"}} data-waiting{{end}}>
-<div class="h"><b>{{.Index}} {{.Label}}</b> <span>
+<div class="h"><i>{{.Index}}</i> <b>{{.Label}}</b> <span>
 {{- if not .Matched}}No conversation found
-{{- else if eq .Status "waiting"}}<span class="w">Waiting{{with .WaitingFor}}: {{.}}{{end}}</span>
+{{- else if eq .Status "waiting"}}Waiting{{with .WaitingFor}}: {{.}}{{end}}
 {{- else if eq .Status "busy"}}<span class="working"></span>Working
 {{- else if eq .Status "idle"}}Idle
 {{- else}}Unknown{{end}}</span> <span class="age">{{.Age}}</span></div>
-{{with .Title}}<p class="title">{{.}}</p>
-{{end}}{{with .Message}}<p class="m">{{.}}</p>
+{{if or .Title .Message}}<div class="about">{{with .Title}}<p class="title">{{.}}</p>{{end}}{{with .Message}}<p class="m">{{.}}</p>{{end}}</div>
 {{end}}</a>
-{{else}}<a class="sh" id="pane-{{.ID}}" href="{{.Address}}"><span>{{.Index}} {{.Label}}</span> <code>{{.Directory}}</code></a>
+{{else}}<a class="sh" id="pane-{{.ID}}" href="{{.Address}}"><i>{{.Index}}</i> <span>{{.Label}}</span> <code>{{.Directory}}</code></a>
 {{end}}{{end}}</div>
+</div>
 {{end}}</section>
 {{end}}{{end}}
 
-{{define "window"}}<i>{{.Index}}</i> <span class="nm">{{.Name}}</span> <small>{{with .Agents}}{{.}} agent{{if gt . 1}}s{{end}}{{end}}</small>{{end}}
+{{define "window"}}<i>{{.Index}}</i> <span class="nm">{{.Name}}</span> {{with .Others}}<small>{{.}}{{if $.Agents}} more{{end}} pane{{if gt . 1}}s{{end}}</small>{{end}}{{end}}
