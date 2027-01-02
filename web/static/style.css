@@ -426,8 +426,10 @@ i {
 }
 
 .sh:active,
-.ag:active .h {
+.ag:active .h,
+.ag[data-waiting]:active .h {
   background: var(--rule);
+  color: var(--ink);
 }
 
 .ag .h,

@@ -267,10 +267,11 @@ const readCurrentTab = () => document.querySelector('.tabs [aria-current]');
 const showCurrentTab = () => readCurrentTab()?.scrollIntoView({ inline: 'center' });
 // An agent that starts or stops waiting or working changes the width of its tab, which
 // moves those after it. The current tab stays in sight, unless the user has scrolled
-// away from it.
+// away from it. Without tabs, as when tmux doesn't answer, it counts as in sight, so
+// that it is when they return.
 const isCurrentTabInSight = () => {
   const tab = readCurrentTab();
-  if (!tab) return false;
+  if (!tab) return true;
   const place = tab.getBoundingClientRect();
   const strip = tab.parentElement.getBoundingClientRect();
   // Scrolling can leave a tab a fraction of a pixel outside.
