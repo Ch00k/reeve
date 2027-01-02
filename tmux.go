@@ -38,8 +38,7 @@ func tmuxFilter(input string, args ...string) (string, error) {
 }
 
 // tmuxWithServerPath is tmuxOutput for a command that makes a session or a window.
-// tmux gives those the PATH of the client, and that of a service is often short. With
-// -N, a server that has ended meanwhile isn't started again with that environment.
+// tmux gives those the PATH of the client, and that of a service is often short.
 func tmuxWithServerPath(args ...string) (string, error) {
 	path, err := tmuxOutput("show-environment", "-g", "PATH")
 	if err != nil {
@@ -48,16 +47,17 @@ func tmuxWithServerPath(args ...string) (string, error) {
 	if !strings.HasPrefix(path, "PATH=") {
 		return "", fmt.Errorf("unexpected PATH from tmux: %q", path)
 	}
-	return tmuxRun("", append(os.Environ(), strings.TrimSuffix(path, "\n")), append([]string{"-N"}, args...)...)
+	return tmuxRun("", append(os.Environ(), strings.TrimSuffix(path, "\n")), args...)
 }
 
 // tmuxRun runs a tmux command with an input and an environment, which is that of
-// this program if it is nil.
+// this program if it is nil. With -N, it never starts a server, which would have that
+// environment.
 func tmuxRun(input string, environment []string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTimeout)
 	defer cancel()
 
-	cmd := tmuxCommand(ctx, args...)
+	cmd := tmuxCommand(ctx, append([]string{"-N"}, args...)...)
 	cmd.Stdin = strings.NewReader(input)
 	cmd.Env = environment
 	out, err := cmd.Output()

@@ -82,10 +82,11 @@ func newProjectSessions(directories []string) (*projectSessions, error) {
 }
 
 // sessionName returns the name of the session for a projects directory. It has only
-// characters that neither tmux nor a shell treats specially.
+// characters that neither tmux nor a shell treats specially. Marks, such as the vowel
+// signs of Hindi, are parts of letters.
 func sessionName(directory string) string {
 	return sessionPrefix + strings.Map(func(r rune) rune {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' {
+		if unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r) || r == '-' || r == '_' {
 			return r
 		}
 		return '_'

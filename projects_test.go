@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -100,15 +99,16 @@ func requireSessions(t *testing.T, sessions *projectSessions) map[string]string 
 // TestProjectSessionNames names a session after each directory and has the one for
 // temporary projects last. Characters with a meaning for tmux or a shell are replaced.
 func TestProjectSessionNames(t *testing.T) {
-	directories := makeDirectories(t, "personal", "a.b:c d", "Café_2-x", "#{pid}';")
+	directories := makeDirectories(t, "personal", "a.b:c d", "Café_2-x", "#{pid}';", "दिन")
 	t.Chdir(directories[0])
-	sessions := projectSessionsOf(t, ".", directories[1]+"/", directories[2], directories[3])
+	sessions := projectSessionsOf(t, ".", directories[1]+"/", directories[2], directories[3], directories[4])
 
 	want := []projectSession{
 		{"reeve-personal", directories[0]},
 		{"reeve-a_b_c_d", directories[1]},
 		{"reeve-Café_2-x", directories[2]},
 		{"reeve-__pid___", directories[3]},
+		{"reeve-दिन", directories[4]},
 		{"reeve-tmp", "/tmp"},
 	}
 	if fmt.Sprint(sessions.all) != fmt.Sprint(want) {
@@ -185,7 +185,7 @@ func TestEnsureInRunningServer(t *testing.T) {
 
 	sessions := projectSessionsOf(t, makeDirectories(
 		t, "plain", "two words", "c#", "#{pid} ##", "b#[red]", "b2##[", "c3#(date)", "it's $(id) $1", `"quoted"`,
-		"ends;", `ends too\;`, "%H",
+		"ends;", `ends too\;`, "%H", "दिन", "decomposed e\u0301",
 	)...)
 	sessions.ensureAll()
 
@@ -281,22 +281,20 @@ func TestServerPathStartsNoServer(t *testing.T) {
 	if _, err := tmuxWithServerPath(command...); !noTmuxSessions(err) {
 		t.Errorf("error %v", err)
 	}
-	if _, err := tmuxRun("", nil, append([]string{"-N"}, command...)...); !noTmuxSessions(err) {
-		t.Errorf("with -N: %v", err)
+	if _, err := tmuxOutput(command...); !noTmuxSessions(err) {
+		t.Errorf("without a look at the PATH: %v", err)
 	}
 }
 
-// TestEnsureReportsEndedSession reports a session whose shell ends at once, as with
-// a default command that fails.
+// TestEnsureReportsEndedSession reports a session that ends at once, as with a default
+// command that fails. A hook ends it here, as a shell can take a moment to end.
 func TestEnsureReportsEndedSession(t *testing.T) {
 	startTmux(t, "cat")
-	runTmux(t, "set-option", "-g", "default-command", "exit")
+	runTmux(t, "set-hook", "-g", "after-set-option", "kill-session -t ="+temporarySession)
 	sessions := projectSessionsOf(t)
-	waitFor(t, "the error", func() bool {
-		// The session can still be there for a moment.
-		_, err := sessions.ensure(sessions.all[0])
-		return err != nil && err.Error() == "it ended at once"
-	})
+	if id, err := sessions.ensure(sessions.all[0]); err == nil || err.Error() != "it ended at once" {
+		t.Errorf("got %q, %v", id, err)
+	}
 }
 
 // TestStartServer starts the tmux server through each login shell. The server has what
@@ -509,21 +507,4 @@ func TestStopWebInTerminal(t *testing.T) {
 
 	t.Setenv("TMUX_TMPDIR", sockets)
 	requireSessions(t, sessions)
-}
-
-// makeSocketDirectory creates a directory for the socket of another tmux server, which
-// ends with the test.
-func makeSocketDirectory(t *testing.T) string {
-	t.Helper()
-	dir, err := shortTempDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		cmd := tmuxCommand(context.Background(), "kill-server")
-		cmd.Env = append(os.Environ(), "TMUX_TMPDIR="+dir)
-		_ = cmd.Run()
-		_ = os.RemoveAll(dir)
-	})
-	return dir
 }

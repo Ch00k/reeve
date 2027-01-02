@@ -64,7 +64,7 @@ flowchart TB
   in the terminal title for Codex.
 - **All requests share one list** of the panes and the sessions, which is used for 2 seconds. The page of a pane and the
   actions also read the current state of that pane. Nothing is read while no page is visible. Each tmux command ends
-  after 3 seconds.
+  after 3 seconds. The start of a tmux server through the login shell can take 15 seconds.
 - **The browser asks for updates**: every second for a pane and every 3 seconds for the list. The answer is empty if
   nothing has changed.
 
