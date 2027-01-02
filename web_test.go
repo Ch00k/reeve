@@ -165,12 +165,17 @@ func TestWebHeaders(t *testing.T) {
 	}
 }
 
-// TestWebStaticFiles serves the static files and nothing beside them. Their
-// names and contents don't tell which program this is, and neither do the
-// names of the templates.
+// TestWebStaticFiles serves the static files and nothing beside them, and lets
+// browsers keep the fonts for a week. The names and contents of the files don't tell
+// which program this is, and neither do the names of the templates.
 func TestWebStaticFiles(t *testing.T) {
 	if w := request(t, "GET", styles, nil); !strings.HasPrefix(w.Header().Get("Content-Type"), "text/css") {
 		t.Errorf("styles have the type %q", w.Header().Get("Content-Type"))
+	}
+	font := request(t, "GET", "/static/iosevka-fixed-regular.woff2", nil)
+	if font.Code != http.StatusOK || font.Header().Get("Content-Type") != "font/woff2" ||
+		font.Header().Get("Cache-Control") != "max-age=604800" {
+		t.Errorf("a font has the status %d and the headers %v", font.Code, font.Header())
 	}
 	for _, path := range []string{"/static/", "/static/..%2ftemplates%2fsessions.html", "/static/missing.css"} {
 		if w := request(t, "GET", path, nil); w.Code == http.StatusOK {

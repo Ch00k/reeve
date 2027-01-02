@@ -89,7 +89,7 @@ func TestUsageOnPanePage(t *testing.T) {
 	requireInOrder(
 		t,
 		page,
-		`<div class="info"><span>gpt-a, high</span><span>Context <b>25%</b></span><progress class="meter" max="100" value="25" aria-hidden="true">`,
+		`<div class="info"><span>gpt-a, high</span><span>Context</span><progress class="meter" max="100" value="25" aria-hidden="true"></progress><b>25%</b>`,
 	)
 	if strings.Contains(page, link) {
 		t.Errorf("a link for Claude Code in %s", page)
@@ -107,7 +107,7 @@ func TestUsageOnPanePage(t *testing.T) {
 		requireInOrder(
 			t,
 			page,
-			`<div class="info"><span>Example 1, high</span><span>Context <b class="hi">80%</b></span><progress class="meter" max="100" value="80"`,
+			`<div class="info"><span>Example 1, high</span><span>Context</span><progress class="meter high" max="100" value="80"`,
 		)
 		if strings.Contains(page, link) {
 			t.Errorf("a link to set up the status line in %s", page)
@@ -180,16 +180,16 @@ func TestLimitsOnSessionsPage(t *testing.T) {
 	requireInOrder(
 		t,
 		got,
-		"<dt>Claude</dt><dd><span>5 hours</span><b>42%</b><progress",
-		`value="42"`,
-		"<small>resets in 1h50m</small></dd>",
-		`<dd><span>Week</span><b class="hi">84%</b><progress`,
-		`value="84"`,
-		"<small>resets in 2d5h</small></dd>",
+		"<dt>Claude</dt><dd><span>5h</span><progress",
+		`class="meter" max="100" value="42"`,
+		"</progress><b>42%</b><small>1h50m left</small></dd>",
+		"<dd><span>week</span><progress",
+		`class="meter high" max="100" value="84"`,
+		"</progress><b>84%</b><small>2d5h left</small></dd>",
 		`<dt>Claude new</dt><dd class="unset">`,
 		`href="https://github.com/Ch00k/reeve/blob/main/docs/setup.md#status-line-of-claude-code"`,
-		"<dt>Codex</dt><dd></dd><dd><span>Week</span><b>36%</b>",
-		"<small>resets in 30m</small></dd>",
+		"<dt>Codex</dt><dd></dd><dd><span>week</span>",
+		"<b>36%</b><small>30m left</small></dd>",
 	)
 	if count := strings.Count(got, "<dt>"); count != 3 {
 		t.Errorf("limits of %d agents in %s", count, got)
@@ -221,12 +221,12 @@ func TestCodexLimitsOnSessionsPage(t *testing.T) {
 	requireInOrder(
 		t,
 		page,
-		"<dt>Codex</dt><dd><span>5 hours</span><b>42%</b><progress",
-		`value="42"`,
-		"<small>resets in 1h50m</small></dd>",
-		`<dd><span>Week</span><b class="hi">80%</b><progress`,
-		`value="80"`,
-		"<small>resets in 2d5h</small></dd>",
+		"<dt>Codex</dt><dd><span>5h</span><progress",
+		`class="meter" max="100" value="42"`,
+		"</progress><b>42%</b><small>1h50m left</small></dd>",
+		"<dd><span>week</span><progress",
+		`class="meter high" max="100" value="80"`,
+		"</progress><b>80%</b><small>2d5h left</small></dd>",
 	)
 
 	// The window of 5 hours resets after the limits were read.
@@ -246,7 +246,7 @@ func TestCodexLimitsOnSessionsPage(t *testing.T) {
 		`{"limit_id":"codex","primary":{"used_percent":36,"window_minutes":10080,"resets_at":%d}}`,
 		resetsAt(time.Hour),
 	)))
-	requireInOrder(t, openPage(t, &snapshots{}), "<dt>Codex</dt><dd></dd><dd><span>Week</span><b>36%</b>")
+	requireInOrder(t, openPage(t, &snapshots{}), "<dt>Codex</dt><dd></dd><dd><span>week</span>", "<b>36%</b>")
 
 	t.Setenv("CODEX_HOME", t.TempDir())
 	writeSessionFile(t, filepath.Join(os.Getenv("CODEX_HOME"), "sessions"), "")

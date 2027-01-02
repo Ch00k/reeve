@@ -123,6 +123,20 @@ Cross-compile for a Mac with `GOOS=darwin GOARCH=arm64 make build`. `pre-commit 
 `web/static/htmx.min.js` is htmx 4.0.2, unchanged from `dist/htmx.min.js` of the npm package
 [`htmx.org`](https://www.npmjs.com/package/htmx.org/v/4.0.2). Its licence is Zero-Clause BSD.
 
+The fonts in `web/static` are under the SIL Open Font License, which is in `fonts-license.txt` there:
+
+- IBM Plex Sans Condensed is unchanged from `fonts/complete/woff2` of the npm package
+  [`@ibm/plex-sans-condensed`](https://www.npmjs.com/package/@ibm/plex-sans-condensed/v/3.0.0) 3.0.0.
+- Iosevka Fixed is from `PkgWebFont-IosevkaFixed` of
+  [Iosevka 34.10.0](https://github.com/be5invis/Iosevka/releases/tag/v34.10.0), with only the characters that text and
+  terminals need. This makes it:
+
+  ```
+  pyftsubset IosevkaFixed-Regular.woff2 --flavor=woff2 --output-file=web/static/iosevka-fixed-regular.woff2 \
+    --layout-features=ccmp,mark,mkmk --name-IDs='*' \
+    --unicodes=U+0020-024F,U+02B0-036F,U+0370-03FF,U+0400-052F,U+1E00-1EFF,U+2000-206F,U+2070-209F,U+20A0-20BF,U+2100-214F,U+2190-23FF,U+2460-24FF,U+2500-27BF,U+27F0-27FF,U+2800-28FF,U+2B00-2BFF
+  ```
+
 CI (`.github/workflows/ci.yml`) lints and runs the tests on Linux and macOS for every push to `main` and every pull
 request. The tests of tmux and processes run against tmux servers of their own, with bash, zsh and fish. They skip a
 program that is not installed, but fail in CI. The tests that run the real `claude` CLI use temporary configs and skip

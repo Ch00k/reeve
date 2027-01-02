@@ -99,3 +99,18 @@ addEventListener('pagehide', () => {
   const choices = { opened: [...opened], onlyWaiting, filter: filter.value, top: scrollBox.scrollTop };
   sessionStorage.setItem('list', JSON.stringify(choices));
 });
+
+const themes = document.querySelector('#themes');
+document.querySelector('.pick').addEventListener('click', () => {
+  const { theme } = document.documentElement.dataset;
+  const choice = themes.querySelector(`[value="${theme}"]`);
+  if (choice) choice.checked = true;
+  themes.showModal();
+});
+themes.addEventListener('change', ({ target }) => {
+  localStorage.setItem('theme', target.value);
+  showTheme();
+});
+themes.addEventListener('click', ({ target }) => {
+  if (target === themes) themes.close();
+});
