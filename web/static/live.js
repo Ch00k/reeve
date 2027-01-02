@@ -263,15 +263,23 @@ const dropClosed = (process, conversation) => {
   if (drafts.includes(shown.draft)) elements.text.value = '';
 };
 
+const readCurrentTab = () => document.querySelector('.tabs [aria-current]');
+const showCurrentTab = () => readCurrentTab()?.scrollIntoView({ inline: 'center' });
 // An agent that starts or stops waiting or working changes the width of its tab, which
-// moves those after it.
-const showCurrentTab = () => document.querySelector('.tabs [aria-current]')?.scrollIntoView({ inline: 'center' });
-const readTabsWidth = () => document.querySelector('.tabs')?.scrollWidth;
-let tabsWidth = readTabsWidth();
+// moves those after it. The current tab stays in sight, unless the user has scrolled
+// away from it.
+const isCurrentTabInSight = () => {
+  const tab = readCurrentTab();
+  if (!tab) return false;
+  const place = tab.getBoundingClientRect();
+  const strip = tab.parentElement.getBoundingClientRect();
+  // Scrolling can leave a tab a fraction of a pixel outside.
+  return place.left >= strip.left - 1 && place.right <= strip.right + 1;
+};
+let wasCurrentTabInSight = false;
+document.addEventListener('htmx:before:swap', () => { wasCurrentTabInSight = isCurrentTabInSight(); });
 const keepCurrentTab = () => {
-  const width = readTabsWidth();
-  if (width !== tabsWidth) showCurrentTab();
-  tabsWidth = width;
+  if (wasCurrentTabInSight && !isCurrentTabInSight()) readCurrentTab()?.scrollIntoView({ inline: 'nearest' });
 };
 addEventListener('resize', showCurrentTab);
 
@@ -301,6 +309,12 @@ const showFailure = ({ target }, failed) => {
 };
 document.addEventListener('htmx:error', (event) => showFailure(event, true));
 document.addEventListener('htmx:after:request', (event) => showFailure(event, event.detail.ctx.response.status >= 400));
+
+// The page shows before its fonts, which have other widths.
+document.fonts.addEventListener('loadingdone', () => {
+  showCurrentTab();
+  fitText();
+});
 
 showCurrentTab();
 showDraft();

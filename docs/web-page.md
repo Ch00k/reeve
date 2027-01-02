@@ -17,8 +17,8 @@ Code or Codex, with their state, title, the start of the last message and its ag
 time since anything last happened in the window. On top, the page shows how much of the 5-hour and the weekly limit of
 each agent is used.
 
-- Select a tmux session to fold it. It still shows how many agents it has, and how many of them wait or work. Your
-  browser remembers which sessions are folded.
+- Select a tmux session to fold it. It still shows how many agents it has, and how many of them wait or work. Without
+  an agent, it shows its number of windows. Your browser remembers which sessions are folded.
 - Select a window to see its panes without an agent, with their command and directory.
 - Type in the filter to see only the windows with that text in their name or in the title of an agent.
 - If an agent waits for you, a button shows how many do. Select it to see only those agents.

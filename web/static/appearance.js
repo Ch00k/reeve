@@ -5,6 +5,8 @@ const showTheme = () => {
   if (theme) document.documentElement.dataset.theme = theme;
 };
 showTheme();
+// A page that the browser kept for the Back button doesn't run this script again.
+addEventListener('pageshow', showTheme);
 addEventListener('storage', ({ key }) => {
   if (key === 'theme') showTheme();
 });

@@ -421,8 +421,13 @@ i {
   touch-action: manipulation;
 }
 
-:is(.ag, button.win, .sh):active {
+:is(.ag, button.win):active {
   background: var(--fill);
+}
+
+.sh:active,
+.ag:active .h {
+  background: var(--rule);
 }
 
 .ag .h,
