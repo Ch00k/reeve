@@ -21,6 +21,7 @@ flowchart TB
     agents["Claude Code and Codex"]
     transcripts[("Transcripts")]
     usage[("Context and limits")]
+    openrouter["OpenRouter<br>(only with -voice-key)"]
 
     phone -- "HTTPS" --> proxy
     proxy -- "-url" --> signin
@@ -34,6 +35,7 @@ flowchart TB
     agents -- "reeve statusline" --> usage
     transcripts --> pages
     usage --> pages
+    pages -- "recordings and hints" --> openrouter
 ```
 
 - **One program.** `reeve web` is a mode of the same binary as the terminal UI. It runs in the foreground, needs only
@@ -91,6 +93,24 @@ When Claude Code or Codex change their screens, Reeve can fail to recognise a pr
 It then sends nothing by itself. **Paste anyway** pastes without Enter, and **Enter** works while the screen stands
 still. A Codex that waits can show as working.
 
+## Dictation
+
+With `-voice-key`, the page can record a prompt and have a model on [OpenRouter](https://openrouter.ai) transcribe it.
+It is **the first and only part of Reeve that contacts a third party**. The dictation of the iOS keyboard gets technical
+terms wrong, and a web page can't use the better one of the Claude app. A model that runs on your computer would need a
+strong one. So it is an option that is off by default. Without it, the page has no button and the server no route for
+recordings.
+
+- **The browser records and the server asks OpenRouter**, so the key never gets to the browser.
+- **The text goes into the box, not to the agent.** You read it before you send it.
+- **The page makes no other request while it has a recording.** So the box can't change to another conversation, no Send
+  overlaps with the text, and an expired sign-in can't replace the page and lose the recording.
+- **Hints** are the names in the nearest `.reeve/hints`. The browser sends along which process it showed. If the pane
+  has another one by now, Reeve sends no hints, as its directory can be that of another project.
+- **Nothing is tried again by itself.** The browser keeps the recording, and you decide.
+
+[What goes to OpenRouter](#what-goes-to-openrouter) is part of the security model.
+
 ## Security model
 
 **Whoever can use the page can run commands as you**, as the agents run what they are asked to. The sign-in protects
@@ -142,9 +162,9 @@ These hold in both modes:
 - Reeve runs programs such as tmux without a shell, and checks pane IDs against those of tmux. Only the command that
   starts an agent is typed into the shell of a pane. It is set when Reeve starts, never by a request.
 
-With `-url`, requests are limited in size, and there can be at most 50,000 unfinished sign-ins, of which the oldest go
-first. Reeve has no rate limit, so a flood of requests can keep you from signing in while it lasts. Settings of HTTPS,
-such as HSTS, are up to the proxy.
+With `-url`, requests are limited to 1 MB, and recordings to 10 MB. There can be at most 50,000 unfinished sign-ins, of
+which the oldest go first. Reeve has no rate limit, so a flood of requests can keep you from signing in while it lasts.
+Settings of HTTPS, such as HSTS, are up to the proxy.
 
 ### Stored data
 
@@ -160,6 +180,20 @@ The browser keeps unsent texts, which sessions are folded, and the theme.
 
 The log has sign-ins, refused attempts, enrolments, and which pane got a text, a key or an agent. It never has the text.
 It has no addresses of visitors, as Reeve sees only the proxy.
+
+### What goes to OpenRouter
+
+Only with `-voice-key`, and only when you dictate:
+
+- OpenRouter and the provider of the model (Microsoft or ElevenLabs) get the recording and the hints. What they keep is
+  up to them and to the privacy settings of your OpenRouter account.
+- Reeve doesn't store the recording or the text. The log has the pane, the model, the length in bytes and the status,
+  never the recording, the text, the hints or the key.
+- The key is in a file, as every user of the computer can see the arguments of a program. Reeve doesn't start if other
+  users can read the file.
+- Reeve reads hints only from a regular file, and follows no symbolic link there. Otherwise a project that you
+  downloaded could have another file of yours sent to OpenRouter.
+- In `-local` mode, everyone who can open the page can use up the credit of the key. So give the key a spending limit.
 
 ### What the sign-in doesn't protect against
 

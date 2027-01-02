@@ -3,13 +3,19 @@
 <head>
 {{template "head" .Title}}
 <script src="/static/live.js" defer></script>
-</head>
+{{if .Voice}}<script src="/static/voice.js" defer></script>
+{{end}}</head>
 <body>
 <main class="app">
 <div class="live" data-every="1000" hx-get="{{.Updates}}" hx-trigger="update" hx-swap="innerMorph" hx-include="#shown" hx-sync="this:queue last" hx-config="timeout:10s">{{.Part}}</div>
 <div role="status"><p class="note offline" hidden>Connection lost. Trying again.</p></div>
 <div id="answer" role="status"></div>
-<div class="keys" id="keys">
+{{if .Voice}}<div class="voice" id="voice" hidden>
+<p><span role="status"></span> <span role="timer"></span></p>
+<button class="button" type="button" id="drop-recording"></button>
+<button class="button main" type="button" id="retry-recording" hidden>Try again</button>
+</div>
+{{end}}<div class="keys" id="keys">
 <button class="button move" type="button" aria-label="Up" hx-post="{{.Address}}/up" hx-include="#process, #conversation" hx-target="#answer" hx-sync="closest .keys:queue all">&uarr;</button>
 <button class="button move" type="button" aria-label="Down" hx-post="{{.Address}}/down" hx-include="#process, #conversation" hx-target="#answer" hx-sync="closest .keys:queue all">&darr;</button>
 {{template "stop" .}}
@@ -21,7 +27,9 @@
 <form id="send" method="post" action="{{.Address}}/prompt" hx-post="{{.Address}}/prompt" hx-target="#answer" hx-sync="this:drop">
 <textarea name="text" rows="1" aria-label="Message to the agent" placeholder="Message the agent" required></textarea>
 </form>
-{{template "stop" .}}
+{{if .Voice}}<button class="button mic" id="mic" type="button" aria-label="Record a message" data-address="{{.Address}}/transcribe" hidden>
+<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1" width="5" height="8.5" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5V15"/><rect class="stop" x="3.5" y="3.5" width="9" height="9" rx="1"/></svg></button>
+{{end}}{{template "stop" .}}
 <button class="button main" type="submit" form="send">Send</button>
 <button class="button main" type="submit" form="send" name="insert" value="true">Insert</button>
 </div>

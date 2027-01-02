@@ -24,9 +24,9 @@ func serveWeb(args []string) error {
 	if err != nil {
 		return err
 	}
-	handler, mode := localWeb(&snapshots{}, settings.commands), "this computer, without sign-in"
+	handler, mode := localWeb(&snapshots{}, settings.commands, settings.voice), "this computer, without sign-in"
 	if settings.public != nil {
-		if handler, err = publicWeb(settings.public, &snapshots{}, settings.commands); err != nil {
+		if handler, err = publicWeb(settings.public, &snapshots{}, settings.commands, settings.voice); err != nil {
 			return fmt.Errorf("-url: %w", err)
 		}
 		mode = settings.public.String()
@@ -46,6 +46,9 @@ func serveWeb(args []string) error {
 	}
 
 	logPrograms()
+	if settings.voice != nil {
+		log.Printf("recordings go to %s on OpenRouter", settings.voice.model)
+	}
 	log.Printf("listening on http://%s for %s", listener.Addr(), mode)
 	server := http.Server{
 		Handler:     handler,
@@ -64,6 +67,8 @@ type webSettings struct {
 	// only for this computer.
 	public   *url.URL
 	commands startCommands
+	// voice is nil if recordings are off.
+	voice *transcriber
 }
 
 func parseWebSettings(args []string) (webSettings, error) {
@@ -74,6 +79,9 @@ func parseWebSettings(args []string) (webSettings, error) {
 	claude := flags.String("claude", "", "the `command` that starts Claude Code in a shell (default claude)")
 	codex := flags.String("codex", "", "the `command` that starts Codex in a shell (default codex --no-daemon,\n"+
 		"with the ID of the conversation in the terminal title)")
+	voiceKey := flags.String("voice-key", "", "turn on dictation, with the OpenRouter API key in this `file`")
+	voiceModel := flags.String("voice-model", "", "the `model` on OpenRouter that transcribes: "+
+		strings.Join(voiceModels, "\nor ")+" (default "+voiceModels[0]+")")
 	_ = flags.Parse(args) // exits on an error
 
 	if flags.NArg() > 0 {
@@ -102,7 +110,12 @@ func parseWebSettings(args []string) (webSettings, error) {
 			*listen,
 		)
 	}
-	return webSettings{address, publicAddress, startCommands{"claude": *claude, "codex": *codex}}, nil
+	voice, err := newTranscriber(*voiceKey, *voiceModel)
+	if err != nil {
+		return webSettings{}, err
+	}
+	commands := startCommands{"claude": *claude, "codex": *codex}
+	return webSettings{address, publicAddress, commands, voice}, nil
 }
 
 // logPrograms logs where tmux and the agents are, as a service often has a
@@ -119,9 +132,9 @@ func logPrograms() {
 }
 
 // localWeb serves the pages without sign-in.
-func localWeb(shared *snapshots, commands startCommands) http.Handler {
+func localWeb(shared *snapshots, commands startCommands, voice *transcriber) http.Handler {
 	mux := http.NewServeMux()
-	routePages(mux, shared, commands, false)
+	routePages(mux, shared, commands, voice, false)
 	return protected(localOnly(mux))
 }
 

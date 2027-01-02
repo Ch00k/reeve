@@ -7,6 +7,7 @@
 - [The page of a pane](#the-page-of-a-pane)
 - [Send prompts and stop agents](#send-prompts-and-stop-agents)
 - [Answer questions](#answer-questions)
+- [Dictate](#dictate)
 - [Start and close agents](#start-and-close-agents)
 - [When Reeve refuses](#when-reeve-refuses)
 
@@ -83,6 +84,31 @@ one only clears open notes or collapses the question.
 
 An answer that you have not inserted stays with its question, and moves to the prompt box once the agent no longer
 waits.
+
+## Dictate
+
+The button with the microphone is there if you [turned dictation on](setup.md#dictate-prompts) and your browser can
+record. It also works for an answer of your own to a question.
+
+1. Select the microphone and speak. The browser asks for your permission the first time.
+2. Select the button again. Your text appears at the cursor in the box a few seconds later.
+3. Check the text, then send it yourself. Dictation never sends anything to the agent.
+
+**Cancel** drops the recording, also while it is being transcribed.
+
+From the start of a recording until its text is in the box, the page stands still: it isn't updated, and the buttons for
+the agent are off. To stop the agent meanwhile, cancel the recording first.
+
+- **After 5 minutes**, the recording ends by itself, with a countdown for the last 30 seconds. All of it is transcribed.
+  Record again to add more.
+- **If the page is hidden or the microphone is taken away**, for example by a call or a locked screen, the recording
+  ends too. What was recorded until then is transcribed once you are back on the page.
+- **After an error**, the page keeps the recording. **Try again** sends it again, and **Discard** drops it.
+- **If your sign-in has expired**, sign in again in another tab, then select **Try again**. A page that you opened from
+  the home screen has no other tab, so there the recording is lost.
+
+Reeve asks before you leave the page with a recording. It is only in the memory of the page, so it is lost when the page
+is reloaded or closed, or when iOS ends it.
 
 ## Start and close agents
 

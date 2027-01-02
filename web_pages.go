@@ -32,8 +32,14 @@ type sessionsPage struct {
 }
 
 // routePages routes the requests. Every route names its method, and a change is
-// always a POST.
-func routePages(mux router, shared *snapshots, commands startCommands, canSignOut bool) {
+// always a POST. Without voice, there is no route for recordings.
+func routePages(
+	mux router,
+	shared *snapshots,
+	commands startCommands,
+	voice *transcriber,
+	canSignOut bool,
+) {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		part, _, err := renderPart("sessions", newSessionsPart(shared.current()))
 		if err != nil {
@@ -46,7 +52,7 @@ func routePages(mux router, shared *snapshots, commands startCommands, canSignOu
 		renderUpdate(w, r, "Sessions", "sessions", newSessionsPart(shared.current()))
 	})
 	mux.HandleFunc("GET /panes/{id}", func(w http.ResponseWriter, r *http.Request) {
-		servePane(w, r, shared.current(), commands)
+		servePane(w, r, shared.current(), commands, voice != nil)
 	})
 	mux.HandleFunc("GET /panes/{id}/updates", func(w http.ResponseWriter, r *http.Request) {
 		part := newPanePart(shared.current(), r.PathValue("id"), requestedView(r))
@@ -58,6 +64,9 @@ func routePages(mux router, shared *snapshots, commands startCommands, canSignOu
 		renderUpdate(w, r, part.title(), "pane", part)
 	})
 	agentActions(mux, shared, commands)
+	if voice != nil {
+		mux.HandleFunc("POST /panes/{id}/transcribe", voice.serve)
+	}
 	mux.HandleFunc("GET /static/{name}", serveStatic)
 }
 

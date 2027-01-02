@@ -62,6 +62,8 @@ type panePage struct {
 	Part    template.HTML
 	// Starts are the agents that can be started here while the shell is idle.
 	Starts []startButton
+	// Voice is set if recordings can be transcribed.
+	Voice bool
 }
 
 // startButton starts an agent, by the name of its program.
@@ -146,7 +148,7 @@ type paneTab struct {
 }
 
 // servePane answers with the page of a pane, by the number in its id.
-func servePane(w http.ResponseWriter, r *http.Request, s snapshot, commands startCommands) {
+func servePane(w http.ResponseWriter, r *http.Request, s snapshot, commands startCommands, voice bool) {
 	number, view := r.PathValue("id"), requestedView(r)
 	content := newPanePart(s, number, view)
 	part, _, err := renderPart("pane", content)
@@ -156,7 +158,13 @@ func servePane(w http.ResponseWriter, r *http.Request, s snapshot, commands star
 	}
 
 	address := "/panes/" + url.PathEscape(number)
-	page := panePage{Title: content.title(), Address: address, Updates: address + "/updates", Part: part}
+	page := panePage{
+		Title:   content.title(),
+		Address: address,
+		Updates: address + "/updates",
+		Part:    part,
+		Voice:   voice,
+	}
 	if view != "" {
 		page.Updates += "?view=" + view
 	}

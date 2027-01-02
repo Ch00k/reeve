@@ -1232,7 +1232,7 @@ func TestActionsPage(t *testing.T) {
 
 	require := func(action, conversation, text, want string) {
 		t.Helper()
-		w := post(localWeb(shared, nil), "/panes/0/"+action, url.Values{
+		w := post(localWeb(shared, nil, nil), "/panes/0/"+action, url.Values{
 			"process": {process}, "conversation": {conversation}, "text": {text},
 		})
 		if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != want {
@@ -1286,7 +1286,7 @@ func TestActionsPage(t *testing.T) {
 	require("stop", talk, "", `<p class="note">`+string(otherConversation)+`</p>`)
 	process = "1"
 	require("stop", talk, "", `<p class="note">`+string(otherAgent)+`</p>`)
-	if w := post(localWeb(shared, nil), "/panes/0/stop", nil); w.Code != http.StatusBadRequest {
+	if w := post(localWeb(shared, nil, nil), "/panes/0/stop", nil); w.Code != http.StatusBadRequest {
 		t.Errorf("without a process: status %d", w.Code)
 	}
 }
@@ -1300,7 +1300,7 @@ func TestEnterPage(t *testing.T) {
 	p.showConversation(t, installAgents(t), false)
 	captureLog(t)
 	shared := &snapshots{}
-	web := localWeb(shared, nil)
+	web := localWeb(shared, nil, nil)
 	send := func(action, digest, anyway string) string {
 		t.Helper()
 		w := post(web, "/panes/0/"+action, url.Values{
@@ -1367,7 +1367,7 @@ func TestAnswerPage(t *testing.T) {
 	p.showConversation(t, installAgents(t), true)
 	captureLog(t)
 	shared := &snapshots{}
-	web := localWeb(shared, nil)
+	web := localWeb(shared, nil, nil)
 	act := func(action string, form url.Values, want string) {
 		t.Helper()
 		form.Set("process", strconv.Itoa(p.process))

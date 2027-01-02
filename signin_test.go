@@ -35,7 +35,7 @@ func startPublicWeb(t *testing.T, address string) *testWeb {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := publicWeb(parsed, &snapshots{}, nil)
+	handler, err := publicWeb(parsed, &snapshots{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestRoutesNeedSignIn(t *testing.T) {
 	guard := &signInGuard{}
 	var open, guarded recordedRoutes
 	guard.routeOpenPages(&open)
-	routePages(&guarded, nil, nil, true)
+	routePages(&guarded, nil, nil, &transcriber{}, true)
 
 	want := []string{
 		"GET /enroll", "GET /sign-in", "GET /static/{name}",

@@ -418,7 +418,7 @@ func TestStartAndClosePage(t *testing.T) {
 	shared := &snapshots{}
 	act := func(action string, process int, want string) {
 		t.Helper()
-		w := post(localWeb(shared, nil), "/panes/0/"+action, map[string][]string{
+		w := post(localWeb(shared, nil, nil), "/panes/0/"+action, map[string][]string{
 			"process": {strconv.Itoa(process)}, "directory": {shell.directory},
 		})
 		if got := strings.TrimSpace(w.Body.String()); got != want {
@@ -547,7 +547,7 @@ func TestStartButtons(t *testing.T) {
 		shared := &snapshots{last: snapshot{tmux: []tmuxSession{{windows: windows}}, missing: test.missing}}
 		hold(shared)
 		w := httptest.NewRecorder()
-		localWeb(shared, test.commands).ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/panes/0", nil))
+		localWeb(shared, test.commands, nil).ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/panes/0", nil))
 
 		var got []string
 		for _, match := range regexp.MustCompile(`hx-post="/panes/0/start/(\w+)"`).FindAllStringSubmatch(w.Body.String(), -1) {
