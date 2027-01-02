@@ -172,6 +172,7 @@ const showActivity = () => {
 // A dialog, or another agent or conversation, ends this for good. A conversation that
 // was not known yet can become known only once.
 const followSent = () => {
+  if (sent === nothingSent) return;
   if (hasDialog() || !isShown(sent.process, sent.conversation)) sent = nothingSent;
   else sent.conversation ||= live.querySelector('#conversation').value;
 };
