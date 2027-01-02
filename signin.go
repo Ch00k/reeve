@@ -201,9 +201,10 @@ func answerOptions(w http.ResponseWriter, action string, options any, err error)
 }
 
 // refusePasskey answers a sign-in or an enrolment that failed. The browser shows the
-// text of a refusal. The log has the reason, which can come from the browser.
+// text of a refusal. The log has the reason, which can come from the browser. Its limit
+// leaves room for a reason with two long host names.
 func refusePasskey(w http.ResponseWriter, action string, err error) {
-	log.Printf("refused %s: %.200q", action, err.Error())
+	log.Printf("refused %s: %.700q", action, err.Error())
 	switch {
 	case errors.Is(err, errLinkInvalid):
 		http.Error(
