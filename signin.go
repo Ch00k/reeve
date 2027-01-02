@@ -67,6 +67,7 @@ func publicWeb(
 	address *url.URL,
 	shared *snapshots,
 	commands startCommands,
+	projects *projectSessions,
 	voice *transcriber,
 ) (http.Handler, error) {
 	site, err := newPasskeySite(address)
@@ -77,7 +78,7 @@ func publicWeb(
 	mux := http.NewServeMux()
 	guard.routeOpenPages(mux)
 	pages := http.NewServeMux()
-	routePages(pages, shared, commands, voice, true)
+	routePages(pages, shared, commands, projects, voice, true)
 	mux.Handle("/", guard.require(pages))
 	return protected(onlyAt(address, limitRequest(mux, voice != nil))), nil
 }
@@ -263,13 +264,13 @@ func signInAddress(page string) string {
 	return signInPath + "?next=" + url.QueryEscape(next)
 }
 
-var panePagePath = regexp.MustCompile(`^/panes/[0-9]+$`)
+var returnPath = regexp.MustCompile(`^/(panes/[0-9]+|new)$`)
 
 // pageAddress returns the path of the page that an address leads to, or else that of
 // the start page. The address can come from anyone, so nothing else of it is used.
 func pageAddress(address string) string {
 	page, err := url.Parse(address)
-	if err != nil || !panePagePath.MatchString(page.Path) {
+	if err != nil || !returnPath.MatchString(page.Path) {
 		return "/"
 	}
 	if view := knownView(page.Query().Get("view")); view != "" {

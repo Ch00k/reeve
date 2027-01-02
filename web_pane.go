@@ -72,6 +72,15 @@ type startButton struct {
 	Label string
 }
 
+// startButtons returns a button for each agent that can be started.
+func startButtons(commands startCommands, missing map[string]bool) []startButton {
+	var buttons []startButton
+	for _, agent := range commands.available(missing) {
+		buttons = append(buttons, startButton{Agent: agent, Label: agentLabel(agent)})
+	}
+	return buttons
+}
+
 // panePart shows the conversation or the screen of an agent, as View says.
 // Without an agent, it has no View and says in State what the pane does. Missing
 // says why there is no pane to show.
@@ -173,9 +182,7 @@ func servePane(w http.ResponseWriter, r *http.Request, s snapshot, commands star
 	if view != "" {
 		page.Updates += "?view=" + view
 	}
-	for _, agent := range commands.available(s.missing) {
-		page.Starts = append(page.Starts, startButton{Agent: agent, Label: agentLabel(agent)})
-	}
+	page.Starts = startButtons(commands, s.missing)
 	status := http.StatusOK
 	if content.Missing != "" {
 		status = http.StatusNotFound

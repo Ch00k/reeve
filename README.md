@@ -103,7 +103,7 @@ reeve enroll "my phone"
 | Option               | What it does                                                                                                          |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `-listen ADDRESS`    | listen on another address than `127.0.0.1:7433`                                                                       |
-| `-projects DIR`      | make a tmux session for the [projects in this directory](docs/setup.md#name-your-projects-directories). Repeatable    |
+| `-projects DIR`      | start agents in the [projects in this directory](docs/setup.md#name-your-projects-directories). Repeatable          |
 | `-claude COMMAND`    | start Claude Code with this command                                                                                   |
 | `-codex COMMAND`     | start Codex with this command                                                                                         |
 | `-voice-key FILE`    | turn on [dictation](docs/setup.md#dictate-prompts), with the [OpenRouter](https://openrouter.ai) API key in this file |

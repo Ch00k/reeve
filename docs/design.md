@@ -40,12 +40,15 @@ flowchart TB
 
 - **One program.** `reeve web` is a mode of the same binary as the terminal UI. It runs in the foreground, needs only
   tmux and an agent, and contains its pages and scripts.
-- **tmux is in charge.** The page mirrors tmux's sessions, windows and panes. It resizes none. The agents belong to
-  tmux, so they run on when Reeve stops. In a service, this needs
+- **tmux is in charge.** The page mirrors tmux's sessions, windows and panes. It resizes only windows that Reeve made.
+  The agents belong to tmux, so they run on when Reeve stops. In a service, this needs
   [a setting](setup.md#run-the-web-page-as-a-service).
 - **Reeve has sessions of its own in tmux**: one for each directory in `-projects`, and `reeve-tmp`. It makes those that
   are missing when it starts, and marks them with the option `@reeve-session`. It leaves alone a session with such a
   name but without the mark.
+- **New agents start in windows of their own** in these sessions. Reeve marks the pane with the option `@reeve-pane`,
+  which has the process of its shell and the ID of its window. The mark counts only while both are the same, so not
+  after `respawn-pane` or once you have moved the pane to another window. Reeve then treats it like any other pane.
 - **The server makes the pages.** They are HTML from Go templates. [htmx](https://htmx.org) replaces the parts that
   change.
 
@@ -63,8 +66,9 @@ flowchart TB
 - **The pane of a conversation** is found by the terminal of the process for Claude Code, and by the conversation's ID
   in the terminal title for Codex.
 - **All requests share one list** of the panes and the sessions, which is used for 2 seconds. The page of a pane and the
-  actions also read the current state of that pane. Nothing is read while no page is visible. Each tmux command ends
-  after 3 seconds. The start of a tmux server through the login shell can take 15 seconds.
+  actions also read the current state of that pane. Reeve drops the list after it has made a window. Nothing is read
+  while no page is visible. Each tmux command ends after 3 seconds. The start of a tmux server through the login shell
+  can take 15 seconds.
 - **The browser asks for updates**: every second for a pane and every 3 seconds for the list. The answer is empty if
   nothing has changed.
 
@@ -83,7 +87,8 @@ tap. Therefore:
 - Reeve presses Enter by itself only if the prompt was empty before and then shows the text. The Enter button sends
   along a digest of the prompt or question that the page showed, and Reeve refuses if the screen has another one by now.
 - Actions on one pane run one at a time.
-- Reeve types into a shell only to start an agent, and only if the shell is at its prompt.
+- Reeve types into a shell only to start an agent, and only if the shell is at its prompt. In a new window, the shell
+  also has to be in the directory of the project, as tmux takes another one if it can't open that.
 
 These checks prevent accidents. They don't limit what someone who has signed in can do.
 
@@ -166,9 +171,10 @@ These hold in both modes:
 - Replies of agents are Markdown from a source that isn't trusted. HTML in them shows as text, links lead only to web
   and mail addresses, and images are links, as loading one could send data to another site.
 - Reeve runs programs such as tmux without a shell, and checks pane IDs against those of tmux. Only the command that
-  starts an agent is typed into the shell of a pane. It is set when Reeve starts, never by a request. The login shell
-  that starts a tmux server gets the directory of a session in a variable. Its command has the name of the session, in
-  which Reeve keeps only letters with their accents and vowel signs, digits, `-` and `_`.
+  starts an agent is typed into the shell of a pane. It is set when Reeve starts, never by a request. A request for a
+  new agent names a project, which has to be in the list. tmux gets its directory as an argument. The login shell that
+  starts a tmux server gets the directory of a session in a variable. Its command has the name of the session, in which
+  Reeve keeps only letters with their accents and vowel signs, digits, `-` and `_`.
 
 With `-url`, requests are limited to 1 MB, and recordings to 10 MB. There can be at most 50,000 unfinished sign-ins, of
 which the oldest go first. Reeve has no rate limit, so a flood of requests can keep you from signing in while it lasts.

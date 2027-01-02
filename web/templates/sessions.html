@@ -6,7 +6,7 @@
 </head>
 <body>
 <main class="app">
-<div class="top"><input type="search" id="filter" placeholder="Filter windows" aria-label="Filter windows" autocomplete="off"><button class="jump" type="button" hidden></button><button class="pick" type="button" aria-label="Theme"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z"/></svg></button></div>
+<div class="top"><input type="search" id="filter" placeholder="Filter windows" aria-label="Filter windows" autocomplete="off"><button class="jump" type="button" hidden></button><a class="button" href="/new">New agent</a><button class="pick" type="button" aria-label="Theme"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z"/></svg></button></div>
 <div class="scroll" tabindex="-1">
 <div data-every="3000" hx-get="/updates" hx-trigger="update" hx-swap="innerMorph" hx-include="#shown" hx-sync="this:queue last" hx-config="timeout:10s">{{.Part}}</div>
 <p class="none" role="status"></p>

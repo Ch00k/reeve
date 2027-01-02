@@ -125,9 +125,7 @@ func (s shownShell) interrupt() error {
 	return shellNotBack
 }
 
-// start types a command at the prompt of the shell and presses Enter, then waits
-// until an agent shows. The screen is cleared first, so that it doesn't show the
-// end of an earlier conversation above the new one.
+// start drops a half-typed line in the shell, then starts an agent with a command.
 func (s shownShell) start(agent, command string) error {
 	if err := s.check(); err != nil {
 		return err
@@ -139,17 +137,24 @@ func (s shownShell) start(agent, command string) error {
 			return err
 		}
 	}
-	if err := typeLineOnClearScreen(s.pane, command); err != nil {
+	return typeCommand(s.pane, agent, command)
+}
+
+// typeCommand types a command at the prompt of the shell in a pane and presses Enter,
+// then waits until an agent shows. The screen is cleared first, so that it doesn't
+// show the end of an earlier conversation above the new one.
+func typeCommand(pane, agent, command string) error {
+	if err := typeLineOnClearScreen(pane, command); err != nil {
 		return err
 	}
 
 	for deadline := time.Now().Add(startLimit); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if pane, err := livePane(s.pane); err == nil && pane.showsAgent() {
-			log.Printf("started %s in pane %s", agent, s.pane)
+		if current, err := livePane(pane); err == nil && current.showsAgent() {
+			log.Printf("started %s in pane %s", agent, pane)
 			return nil
 		}
 	}
-	log.Printf("typed the command for %s into pane %s, but no agent shows", agent, s.pane)
+	log.Printf("typed the command for %s into pane %s, but no agent shows", agent, pane)
 	return notStarted
 }
 

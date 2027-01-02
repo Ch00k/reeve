@@ -55,7 +55,7 @@ func installAgents(t *testing.T) agents {
 // get requests a path of the local web mode.
 func get(shared *snapshots, path string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	localWeb(shared, nil, nil).ServeHTTP(w, httptest.NewRequest("GET", "http://localhost"+path, nil))
+	localWeb(shared, nil, nil, nil).ServeHTTP(w, httptest.NewRequest("GET", "http://localhost"+path, nil))
 	return w
 }
 
@@ -412,7 +412,7 @@ func TestDocumentLinks(t *testing.T) {
 		}
 		for _, link := range pattern.FindAllStringSubmatch(string(content), -1) {
 			count++
-			path, heading := link[1], "\n## "+strings.ReplaceAll(link[2], "-", " ")+"\n"
+			path, heading := link[1], "# "+strings.ReplaceAll(link[2], "-", " ")+"\n"
 			document, err := os.ReadFile(path)
 			if err != nil {
 				t.Errorf("%s: %v", name, err)

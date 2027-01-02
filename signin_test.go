@@ -35,7 +35,7 @@ func startPublicWeb(t *testing.T, address string) *testWeb {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := publicWeb(parsed, &snapshots{}, nil, nil)
+	handler, err := publicWeb(parsed, &snapshots{}, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestRoutesNeedSignIn(t *testing.T) {
 	guard := &signInGuard{}
 	var open, guarded recordedRoutes
 	guard.routeOpenPages(&open)
-	routePages(&guarded, nil, nil, &transcriber{}, true)
+	routePages(&guarded, nil, nil, nil, &transcriber{}, true)
 
 	want := []string{
 		"GET /enroll", "GET /sign-in", "GET /static/{name}",
@@ -285,8 +285,11 @@ func TestRoutesNeedSignIn(t *testing.T) {
 			web.cookie = cookie
 			answer := web.request(method, path, "", nil)
 			back := signInPath
-			if pattern == "GET /panes/{id}" {
+			switch {
+			case pattern == "GET /panes/{id}":
 				back += "?next=%2Fpanes%2F0"
+			case path == "/new":
+				back += "?next=%2Fnew"
 			}
 			expectSignInPage(t, answer, back)
 			expectAnonymous(t, pattern, answer)
@@ -659,6 +662,7 @@ func TestSignInPages(t *testing.T) {
 	for address, button := range map[string]string{
 		signInPath: `id="sign-in" type="button" data-next="/">Sign in with a passkey<`,
 		signInPath + "?next=/panes/3%3Fview=screen": `data-next="/panes/3?view=screen"`,
+		signInPath + "?next=/new":                   `data-next="/new"`,
 		signInPath + `?next="><script>`:             `data-next="/"`,
 		enrolmentPath:                               `id="create" type="button">Create a passkey<`,
 	} {

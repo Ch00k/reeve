@@ -24,9 +24,15 @@ func serveWeb(args []string) error {
 	if err != nil {
 		return err
 	}
-	handler, mode := localWeb(&snapshots{}, settings.commands, settings.voice), "this computer, without sign-in"
+	handler, mode := localWeb(
+		&snapshots{},
+		settings.commands,
+		settings.projects,
+		settings.voice,
+	), "this computer, without sign-in"
 	if settings.public != nil {
-		if handler, err = publicWeb(settings.public, &snapshots{}, settings.commands, settings.voice); err != nil {
+		handler, err = publicWeb(settings.public, &snapshots{}, settings.commands, settings.projects, settings.voice)
+		if err != nil {
 			return fmt.Errorf("-url: %w", err)
 		}
 		mode = settings.public.String()
@@ -86,8 +92,8 @@ func parseWebSettings(args []string) (webSettings, error) {
 	voiceModel := flags.String("voice-model", "", "the `model` on OpenRouter that transcribes: "+
 		strings.Join(voiceModels, "\nor ")+" (default "+voiceModels[0]+")")
 	var directories []string
-	flags.Func("projects", "a `directory` whose subdirectories are your projects, which gets a tmux session\n"+
-		"of its own. Repeat the option for more directories", func(directory string) error {
+	flags.Func("projects", "a `directory` whose subdirectories are your projects, to start agents in them in\n"+
+		"a tmux session of its own. Repeat the option for more directories", func(directory string) error {
 		directories = append(directories, directory)
 		return nil
 	})
@@ -145,9 +151,14 @@ func logPrograms() {
 }
 
 // localWeb serves the pages without sign-in.
-func localWeb(shared *snapshots, commands startCommands, voice *transcriber) http.Handler {
+func localWeb(
+	shared *snapshots,
+	commands startCommands,
+	projects *projectSessions,
+	voice *transcriber,
+) http.Handler {
 	mux := http.NewServeMux()
-	routePages(mux, shared, commands, voice, false)
+	routePages(mux, shared, commands, projects, voice, false)
 	return protected(localOnly(mux))
 }
 
