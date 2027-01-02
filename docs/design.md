@@ -41,7 +41,8 @@ flowchart TB
 - **One program.** `reeve web` is a mode of the same binary as the terminal UI. It runs in the foreground, needs only
   tmux and an agent, and contains its pages and scripts.
 - **tmux is in charge.** The page mirrors tmux's sessions, windows and panes. It resizes none. The agents belong to
-  tmux, so they run on when Reeve stops.
+  tmux, so they run on when Reeve stops. In a service, this needs
+  [a setting](setup.md#run-the-web-page-as-a-service).
 - **Reeve has sessions of its own in tmux**: one for each directory in `-projects`, and `reeve-tmp`. It makes those that
   are missing when it starts, and marks them with the option `@reeve-session`. It leaves alone a session with such a
   name but without the mark.
@@ -166,7 +167,8 @@ These hold in both modes:
   and mail addresses, and images are links, as loading one could send data to another site.
 - Reeve runs programs such as tmux without a shell, and checks pane IDs against those of tmux. Only the command that
   starts an agent is typed into the shell of a pane. It is set when Reeve starts, never by a request. The login shell
-  that starts a tmux server gets a fixed command, and the directory of the session in a variable.
+  that starts a tmux server gets the directory of a session in a variable. Its command has the name of the session, in
+  which Reeve keeps only letters, digits, `-` and `_`.
 
 With `-url`, requests are limited to 1 MB, and recordings to 10 MB. There can be at most 50,000 unfinished sign-ins, of
 which the oldest go first. Reeve has no rate limit, so a flood of requests can keep you from signing in while it lasts.

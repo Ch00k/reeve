@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -130,9 +131,9 @@ func TestProjectsOption(t *testing.T) {
 	}{
 		{nil, ""},
 		{directories[:2], ""},
-		{[]string{file}, file + " is not a directory"},
+		{[]string{file}, "not a directory"},
 		{[]string{directories[0] + "/none"}, "no such file or directory"},
-		{[]string{""}, "no such file or directory"},
+		{[]string{""}, "the path is empty"},
 		{directories[1:3], "would have the same tmux session, reeve-a_b"},
 		{[]string{directories[0], directories[0]}, "would have the same tmux session, reeve-work"},
 		{directories[3:], "would have the same tmux session, reeve-tmp"},
@@ -150,6 +151,20 @@ func TestProjectsOption(t *testing.T) {
 			!strings.Contains(err.Error(), test.want) {
 			t.Errorf("%q: error %v, want %q", test.directories, err, test.want)
 		}
+	}
+}
+
+// TestProjectsOptionNeedsAccess refuses a directory that the user can't enter.
+func TestProjectsOptionNeedsAccess(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can enter every directory")
+	}
+	closed := makeDirectories(t, "closed")[0]
+	if err := os.Chmod(closed, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newProjectSessions([]string{closed}); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("error %v", err)
 	}
 }
 
@@ -252,6 +267,25 @@ func TestEnsureInServerWithoutSessions(t *testing.T) {
 	}
 }
 
+// TestServerPathStartsNoServer fails without a server and starts none, which would
+// have the environment of this program.
+func TestServerPathStartsNoServer(t *testing.T) {
+	startTmux(t, "cat")
+	command := projectSessionsOf(t).all[0].creation("/tmp")
+	runTmux(t, "kill-server")
+	waitFor(t, "the end of the server", func() bool {
+		_, err := tmuxOutput("list-sessions")
+		return noTmuxSessions(err)
+	})
+
+	if _, err := tmuxWithServerPath(command...); !noTmuxSessions(err) {
+		t.Errorf("error %v", err)
+	}
+	if _, err := tmuxRun("", nil, append([]string{"-N"}, command...)...); !noTmuxSessions(err) {
+		t.Errorf("with -N: %v", err)
+	}
+}
+
 // TestEnsureReportsEndedSession reports a session whose shell ends at once, as with
 // a default command that fails.
 func TestEnsureReportsEndedSession(t *testing.T) {
@@ -280,7 +314,7 @@ func TestStartServer(t *testing.T) {
 			}
 			useLoginShell(
 				t, name,
-				"pwd > started-in",
+				"pwd >> $HOME/started-in",
 				fmt.Sprintf(file.export, "FROM_STARTUP", "yes"),
 				fmt.Sprintf(file.export, "PATH", `"`+otherBin+`:$PATH"`),
 				fmt.Sprintf(file.export, "TMUX_TMPDIR", otherSockets),
@@ -296,7 +330,7 @@ func TestStartServer(t *testing.T) {
 			requireSessions(t, sessions)
 			environment := "\n" + runTmux(t, "show-environment", "-g") + "\n"
 			if !strings.Contains(environment, "\nFROM_STARTUP=yes\n") ||
-				!strings.Contains(environment, "\nPATH="+otherBin+":") || strings.Contains(environment, "\nREEVE_") {
+				!strings.Contains(environment, "\nPATH="+otherBin+":") || startVariables.MatchString(environment) {
 				t.Errorf("environment of the server:%s", environment)
 			}
 			if sockets, err := os.ReadDir(otherSockets); err != nil || len(sockets) > 0 {
@@ -306,11 +340,21 @@ func TestStartServer(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, want := strings.TrimSpace(string(startedIn)), home; resolve(t, got) != resolve(t, want) {
+			if got, want := firstLine(string(startedIn)), home; resolve(t, got) != resolve(t, want) {
 				t.Errorf("the startup files ran in %s, want %s", got, want)
 			}
 		})
 	}
+}
+
+// startVariables matches the variables that are only for the command in the login shell.
+var startVariables = regexp.MustCompile(`\nREEVE_(TMUX|DIRECTORY|SOCKETS)=`)
+
+// firstLine returns the line of the shell that starts the server, as those in its
+// windows read the same startup file later.
+func firstLine(text string) string {
+	line, _, _ := strings.Cut(text, "\n")
+	return line
 }
 
 // resolve returns a path without symbolic links, which macOS has in its temporary
@@ -346,10 +390,8 @@ func TestStartServerOnDefaultSocket(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := "\n" + string(
-		environment,
-	); strings.Contains(got, "\nTMUX_TMPDIR=") ||
-		strings.Contains(got, "\nREEVE_TMUX=") {
+	got := "\n" + string(environment)
+	if strings.Contains(got, "\nTMUX_TMPDIR=") || startVariables.MatchString(got) {
 		t.Errorf("environment of tmux:%s", got)
 	}
 }
@@ -358,7 +400,7 @@ func TestStartServerOnDefaultSocket(t *testing.T) {
 // leave a program in the background that keeps the output open. That one runs on.
 func TestStartServerBesideBackgroundProgram(t *testing.T) {
 	isolateTmux(t)
-	useLoginShell(t, "bash", "sleep 1000 &", "echo $! > background")
+	useLoginShell(t, "bash", `if [ -n "$REEVE_TMUX" ]; then sleep 1000 & echo $! > background; fi`)
 
 	sessions := projectSessionsOf(t)
 	_, err := sessions.ensure(sessions.all[0])
@@ -420,11 +462,11 @@ func processExists(pid int) bool {
 // TestLoginShell takes the shell in SHELL, or else the one in the user database.
 func TestLoginShell(t *testing.T) {
 	t.Setenv("SHELL", "/some/shell")
-	if shell := loginShell(); shell != "/some/shell" {
+	if shell := loginShell(t.Context()); shell != "/some/shell" {
 		t.Errorf("got %q", shell)
 	}
 	t.Setenv("SHELL", "")
-	if shell := loginShell(); !filepath.IsAbs(shell) || strings.ContainsAny(shell, ":\n") {
+	if shell := loginShell(t.Context()); !filepath.IsAbs(shell) || strings.ContainsAny(shell, ":\n") {
 		t.Errorf("without SHELL: %q", shell)
 	}
 }

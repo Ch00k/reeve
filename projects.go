@@ -54,14 +54,16 @@ func newProjectSessions(directories []string) (*projectSessions, error) {
 	sessions := &projectSessions{}
 
 	for _, directory := range directories {
-		info, err := os.Stat(directory)
+		if directory == "" {
+			return nil, errors.New("the path is empty")
+		}
+		directory, err := filepath.Abs(directory)
 		if err != nil {
 			return nil, err
 		}
-		if !info.IsDir() {
-			return nil, fmt.Errorf("%s is not a directory", directory)
-		}
-		if directory, err = filepath.Abs(directory); err != nil {
+		// With the dot, this also fails for a file and for a directory that the user
+		// can't enter, in place of which tmux takes another one.
+		if _, err := os.Stat(directory + "/."); err != nil {
 			return nil, err
 		}
 
@@ -194,7 +196,7 @@ func runInLoginShell(command string, variables []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), loginShellLimit)
 	defer cancel()
 
-	shell := loginShell()
+	shell := loginShell(ctx)
 	cmd := exec.CommandContext(ctx, shell, "-lic", command)
 	cmd.Dir = home
 	cmd.Env = append(cmd.Environ(), variables...)
@@ -217,13 +219,13 @@ func runInLoginShell(command string, variables []string) error {
 
 // loginShell returns the user's login shell. A service can lack SHELL, which the
 // user database then has as the last field.
-func loginShell() string {
+func loginShell(ctx context.Context) string {
 	if shell := os.Getenv("SHELL"); shell != "" {
 		return shell
 	}
-	lookup := exec.Command("getent", "passwd", strconv.Itoa(os.Getuid()))
+	lookup := exec.CommandContext(ctx, "getent", "passwd", strconv.Itoa(os.Getuid()))
 	if runtime.GOOS == "darwin" {
-		lookup = exec.Command("id", "-P")
+		lookup = exec.CommandContext(ctx, "id", "-P")
 	}
 	entry, _ := lookup.Output() // without an entry, /bin/sh has to do
 	shell := strings.TrimSpace(string(entry[bytes.LastIndexByte(entry, ':')+1:]))

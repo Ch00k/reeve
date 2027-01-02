@@ -93,7 +93,8 @@ earlier stay as they are.
 - In the name of a session, Reeve replaces all characters but letters, digits, `-` and `_` by `_`. It doesn't start if
   two directories would get the same session.
 - If no tmux server runs, Reeve starts one through your login shell. So the programs in tmux have what your startup
-  files set, also if Reeve runs as a service.
+  files set, also if Reeve runs as a service. This works with bash, zsh and fish. With another shell, start a tmux
+  session yourself before Reeve.
 
 ### Who can use the page
 
@@ -177,7 +178,8 @@ If it prints an alias, use the directory of the program that the alias runs.
 First stop the `reeve web` in your terminal, as both use the same port.
 
 If no tmux server runs, Reeve starts one, which then belongs to the service. `KillMode=process` and
-`AbandonProcessGroup` in the examples keep it and all agents in it running when the service stops or restarts.
+`AbandonProcessGroup` in the examples keep it and all agents in it running when the service stops or restarts. If your
+service file lacks the line, add it before you upgrade Reeve.
 
 Add [`-projects`](#name-your-projects-directories) with your own directories to the examples. With systemd, write `%h`
 in place of `~`. With launchd, write the whole path, and the option and the path as two strings.
@@ -456,7 +458,7 @@ that.
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | "address already in use"                                    | Stop the other `reeve web`, or set another port with `-listen`.                                                                                                                                               |
 | "No tmux session is running."                               | Restart Reeve, which makes its own sessions. If that fails, its log has the reason. If you set `TMUX_TMPDIR`, Reeve needs the same value.                                                                     |
-| "start tmux through ..." in the log                         | The startup files of your login shell failed or took longer than 15 seconds. The line ends with what they printed. Correct them, or start a tmux session yourself, then restart Reeve.                        |
+| "start tmux through ..." in the log                         | Your login shell or tmux failed, or both together took longer than 15 seconds. The line has the error and what they printed. Correct it, or start a tmux session yourself, then restart Reeve.                |
 | "Reeve did not make the tmux session ..." in the log        | Rename the session with `tmux rename-session`, then restart Reeve.                                                                                                                                            |
 | "tmux was not found in the PATH of this server."            | Add its directory to the `PATH` of the service. The same goes for Claude Code and Codex.                                                                                                                      |
 | The page has no Start Claude or Start Codex                 | Select the window, then the pane. If they are missing there, the pane is not at a shell's prompt, or the agent is not in Reeve's `PATH`.                                                                      |
