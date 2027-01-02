@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -400,6 +402,8 @@ func TestRefusedPasskeys(t *testing.T) {
 	stranger := newTestDevice(t)
 	withoutPIN := newTestDevice(t)
 	withoutPIN.flags = protocol.FlagUserPresent
+	ofAnotherSite := newTestDevice(t)
+	ofAnotherSite.relyingParty = "example.com"
 	token := createTestLink(t, "security key")
 
 	for _, test := range []struct {
@@ -414,6 +418,10 @@ func TestRefusedPasskeys(t *testing.T) {
 		{
 			enrolmentPath, string(withoutPIN.create(t, web.postOptions(t, enrolmentPath, token))), http.StatusForbidden,
 			"This passkey was not accepted.", "User verification required but flag not set by authenticator",
+		},
+		{
+			enrolmentPath, string(ofAnotherSite.create(t, web.postOptions(t, enrolmentPath, token))), http.StatusForbidden,
+			"This passkey was not accepted.", fmt.Sprintf(`Received %x"`, sha256.Sum256([]byte("example.com"))),
 		},
 		{signInPath, "a\nb", http.StatusForbidden, "This passkey was not accepted.", `refused a sign-in: "`},
 		{enrolmentPath, "{}", http.StatusForbidden, "This passkey was not accepted.", `refused an enrolment: "`},
