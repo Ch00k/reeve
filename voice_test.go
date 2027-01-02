@@ -76,8 +76,9 @@ func requireTranscription(t *testing.T, w *httptest.ResponseRecorder, status int
 	if err := json.Unmarshal(w.Body.Bytes(), &content); err != nil {
 		t.Fatalf("%v in %s", err, w.Body)
 	}
+	text, found := content[field]
 	if w.Code != status || w.Header().Get("Content-Type") != "application/json" || len(content) != 1 ||
-		!strings.Contains(content[field], want) {
+		!found || !strings.Contains(text, want) || want == "" && text != "" {
 		t.Errorf("status %d, headers %v, %v, want %d with the %s %q", w.Code, w.Header(), content, status, field, want)
 	}
 }
@@ -143,6 +144,7 @@ func TestVoiceSettingsRefused(t *testing.T) {
 		"an export line": {
 			[]string{"-voice-key", writeVoiceKey(t, "export KEY="+testVoiceKey, 0o600)}, "must have only the API key",
 		},
+		"the key itself": {[]string{"-voice-key", testVoiceKey}, "not the key itself"},
 		"two lines": {
 			[]string{"-voice-key", writeVoiceKey(t, testVoiceKey+"\n"+testVoiceKey, 0o600)}, "must have only the API key",
 		},
@@ -164,6 +166,7 @@ func TestVoiceIsOptional(t *testing.T) {
 	requireProgram(t, "tmux")
 	captureLog(t)
 	shared := &snapshots{}
+	hold(shared)
 	for name, test := range map[string]struct {
 		voice *transcriber
 		marks int
@@ -268,11 +271,13 @@ func TestTranscribeFailures(t *testing.T) {
 			router.status, router.content, router.delay = test.status, test.content, test.delay
 			transcriptionLimit = limit
 			if test.delay > 0 {
-				transcriptionLimit = 100 * time.Millisecond
+				transcriptionLimit = 300 * time.Millisecond
 			}
 			web := localWeb(&snapshots{}, nil, router.transcriber(maiModel))
 			w := sendRecording(web, "/panes/0/transcribe?process=1", "audio/mp4", "sound")
 			requireTranscription(t, w, http.StatusBadGateway, "error", string(test.want))
+			// This waits for the end of a request that got no answer in time.
+			router.Close()
 			if len(router.requests) != 1 {
 				t.Errorf("%d requests", len(router.requests))
 			}
@@ -525,13 +530,17 @@ func TestFindHints(t *testing.T) {
 			t.Errorf("%s: hints %q, want %q", directory, got, want)
 		}
 	}
+	t.Chdir(filepath.Join(home, "work"))
+	if got := readHints("", maiModel); got != nil {
+		t.Errorf("without a directory: hints %q", got)
+	}
 	if logged.Len() > 0 {
 		t.Errorf("logged %q", logged)
 	}
 }
 
 // TestUnsafeHints takes no hints that a symbolic link leads to, and waits for no pipe.
-// It doesn't go on to the parent directory either, and says in the log why.
+// It does not go on to the parent directory either, and says in the log why.
 func TestUnsafeHints(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -540,7 +549,7 @@ func TestUnsafeHints(t *testing.T) {
 	t.Setenv("HOME", root)
 	writeHints(t, root, "parent")
 	secret := filepath.Join(t.TempDir(), "secret")
-	writeHints(t, secret, "private")
+	writeHints(t, secret, "xyzzy")
 
 	for name, put := range map[string]func(directory string) error{
 		"file link": func(directory string) error {
@@ -548,6 +557,9 @@ func TestUnsafeHints(t *testing.T) {
 		},
 		"pipe":      func(directory string) error { return unix.Mkfifo(filepath.Join(directory, ".reeve", "hints"), 0o600) },
 		"directory": func(directory string) error { return os.Mkdir(filepath.Join(directory, ".reeve", "hints"), 0o700) },
+		"large file": func(directory string) error {
+			return os.WriteFile(filepath.Join(directory, ".reeve", "hints"), make([]byte, maxHintFile+1), 0o600)
+		},
 		"directory link": func(directory string) error {
 			if err := os.Remove(filepath.Join(directory, ".reeve")); err != nil {
 				return err
@@ -568,7 +580,7 @@ func TestUnsafeHints(t *testing.T) {
 				t.Errorf("hints %q", got)
 			}
 			if !strings.Contains(logged.String(), "no hints for a recording: ") ||
-				strings.Contains(logged.String(), "private") {
+				strings.Contains(logged.String(), "xyzzy") {
 				t.Errorf("logged %q", logged)
 			}
 		})

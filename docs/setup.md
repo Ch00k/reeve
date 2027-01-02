@@ -358,7 +358,8 @@ you set up above works.
 
    ```
    mkdir -p ~/.local/share/reeve
-   (umask 077 && cat > ~/.local/share/reeve/openrouter-key)
+   install -m 600 /dev/null ~/.local/share/reeve/openrouter-key
+   cat > ~/.local/share/reeve/openrouter-key
    ```
 
    Paste the key, press Enter, then Ctrl-D.
@@ -405,7 +406,7 @@ make release-patch
   first 200.
 - Reeve skips lines over 50 characters. For Scribe, it also skips those with more than four spaces or with one of
   `< > { } [ ] \`.
-- Changes count from the next recording on.
+- Reeve reads the file for every recording, so a change needs no restart.
 - The file goes to OpenRouter with each recording, so put nothing secret into it. Neither it nor `.reeve` can be a
   symbolic link.
 
@@ -418,7 +419,8 @@ is. nginx refuses more than 1 MB unless you allow it:
 client_max_body_size 10m;
 ```
 
-If your proxy limits how long an answer may take, allow at least a minute. nginx does so by default.
+If your proxy limits how long an answer may take, allow more than a minute. nginx needs `proxy_read_timeout 75s;` for
+that.
 
 ## Problems
 
@@ -436,5 +438,5 @@ If your proxy limits how long an answer may take, allow at least a minute. nginx
 | "This passkey was not accepted."                            | The log of Reeve has the reason. If it is "User verification required", the device did not check that it is you. For a security key, set a FIDO2 PIN, then try again.                                         |
 | The page of a pane has no microphone button                 | Start Reeve with `-voice-key`. Open the page over HTTPS or on `localhost`. The browser also has to be able to record AAC or Ogg Opus: Chromium on Linux can't, Firefox can.                                   |
 | "The microphone is blocked."                                | Allow the microphone for the site in the settings of the browser, then reload the page. On an iPhone, this is under Settings > Apps > Safari > Microphone.                                                    |
-| "The server did not transcribe the recording (status 413)." | The proxy refuses large requests. [Allow 10 MB](#check-your-proxy).                                                                                                                                           |
-| "OpenRouter could not transcribe the recording."            | Try again. If it stays, the log of Reeve has the status that OpenRouter answered with.                                                                                                                        |
+| "The server did not transcribe the recording (status 413)." | The proxy refuses large requests. [Allow 10 MB](#check-your-proxy). Reeve itself takes no more than that.                                                                                                                                           |
+| "OpenRouter could not transcribe the recording."            | Try again. If it stays, the log of Reeve has the status of OpenRouter's answer, or why there was none.                                                                                                                        |

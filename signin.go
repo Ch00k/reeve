@@ -99,6 +99,8 @@ func limitRequest(next http.Handler) http.Handler {
 		limit := int64(maxRequest)
 		if transcribePath.MatchString(r.URL.Path) {
 			limit = maxRecording
+			// Without a sign-in, it has to arrive too before the browser takes the answer.
+			allowRecordingTime(w)
 		}
 		if r.ContentLength > limit {
 			refuseSize(w)

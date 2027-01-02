@@ -82,6 +82,10 @@ func newTranscriber(keyFile, model string) (*transcriber, error) {
 
 // readVoiceKey reads the API key from a file that no other user can read.
 func readVoiceKey(path string) (string, error) {
+	if strings.HasPrefix(path, "sk-") {
+		// The error must not show it, as a service logs that.
+		return "", errors.New("this needs the path of a file with the API key, not the key itself")
+	}
 	// Opening a pipe would wait for a writer.
 	f, err := os.OpenFile(path, os.O_RDONLY|unix.O_NONBLOCK, 0)
 	if err != nil {
@@ -116,6 +120,14 @@ func readVoiceKey(path string) (string, error) {
 
 var transcribePath = regexp.MustCompile(`^/panes/[^/]+/transcribe$`)
 
+// allowRecordingTime gives a request the time that a recording needs, as the server's own
+// limits are for short requests.
+func allowRecordingTime(w http.ResponseWriter) {
+	connection := http.NewResponseController(w)
+	_ = connection.SetReadDeadline(time.Now().Add(uploadLimit))
+	_ = connection.SetWriteDeadline(time.Now().Add(uploadLimit + transcriptionLimit + 10*time.Second))
+}
+
 // transcription is the answer to a recording: its Text, or an Error for the user.
 type transcription struct {
 	Text  *string `json:"text,omitempty"`
@@ -141,10 +153,7 @@ func (t *transcriber) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The server's own limits are for short requests.
-	connection := http.NewResponseController(w)
-	_ = connection.SetReadDeadline(time.Now().Add(uploadLimit))
-	_ = connection.SetWriteDeadline(time.Now().Add(uploadLimit + transcriptionLimit + 10*time.Second))
+	allowRecordingTime(w)
 	recording, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRecording))
 	switch {
 	case errors.As(err, new(*http.MaxBytesError)):
@@ -158,7 +167,7 @@ func (t *transcriber) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A deadline that passes later would cancel the request.
-	_ = connection.SetReadDeadline(time.Time{})
+	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
 
 	pane := "%" + r.PathValue("id")
 	hints := paneHints(shownAgent{pane: pane, process: process}, t.model)

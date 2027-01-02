@@ -20,7 +20,7 @@ const (
 	// transcriptions worse, and OpenRouter refuses a request with a longer hint.
 	maxHints      = 200
 	maxHintLength = 50
-	// maxHintFile limits what is read of a file with hints, in bytes.
+	// maxHintFile limits a file with hints, in bytes.
 	maxHintFile = 1 << 20
 )
 
@@ -47,7 +47,7 @@ func readHints(directory, model string) []string {
 			continue
 		}
 		if err != nil {
-			log.Printf("no hints for a recording: %v", err)
+			log.Printf("no hints for a recording: %q", err.Error())
 			return nil
 		}
 		return usableHints(content, model)
@@ -56,13 +56,17 @@ func readHints(directory, model string) []string {
 }
 
 func hintDirectories(directory string) []string {
+	// tmux doesn't know the directory of every pane.
+	if !filepath.IsAbs(directory) {
+		return nil
+	}
 	directories := []string{directory}
 	home, err := os.UserHomeDir()
 	if err == nil {
 		// tmux gives the directory of a pane without symbolic links.
 		home, err = filepath.EvalSymlinks(home)
 	}
-	if err != nil || !strings.HasPrefix(directory, home+"/") {
+	if err != nil || !strings.HasPrefix(directory, strings.TrimSuffix(home, "/")+"/") {
 		return directories
 	}
 	for directory != home {
@@ -98,7 +102,10 @@ func readHintFile(directory string) (string, error) {
 	if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("%s is not a regular file", path)
 	}
-	content, err := io.ReadAll(io.LimitReader(f, maxHintFile))
+	if info.Size() > maxHintFile {
+		return "", fmt.Errorf("%s is too large", path)
+	}
+	content, err := io.ReadAll(f)
 	return string(content), err
 }
 

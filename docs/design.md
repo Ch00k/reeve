@@ -187,10 +187,10 @@ Only with `-voice-key`, and only when you dictate:
 
 - OpenRouter and the provider of the model (Microsoft or ElevenLabs) get the recording and the hints. What they keep is
   up to them and to the privacy settings of your OpenRouter account.
-- Reeve doesn't store the recording or the text. The log has the pane, the model, the length in bytes and the status,
-  never the recording, the text, the hints or the key.
-- The key is in a file, as every user of the computer can see the arguments of a program. Reeve doesn't start if other
-  users can read the file.
+- The server doesn't store the recording or the text. The browser keeps the text like any other unsent text. The log has
+  the pane, the model, the length in bytes and the status, never the recording, the text, the hints or the key.
+- The key is in a file, as every user of the computer can see the arguments of a program. Reeve doesn't start if the
+  mode of the file lets other users read it. It does not see the access control lists of macOS.
 - Reeve reads hints only from a regular file, and follows no symbolic link there. Otherwise a project that you
   downloaded could have another file of yours sent to OpenRouter.
 - In `-local` mode, everyone who can open the page can use up the credit of the key. So give the key a spending limit.

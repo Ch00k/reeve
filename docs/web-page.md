@@ -104,11 +104,11 @@ the agent are off. To stop the agent meanwhile, cancel the recording first.
 - **If the page is hidden or the microphone is taken away**, for example by a call or a locked screen, the recording
   ends too. What was recorded until then is transcribed once you are back on the page.
 - **After an error**, the page keeps the recording. **Try again** sends it again, and **Discard** drops it.
-- **If your sign-in has expired**, sign in again in another tab, then select **Try again**. A page that you opened from
-  the home screen has no other tab, so there the recording is lost.
+- **If your sign-in has expired**, sign in again in another tab, then select **Try again**. On an iPhone, a page
+  that you opened from the home screen has no other tab, so there the recording is lost.
 
-Reeve asks before you leave the page with a recording. It is only in the memory of the page, so it is lost when the page
-is reloaded or closed, or when iOS ends it.
+Reeve asks before you follow a link away from a recording. When you go back, reload or close the page, the browser can
+skip the question, as on iOS. The recording is only in the memory of the page, so it is lost then, or when iOS ends it.
 
 ## Start and close agents
 

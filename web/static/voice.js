@@ -21,8 +21,8 @@ const recordingFormat = ['audio/mp4;codecs=mp4a.40.2', 'audio/ogg;codecs=opus']
 let recording;
 // After a recording, the buttons for the agent wait for a new version of the page.
 let isOutdated = false;
-// How many other requests are on their way.
-let requests = 0;
+// The other requests that are on their way.
+const requests = new Set();
 
 const setText = (element, text) => {
   // A screen reader can read a text again that is only set again.
@@ -36,7 +36,7 @@ const showVoice = () => {
   const stage = recording?.stage;
   const buttons = document.querySelectorAll('.keys button, .send button:not(#mic), .start button, #close');
   for (const button of buttons) button.disabled = Boolean(recording) || isOutdated;
-  mic.disabled = recording ? stage !== 'recording' : requests > 0;
+  mic.disabled = recording ? stage !== 'recording' : requests.size > 0;
   mic.classList.toggle('on', stage === 'recording');
   mic.ariaLabel = stage === 'recording' ? 'Stop recording' : 'Record a message';
 
@@ -223,13 +223,17 @@ document.addEventListener('visibilitychange', () => {
 
 document.addEventListener('htmx:before:request', (event) => {
   if (recording) event.preventDefault();
-  if (event.target !== live) requests += 1;
+  if (event.target !== live) requests.add(event.detail.ctx);
   showVoice();
 }, true);
 document.addEventListener('htmx:finally:request', ({ target, detail }) => {
-  if (target !== live) requests -= 1;
-  // A request that was ended has no text.
-  else if (detail.ctx.text !== undefined) isOutdated = false;
+  requests.delete(detail.ctx);
+  // The page shows the current version already.
+  if (target === live && detail.ctx.response?.status === 204) isOutdated = false;
+  showVoice();
+});
+document.addEventListener('htmx:after:swap', ({ target }) => {
+  if (target === live) isOutdated = false;
   showVoice();
 });
 
